@@ -2,6 +2,7 @@ import React from 'react';
 import { ShieldCheck, CheckCircle2, FileText, Check, Award, Lock, ExternalLink, User } from 'lucide-react';
 import { UnifiedDocumentData } from './FullPdfDocumentViewer';
 import { isFirestorePdfUrl, resolveFirestorePdfBlobUrl } from '../utils/firebaseCloud';
+import { isIdbPdfUrl, resolveIdbPdfBlobUrl } from '../utils/pdfIndexedDb';
 
 interface OfficialAttachedPdfSheetProps {
   document: UnifiedDocumentData;
@@ -24,7 +25,7 @@ export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> =
       : document.galleryImages?.find((img) => img && !img.includes('unsplash.com') && img !== '#');
 
   const [resolvedCandidatePhoto, setResolvedCandidatePhoto] = React.useState<string>(
-    candidatePhoto && !isFirestorePdfUrl(candidatePhoto) ? candidatePhoto : ''
+    candidatePhoto && !isFirestorePdfUrl(candidatePhoto) && !isIdbPdfUrl(candidatePhoto) ? candidatePhoto : ''
   );
 
   React.useEffect(() => {
@@ -32,6 +33,16 @@ export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> =
     if (!candidatePhoto) {
       setResolvedCandidatePhoto('');
       return;
+    }
+    if (isIdbPdfUrl(candidatePhoto)) {
+      resolveIdbPdfBlobUrl(candidatePhoto)
+        .then((blobUrl) => {
+          if (active && blobUrl) setResolvedCandidatePhoto(blobUrl);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
     }
     if (!isFirestorePdfUrl(candidatePhoto)) {
       setResolvedCandidatePhoto(candidatePhoto);

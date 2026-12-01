@@ -1,5 +1,6 @@
 import { isFirebaseAdminReady } from './firebaseClient';
 import { uploadBytesToFirestore, uploadDataUrlToFirestore } from './firebaseCloud';
+import { saveBinaryFileToIndexedDb } from './pdfIndexedDb';
 
 export interface UploadedFileResult {
   fileUrl: string;
@@ -66,6 +67,25 @@ export async function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mimeType: string } | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const mimeMatch = header.match(/^data:([^;]+);/i);
+    const mimeType = mimeMatch?.[1] || 'application/pdf';
+    const base64 = dataUrl.slice(commaIdx + 1).replace(/[\s\r\n]+/g, '');
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return { bytes, mimeType };
+  } catch {
+    return null;
+  }
+}
+
 export async function uploadDataUrlDocument(
   fileName: string,
   dataUrl: string,
@@ -75,21 +95,39 @@ export async function uploadDataUrlDocument(
   if (isFirebaseAdminReady()) {
     return await uploadDataUrlToFirestore(fileName, dataUrl, docType);
   }
-  const upRes = await fetch('/api/upload-file', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fileName: fileName || 'document.pdf',
-      fileData: dataUrl,
-      type: docType,
-    }),
-  });
-  const ct = (upRes.headers.get('content-type') || '').toLowerCase();
-  const payload = ct.includes('application/json') ? await upRes.json().catch(() => null) : null;
-  if (upRes.ok && payload?.fileUrl) {
-    return payload.fileUrl;
+  try {
+    const upRes = await fetch('/api/upload-file', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: fileName || 'document.pdf',
+        fileData: dataUrl,
+        type: docType,
+      }),
+    });
+    const ct = (upRes.headers.get('content-type') || '').toLowerCase();
+    const payload = ct.includes('application/json') ? await upRes.json().catch(() => null) : null;
+    if (upRes.ok && payload?.fileUrl) {
+      return payload.fileUrl;
+    }
+    if (upRes.status === 404) {
+      const decoded = dataUrlToBytes(dataUrl);
+      if (decoded && decoded.bytes.length > 0) {
+        return await saveBinaryFileToIndexedDb(decoded.bytes, fileName || 'document.pdf', decoded.mimeType, docType);
+      }
+      return dataUrl;
+    }
+    throw new Error(payload?.error || `Upload failed (HTTP ${upRes.status})`);
+  } catch (err: any) {
+    if (err?.name === 'TypeError') {
+      const decoded = dataUrlToBytes(dataUrl);
+      if (decoded && decoded.bytes.length > 0) {
+        return await saveBinaryFileToIndexedDb(decoded.bytes, fileName || 'document.pdf', decoded.mimeType, docType);
+      }
+      return dataUrl;
+    }
+    throw err;
   }
-  throw new Error(payload?.error || `Upload failed (HTTP ${upRes.status})`);
 }
 
 export async function uploadBinaryDocument(
@@ -182,8 +220,9 @@ export async function uploadBinaryDocument(
     rawErrorMsg = err?.message || 'Network error during raw upload';
   }
 
-  // 3. Fallback base64 JSON upload if raw route failed with non-404 (or retry on Express)
-  if (rawStatus !== 404 && file.size <= MAX_BASE64_FALLBACK_BYTES) {
+  // 3. Fallback base64 JSON upload if raw route failed (even on 404/405 in case proxy only routes JSON)
+  let fallbackStatus = 0;
+  if (file.size <= MAX_BASE64_FALLBACK_BYTES) {
     try {
       const dataUrl = await readFileAsDataUrl(file);
       const fallbackRes = await fetch('/api/upload-file', {
@@ -195,6 +234,7 @@ export async function uploadBinaryDocument(
           type: docType,
         }),
       });
+      fallbackStatus = fallbackRes.status;
       const fallbackCt = (fallbackRes.headers.get('content-type') || '').toLowerCase();
       const fallbackJson = fallbackCt.includes('application/json')
         ? await fallbackRes.json().catch(() => null)
@@ -207,18 +247,32 @@ export async function uploadBinaryDocument(
           sizeStr,
         };
       }
-      if (fallbackRes.status === 404) {
-        rawStatus = 404;
-      } else {
+      if (fallbackRes.status !== 404 && rawStatus !== 404) {
         throw new Error(fallbackJson?.error || `Fallback upload failed (HTTP ${fallbackRes.status})`);
       }
     } catch (fallbackErr: any) {
-      if (rawStatus !== 404) {
+      if (rawStatus !== 404 && fallbackStatus !== 404 && fallbackErr?.name !== 'TypeError') {
         throw new Error(
           `Failed to upload "${file.name}": ${fallbackErr?.message || rawErrorMsg}`
         );
       }
     }
+  }
+
+  // 4. Static Hosting / Offline Persistence Path (when Express /api/* returns HTTP 404)
+  if (rawStatus === 404 || fallbackStatus === 404) {
+    const idbUrl = await saveBinaryFileToIndexedDb(
+      bytes,
+      file.name,
+      file.type || (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
+      docType
+    );
+    return {
+      fileUrl: idbUrl,
+      fileName: file.name,
+      type: docType,
+      sizeStr,
+    };
   }
 
   throw new Error(`Failed to upload "${file.name}": ${rawErrorMsg || `HTTP ${rawStatus}`}`);

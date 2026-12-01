@@ -442,12 +442,12 @@ export async function upsertCanadaDocumentAsync(doc: CanadaDocumentRecord): Prom
           nextList = Array.from(expressMap.values());
           updateLocalCanadaCache(nextList);
         }
-      } else if (!savedRemote) {
+      } else if (!savedRemote && res.status !== 404) {
         const errJson = await res.json().catch(() => null);
         throw new Error(errJson?.error || `Save failed (HTTP ${res.status})`);
       }
-    } catch (err) {
-      if (!savedRemote) {
+    } catch (err: any) {
+      if (!savedRemote && err?.name !== 'TypeError') {
         throw err;
       }
     }
@@ -542,11 +542,11 @@ export async function addAttachedDocToCanadaAsync(params: {
       nextList = addJson.documents;
       updateLocalCanadaCache(nextList);
       savedRemote = true;
-    } else if (!savedRemote && !addRes.ok) {
+    } else if (!savedRemote && !addRes.ok && addRes.status !== 404) {
       throw new Error(addJson?.error || `Database save failed (HTTP ${addRes.status})`);
     }
-  } catch (err) {
-    if (!savedRemote) {
+  } catch (err: any) {
+    if (!savedRemote && err?.name !== 'TypeError') {
       throw err;
     }
   }

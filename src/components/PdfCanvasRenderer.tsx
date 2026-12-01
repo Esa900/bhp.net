@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Loader2, FileText, ShieldCheck } from 'lucide-react';
 import { isFirestorePdfUrl, resolveFirestorePdfBytes } from '../utils/firebaseCloud';
+import { isIdbPdfUrl, resolveIdbPdfBytes } from '../utils/pdfIndexedDb';
 
 // Cached dynamic loader for PDF.js Legacy build (compatible across all mobile Chrome/Safari and desktop browsers without Map.prototype.getOrInsertComputed)
 let pdfjsPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
@@ -44,7 +45,7 @@ async function extractPdfBytes(dataUrl: string): Promise<Uint8Array | null> {
     normalized = normalized.replace('data:application/octet-stream', 'data:application/pdf');
   }
 
-  // 0. Resolve Firebase Firestore chunked PDF URLs (works across Vercel, AI Studio & all phones)
+  // 0. Resolve Firebase Firestore or IndexedDB PDF URLs
   if (isFirestorePdfUrl(normalized)) {
     try {
       const cloudBytes = await resolveFirestorePdfBytes(normalized);
@@ -53,6 +54,18 @@ async function extractPdfBytes(dataUrl: string): Promise<Uint8Array | null> {
       }
     } catch (err) {
       console.warn('Firestore PDF resolve failed:', err);
+    }
+    return null;
+  }
+
+  if (isIdbPdfUrl(normalized)) {
+    try {
+      const idbBytes = await resolveIdbPdfBytes(normalized);
+      if (idbBytes && idbBytes.length > 0) {
+        return idbBytes;
+      }
+    } catch (err) {
+      console.warn('IndexedDB PDF resolve failed:', err);
     }
     return null;
   }

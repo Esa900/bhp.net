@@ -32,6 +32,7 @@ import { ApplicantProfile } from '../types/portal';
 import { PdfCanvasRenderer } from './PdfCanvasRenderer';
 import { OfficialAttachedPdfSheet } from './OfficialAttachedPdfSheet';
 import { isFirestorePdfUrl, resolveFirestorePdfBlobUrl } from '../utils/firebaseCloud';
+import { isIdbPdfUrl, resolveIdbPdfBlobUrl } from '../utils/pdfIndexedDb';
 
 const ResolvedDocImage: React.FC<{
   src: string;
@@ -39,9 +40,21 @@ const ResolvedDocImage: React.FC<{
   style?: React.CSSProperties;
   className?: string;
 }> = ({ src, alt, style, className }) => {
-  const [resolved, setResolved] = useState<string>(isFirestorePdfUrl(src) ? '' : src);
+  const [resolved, setResolved] = useState<string>(
+    isFirestorePdfUrl(src) || isIdbPdfUrl(src) ? '' : src
+  );
   useEffect(() => {
     let active = true;
+    if (isIdbPdfUrl(src)) {
+      resolveIdbPdfBlobUrl(src)
+        .then((blobUrl) => {
+          if (active && blobUrl) setResolved(blobUrl);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
     if (!isFirestorePdfUrl(src)) {
       setResolved(src);
       return;
@@ -655,6 +668,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
             const isPdf = Boolean(doc.dataUrl) && !isImage && (
               doc.type === 'pdf' ||
               isFirestorePdfUrl(doc.dataUrl) ||
+              isIdbPdfUrl(doc.dataUrl) ||
               doc.name.toLowerCase().endsWith('.pdf') ||
               doc.dataUrl.startsWith('data:application/pdf') ||
               doc.dataUrl.includes('application/pdf') ||
@@ -696,9 +710,11 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                         type="button"
                         onClick={async () => {
                           try {
-                            const href = isFirestorePdfUrl(doc.dataUrl)
-                              ? (await resolveFirestorePdfBlobUrl(doc.dataUrl)) || doc.dataUrl
-                              : doc.dataUrl;
+                            const href = isIdbPdfUrl(doc.dataUrl)
+                              ? (await resolveIdbPdfBlobUrl(doc.dataUrl)) || doc.dataUrl
+                              : isFirestorePdfUrl(doc.dataUrl)
+                                ? (await resolveFirestorePdfBlobUrl(doc.dataUrl)) || doc.dataUrl
+                                : doc.dataUrl;
                             const a = window.document.createElement('a');
                             a.href = href;
                             a.download = doc.name || `Document_${idx + 1}.pdf`;
