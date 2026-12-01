@@ -16,8 +16,6 @@ import {
   ExternalLink,
   AlertCircle,
   FileText,
-  Cloud,
-  Copy,
 } from 'lucide-react';
 import { useAdminData, AdminRole } from '../../context/AdminDataContext';
 import { AdminJobCircularManager } from './AdminJobCircularManager';
@@ -26,15 +24,6 @@ import { AdminAustraliaManager } from './AdminAustraliaManager';
 import { AdminCanadaManager } from './AdminCanadaManager';
 import { getRegisteredUsers, BHP_USERS_UPDATED_EVENT } from '../../utils/authStorage';
 import { getStoredJobCategories, JOB_CATEGORIES_UPDATED_EVENT } from '../../utils/jobCircularStorage';
-import {
-  auth,
-  BHP_FIREBASE_AUTH_EVENT,
-  getFirebaseDomainAuthGuide,
-  isFirebaseAdminReady,
-  signInWithFirebaseGoogle,
-} from '../../utils/firebaseClient';
-import { syncAdminPostsFromServer } from '../../utils/postsStorage';
-import { syncCanadaDocumentsFromServer } from '../../utils/canadaStorage';
 
 interface AdminPanelModalProps {
   isOpen: boolean;
@@ -47,7 +36,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const {
     isAuthenticated,
     loginAdmin,
-    unlockAdminSession,
     logoutAdmin,
     adminRole,
     setAdminRole,
@@ -73,15 +61,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const [siteForm, setSiteForm] = useState(siteSettings);
   const [seoForm, setSeoForm] = useState(seoSettings);
   const [pwdForm, setPwdForm] = useState({ oldPassword: '', newPassword: '', confirmPassword: '' });
-  const [cloudAdminReady, setCloudAdminReady] = useState<boolean>(() => isFirebaseAdminReady());
-  const [cloudEmail, setCloudEmail] = useState<string>(() => auth.currentUser?.email || '');
-  const [isConnectingCloud, setIsConnectingCloud] = useState(false);
-  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(
-    () => getFirebaseDomainAuthGuide().unauthorizedDomain
-  );
-  const [copiedDomain, setCopiedDomain] = useState(false);
 
-  // Sync user, job circular counters & Firebase cloud status
+  // Sync user & job circular counters
   useEffect(() => {
     const handleUsersChange = () => {
       setRegisteredUsersCount(getRegisteredUsers().length);
@@ -93,29 +74,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
       setRegisteredUsersCount(getRegisteredUsers().length);
       setJobCategoriesCount(getStoredJobCategories().length);
     };
-    const handleFirebaseAuth = (e?: Event) => {
-      const ready = isFirebaseAdminReady();
-      setCloudAdminReady(ready);
-      setCloudEmail(auth.currentUser?.email || '');
-      const detail = (e as CustomEvent | undefined)?.detail;
-      if (ready) {
-        setUnauthorizedDomain(null);
-        syncAdminPostsFromServer().catch(() => {});
-        syncCanadaDocumentsFromServer().catch(() => {});
-      } else if (detail && 'unauthorizedDomain' in detail) {
-        setUnauthorizedDomain(detail.unauthorizedDomain || null);
-      }
-    };
 
     window.addEventListener(BHP_USERS_UPDATED_EVENT, handleUsersChange);
     window.addEventListener(JOB_CATEGORIES_UPDATED_EVENT, handleJobsChange);
     window.addEventListener('storage', handleStorageChange);
-    window.addEventListener(BHP_FIREBASE_AUTH_EVENT, handleFirebaseAuth);
     return () => {
       window.removeEventListener(BHP_USERS_UPDATED_EVENT, handleUsersChange);
       window.removeEventListener(JOB_CATEGORIES_UPDATED_EVENT, handleJobsChange);
       window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener(BHP_FIREBASE_AUTH_EVENT, handleFirebaseAuth);
     };
   }, []);
 
@@ -231,88 +197,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
               <span>Unlock AP (প্রবেশ করুন)</span>
             </button>
 
-            <div className="relative flex items-center py-1">
-              <div className="flex-grow border-t border-[#2F333D]" />
-              <span className="px-2.5 text-[10px] uppercase font-bold text-gray-500">OR</span>
-              <div className="flex-grow border-t border-[#2F333D]" />
-            </div>
-
-            <button
-              type="button"
-              disabled={isConnectingCloud}
-              onClick={async () => {
-                setIsConnectingCloud(true);
-                setAuthError('');
-                try {
-                  const res = await signInWithFirebaseGoogle();
-                  setCloudAdminReady(res.isAdmin);
-                  setCloudEmail(res.user.email || '');
-                  setUnauthorizedDomain(null);
-                  if (res.isAdmin) {
-                    unlockAdminSession();
-                    showToast(`Admin Google Cloud unlocked (${res.user.email})!`);
-                    await Promise.allSettled([
-                      syncAdminPostsFromServer(),
-                      syncCanadaDocumentsFromServer(),
-                    ]);
-                  } else {
-                    setAuthError(
-                      `Signed in as ${res.user.email}. Please select mdesaali391@gmail.com to unlock Admin Panel.`
-                    );
-                  }
-                } catch (err: any) {
-                  if (err?.code === 'auth/unauthorized-domain' || String(err?.message || '').includes('unauthorized-domain')) {
-                    setUnauthorizedDomain(getFirebaseDomainAuthGuide().hostname);
-                  }
-                  setAuthError(err?.message || 'Google Sign-In cancelled or blocked.');
-                } finally {
-                  setIsConnectingCloud(false);
-                }
-              }}
-              className="w-full py-2.5 bg-white hover:bg-gray-100 text-gray-900 rounded-xl text-xs font-bold shadow transition-all cursor-pointer flex items-center justify-center gap-2"
-            >
-              <Cloud className="w-4 h-4 text-blue-600" />
-              <span>
-                {isConnectingCloud
-                  ? 'Connecting Admin Google...'
-                  : 'Sign in with Admin Google (Direct Cloud Unlock)'}
-              </span>
-            </button>
-
-            {unauthorizedDomain && (
-              <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/40 text-left space-y-2">
-                <div className="text-[11px] font-bold text-amber-200">
-                  Firebase Authorized Domain প্রয়োজন:
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <code className="flex-1 bg-black/50 border border-amber-500/30 rounded px-2 py-1 text-[11px] font-mono text-amber-100 truncate">
-                    {unauthorizedDomain}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(unauthorizedDomain);
-                      setCopiedDomain(true);
-                      setTimeout(() => setCopiedDomain(false), 2000);
-                    }}
-                    className="px-2 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 rounded text-[11px] font-bold text-amber-100 flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" />
-                    <span>{copiedDomain ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-                <a
-                  href={getFirebaseDomainAuthGuide().authSettingsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-300 hover:text-blue-200 underline"
-                >
-                  <span>Firebase Console → Authorized domains-এ Add করুন</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-            )}
-
             <button
               type="button"
               onClick={onClose}
@@ -347,58 +231,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Firebase Cloud Sync Button */}
-            <button
-              type="button"
-              disabled={isConnectingCloud}
-              onClick={async () => {
-                setIsConnectingCloud(true);
-                try {
-                  const res = await signInWithFirebaseGoogle();
-                  setCloudAdminReady(res.isAdmin);
-                  setCloudEmail(res.user.email || '');
-                  setUnauthorizedDomain(null);
-                  if (res.isAdmin) {
-                    showToast(`Cloud Sync Connected (${res.user.email})! All devices are now synced.`);
-                    await Promise.allSettled([
-                      syncAdminPostsFromServer(),
-                      syncCanadaDocumentsFromServer(),
-                    ]);
-                  } else {
-                    showToast(
-                      `Signed in as ${res.user.email}. Use bootstrapped admin Google account (mdesaali391@gmail.com) for cloud admin writes.`
-                    );
-                  }
-                } catch (err: any) {
-                  if (err?.code === 'auth/unauthorized-domain' || String(err?.message || '').includes('unauthorized-domain')) {
-                    setUnauthorizedDomain(getFirebaseDomainAuthGuide().hostname);
-                  }
-                  showToast(`Google Cloud Sign-In error: ${err?.message || 'Popup closed or blocked'}`);
-                } finally {
-                  setIsConnectingCloud(false);
-                }
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-bold cursor-pointer transition-colors ${
-                cloudAdminReady
-                  ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/70'
-                  : 'bg-[#23262D] border-[#373B45] text-gray-200 hover:bg-[#2F333D]'
-              }`}
-              title={
-                cloudAdminReady
-                  ? `Connected to Firebase Cloud (${cloudEmail})`
-                  : 'Click to sign in with Admin Google Account for cloud sync'
-              }
-            >
-              <Cloud className={`w-3.5 h-3.5 ${cloudAdminReady ? 'text-emerald-400' : 'text-blue-400'}`} />
-              <span className="hidden lg:inline">
-                {isConnectingCloud
-                  ? 'Connecting...'
-                  : cloudAdminReady
-                  ? 'Cloud Synced'
-                  : 'Google Cloud'}
-              </span>
-            </button>
-
             {/* Active Role Selector Badge */}
             <div className="flex items-center gap-1.5 bg-[#23262D] px-2.5 py-1.5 rounded-md border border-[#373B45] text-xs">
               <ShieldCheck className="w-3.5 h-3.5 text-[#F25C05]" />
@@ -485,51 +317,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
               type="button"
               onClick={() => setToastMessage(null)}
               className="text-gray-300 hover:text-white shrink-0 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Actionable Firebase Authorized Domain Banner (shown only if browser hits auth/unauthorized-domain) */}
-        {unauthorizedDomain && !cloudAdminReady && (
-          <div className="px-4 sm:px-6 py-2.5 bg-amber-950/50 border-b border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="text-amber-100 font-semibold">
-                Google Cloud চালু করতে Firebase Authorized domains-এ এই ডোমেইনটি Add করুন:
-              </span>
-              <code className="bg-black/50 border border-amber-500/40 rounded px-2 py-0.5 font-mono text-amber-200 text-[11px]">
-                {unauthorizedDomain}
-              </code>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(unauthorizedDomain);
-                  setCopiedDomain(true);
-                  setTimeout(() => setCopiedDomain(false), 2000);
-                  showToast(`Domain copied: ${unauthorizedDomain}`);
-                }}
-                className="px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 rounded text-[11px] font-bold text-amber-100 flex items-center gap-1 cursor-pointer"
-              >
-                <Copy className="w-3 h-3" />
-                <span>{copiedDomain ? 'Copied' : 'Copy Domain'}</span>
-              </button>
-              <a
-                href={getFirebaseDomainAuthGuide().authSettingsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2.5 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-[11px] flex items-center gap-1"
-              >
-                <span>Open Firebase Settings</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-            <button
-              type="button"
-              onClick={() => setUnauthorizedDomain(null)}
-              className="text-amber-200 hover:text-white p-1 cursor-pointer"
-              aria-label="Dismiss domain notice"
             >
               <X className="w-4 h-4" />
             </button>

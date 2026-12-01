@@ -89,9 +89,6 @@ export async function uploadDataUrlDocument(
   if (upRes.ok && payload?.fileUrl) {
     return payload.fileUrl;
   }
-  if (upRes.status === 404) {
-    throw new Error('CLOUD_AUTH_REQUIRED: ক্লাউড ডাটাবেজে সেভ করতে Admin Google Account (mdesaali391@gmail.com) দিয়ে Sign-In করুন।');
-  }
   throw new Error(payload?.error || `Upload failed (HTTP ${upRes.status})`);
 }
 
@@ -224,11 +221,5 @@ export async function uploadBinaryDocument(
     }
   }
 
-  if (rawStatus === 404) {
-    throw new Error(
-      `CLOUD_AUTH_REQUIRED: ক্লাউড ডাটাবেজে পিডিএফ সেভ করতে প্রথমে "Connect Google Cloud Sync" বাটনে ক্লিক করে Google দিয়ে Sign-In করুন।`
-    );
-  }
-
-  throw new Error(`Failed to upload "${file.name}": ${rawErrorMsg}`);
+  throw new Error(`Failed to upload "${file.name}": ${rawErrorMsg || `HTTP ${rawStatus}`}`);
 }

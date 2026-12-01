@@ -1,0 +1,52 @@
+[
+  {
+    "id": "work-permit-docs",
+    "mainTitle": "Canada Work Permit Documents",
+    "subMenu": "Employment Application Document See",
+    "fieldLabel": "TIN / Reference Number",
+    "searchFieldKey": "tinOrRef",
+    "placeholder": "Enter TIN (e.g. TIN-CA-782190) or Reference Number (e.g. REF-CA-928410)...",
+    "samplePlaceholder": "REF-CA-928410",
+    "description": "Verify official Canada Employment Application and Tax File Identification authorization."
+  },
+  {
+    "id": "offer-letter",
+    "mainTitle": "Offer Letter of Employment Pending",
+    "subMenu": "Offer Letter of Employment See",
+    "fieldLabel": "ID Number",
+    "searchFieldKey": "idNumber",
+    "placeholder": "Enter ID Number (e.g. CA-ED-88412)...",
+    "samplePlaceholder": "CA-ED-88412",
+    "description": "Search official Canadian employer offer letter, compensation schedule, and LMIA approval details."
+  },
+  {
+    "id": "job-confirmation",
+    "mainTitle": "Job Confirmation Pending",
+    "subMenu": "Job Confirmation Pending See",
+    "fieldLabel": "Verification ID No",
+    "searchFieldKey": "verificationIdNo",
+    "placeholder": "Enter Verification ID No (e.g. VRF-CAN-99420)...",
+    "samplePlaceholder": "VRF-CAN-99420",
+    "description": "Verify statutory Job Confirmation and Canadian employer sponsorship confirmation certificate."
+  },
+  {
+    "id": "biometric-vfs",
+    "mainTitle": "Biometric Received Paper of VFS Global Document Pending",
+    "subMenu": "Biometric Received Paper of VFS Global Document Pending See",
+    "fieldLabel": "Transition ID No",
+    "searchFieldKey": "transitionIdNo",
+    "placeholder": "Enter Transition ID No (e.g. VFS-CAN-882190)...",
+    "samplePlaceholder": "VFS-CAN-882190",
+    "description": "Confirm VFS Global biometric enrollment collection, facial capture and transition tracking dispatch."
+  },
+  {
+    "id": "work-permit-pending",
+    "mainTitle": "Work Permit Documents Pending",
+    "subMenu": "Work Permit Documents Pending See",
+    "fieldLabel": "Reference No",
+    "searchFieldKey": "referenceNo",
+    "placeholder": "Enter Reference No (e.g. WPD-CAN-55102)...",
+    "samplePlaceholder": "WPD-CAN-55102",
+    "description": "Immigration, Refugees and Citizenship Canada (IRCC) work permit status and temporary resident visa verification."
+  }
+]

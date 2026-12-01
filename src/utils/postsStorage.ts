@@ -379,10 +379,6 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
           nextList = Array.from(expressMap.values());
           updateLocalPostsCache(nextList);
         }
-      } else if (!savedRemote && res.status === 404) {
-        throw new Error(
-          'CLOUD_AUTH_REQUIRED: ক্লাউড ডাটাবেজে সেভ করতে প্রথমে Admin Google Account দিয়ে Sign-In করুন।'
-        );
       } else if (!savedRemote) {
         const errJson = await res.json().catch(() => null);
         throw new Error(errJson?.error || `Save failed (HTTP ${res.status})`);
@@ -479,11 +475,6 @@ export const addAttachedDocToPostAsync = async (params: {
       updateLocalPostsCache(nextList);
       savedRemote = true;
     } else if (!savedRemote && !addRes.ok) {
-      if (addRes.status === 404) {
-        throw new Error(
-          'CLOUD_AUTH_REQUIRED: ক্লাউড ডাটাবেজে সেভ করতে প্রথমে Google দিয়ে Admin Sign-In করুন।'
-        );
-      }
       throw new Error(addJson?.error || `Database save failed (HTTP ${addRes.status})`);
     }
   } catch (err) {

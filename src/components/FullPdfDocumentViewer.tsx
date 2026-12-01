@@ -56,7 +56,7 @@ const ResolvedDocImage: React.FC<{
     };
   }, [src]);
   if (!resolved) {
-    return <div className="py-12 text-xs text-gray-400">Loading image from cloud...</div>;
+    return <div className="py-12 text-xs text-gray-400">Loading document image...</div>;
   }
   return <img src={resolved} alt={alt} style={style} className={className} />;
 };

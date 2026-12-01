@@ -27,9 +27,6 @@ import {
   DollarSign,
   Briefcase,
   ArrowLeft,
-  Cloud,
-  Copy,
-  ExternalLink,
 } from 'lucide-react';
 import { AttachedDoc } from '../../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig, CanadaCategoryType } from '../../types/canada';
@@ -50,13 +47,6 @@ import {
   CANADA_MENU_CONFIGS_UPDATED_EVENT,
 } from '../../utils/canadaStorage';
 import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
-import {
-  BHP_FIREBASE_AUTH_EVENT,
-  ensureFirebaseCloudAdmin,
-  getFirebaseDomainAuthGuide,
-  isFirebaseAdminReady,
-  signInWithFirebaseGoogle,
-} from '../../utils/firebaseClient';
 import {
   FullPdfDocumentViewer,
   canadaRecordToUnifiedDoc,
@@ -175,26 +165,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   const [quickUploadError, setQuickUploadError] = useState<string | null>(null);
   const [quickUploadStatus, setQuickUploadStatus] = useState<string | null>(null);
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
-  const [isConnectingCloud, setIsConnectingCloud] = useState<boolean>(false);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleConnectGoogleCloud = async () => {
-    setIsConnectingCloud(true);
-    try {
-      const res = await signInWithFirebaseGoogle();
-      if (res.isAdmin) {
-        setQuickUploadError(null);
-        showToast(`Cloud Connected (${res.user.email})!`);
-        syncCanadaDocumentsFromServer().then(setDocuments).catch(() => {});
-      } else {
-        showToast(`Signed in as ${res.user.email}. Use admin Google account (mdesaali391@gmail.com) for cloud writes.`);
-      }
-    } catch (err: any) {
-      showToast(`Google Sign-In error: ${err?.message || 'Popup closed or blocked'}`);
-    } finally {
-      setIsConnectingCloud(false);
-    }
-  };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
@@ -237,22 +208,13 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       setDocuments(getStoredCanadaDocuments());
       setMenuConfigs(getStoredCanadaMenuConfigs());
     };
-    const handleFirebaseAuth = () => {
-      if (isFirebaseAdminReady()) {
-        syncCanadaDocumentsFromServer().then(setDocuments).catch(() => {});
-        syncCanadaMenuConfigsFromServer().then(setMenuConfigs).catch(() => {});
-      }
-    };
-
     window.addEventListener(CANADA_DOCUMENTS_UPDATED_EVENT, handleDocsUpdate);
     window.addEventListener(CANADA_MENU_CONFIGS_UPDATED_EVENT, handleConfigsUpdate);
     window.addEventListener('storage', handleStorage);
-    window.addEventListener(BHP_FIREBASE_AUTH_EVENT, handleFirebaseAuth);
     return () => {
       window.removeEventListener(CANADA_DOCUMENTS_UPDATED_EVENT, handleDocsUpdate);
       window.removeEventListener(CANADA_MENU_CONFIGS_UPDATED_EVENT, handleConfigsUpdate);
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener(BHP_FIREBASE_AUTH_EVENT, handleFirebaseAuth);
     };
   }, []);
 
@@ -461,21 +423,18 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
 
     setIsSavingPost(true);
     try {
-      const hasCloudAuth = isFirebaseAdminReady() || (await ensureFirebaseCloudAdmin());
-
       const syncedDocs = await upsertCanadaDocumentAsync(recordToSave);
-      const targetDest = hasCloudAuth ? 'Cloud Database' : 'Server Database';
       if (editingDocId) {
-        showToast(`Canada post for "${candidateName}" saved to ${targetDest} with ${normalizedAttached.length} PDF(s).`);
+        showToast(`Canada post for "${candidateName}" saved to database with ${normalizedAttached.length} PDF(s).`);
       } else {
-        showToast(`Canada post saved to ${targetDest} with ${normalizedAttached.length} PDF(s)! Ref: "${postPayload.tinOrRef}"`);
+        showToast(`Canada post saved to database with ${normalizedAttached.length} PDF(s)! Ref: "${postPayload.tinOrRef}"`);
       }
 
       setDocuments(syncedDocs);
       setEditingDocId(null);
       setActiveTab('all-posts');
     } catch (err: any) {
-      const msg = (err?.message || 'Failed to save post to Cloud.').replace(/^CLOUD_AUTH_REQUIRED:\s*/i, '');
+      const msg = err?.message || 'Failed to save post to database.';
       showToast(`Error: ${msg}`);
     } finally {
       setIsSavingPost(false);
@@ -510,10 +469,6 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
     showToast(`Uploading ${filesList.length} PDF file(s)...`);
 
     try {
-      if (!isFirebaseAdminReady()) {
-        await ensureFirebaseCloudAdmin();
-      }
-
       for (const file of filesList) {
         const docType = inferDocumentType(file.name, file.type);
         try {
@@ -583,7 +538,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
         showToast(`Upload failed: ${lastError}`);
       }
     } catch (err: any) {
-      showToast(`Upload failed: ${err?.message || 'Cloud authentication required'}`);
+      showToast(`Upload failed: ${err?.message || 'Database upload error'}`);
     } finally {
       if (inputEl) inputEl.value = '';
     }
@@ -654,7 +609,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
 
     setIsUploadingQuickPdf(true);
     setQuickUploadError(null);
-    setQuickUploadStatus('Connecting to Cloud & preparing upload...');
+    setQuickUploadStatus('Preparing PDF upload...');
 
     const finalSection =
       quickSectionTag === 'Other Custom Section' && customSectionTag.trim()
@@ -668,8 +623,6 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       quickPdfDoc.id;
 
     try {
-      const hasCloudAuth = isFirebaseAdminReady() || (await ensureFirebaseCloudAdmin());
-
       let latestServerDocs: CanadaDocumentRecord[] | null = null;
       const total = quickSelectedFiles.length;
 
@@ -696,7 +649,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
           throw new Error(`No valid file content for "${f.name}"`);
         }
 
-        setQuickUploadStatus(`Saving ${i + 1} of ${total} to cloud database...`);
+        setQuickUploadStatus(`Saving ${i + 1} of ${total} to database...`);
 
         const newDoc: AttachedDoc = {
           id: `att-ca-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -730,9 +683,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       }
 
       showToast(
-        `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Saved in ${
-          hasCloudAuth ? 'Cloud Database' : 'Server Database'
-        }.`
+        `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Saved to Database.`
       );
       setQuickPdfDoc(null);
       setQuickSelectedFiles([]);
@@ -1549,7 +1500,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 {isSavingPost ? (
                   <>
                     <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Saving to Cloud...</span>
+                    <span>Saving...</span>
                   </>
                 ) : (
                   <span>{editingDocId ? 'Save Changes' : 'Publish Canada Post'}</span>
@@ -1978,58 +1929,9 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
             </div>
 
             {quickUploadError && (
-              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 space-y-2">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                  <span className="break-words">
-                    {quickUploadError.replace(/^CLOUD_AUTH_REQUIRED:\s*/i, '')}
-                  </span>
-                </div>
-                {(quickUploadError.includes('CLOUD_AUTH_REQUIRED') || quickUploadError.includes('unauthorized-domain')) && (
-                  <div className="space-y-2">
-                    {quickUploadError.includes('unauthorized-domain') && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <code className="bg-black/50 border border-red-400/30 rounded px-2 py-0.5 text-[11px] font-mono text-amber-200">
-                          {getFirebaseDomainAuthGuide().hostname}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const host = getFirebaseDomainAuthGuide().hostname;
-                            navigator.clipboard.writeText(host);
-                            showToast(`Copied domain: ${host}`);
-                          }}
-                          className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border border-amber-400/40 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
-                        </button>
-                        <a
-                          href={getFirebaseDomainAuthGuide().authSettingsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
-                        >
-                          <span>Firebase Settings</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isConnectingCloud}
-                      onClick={handleConnectGoogleCloud}
-                      className="w-full py-2 px-3 rounded-lg bg-white text-gray-900 hover:bg-gray-100 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Cloud className="w-4 h-4 text-blue-600" />
-                      <span>
-                        {isConnectingCloud
-                          ? 'Signing in with Google...'
-                          : 'Sign In with Google & Retry'}
-                      </span>
-                    </button>
-                  </div>
-                )}
+              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span className="break-words">{quickUploadError}</span>
               </div>
             )}
 

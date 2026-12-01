@@ -50,6 +50,7 @@ import {
   JOB_CATEGORIES_UPDATED_EVENT,
   JOB_REQUIREMENTS_UPDATED_EVENT,
   JOB_APPLICATIONS_UPDATED_EVENT,
+  syncJobCircularsFromServer,
 } from '../../utils/jobCircularStorage';
 
 interface AdminJobCircularManagerProps {
@@ -115,6 +116,7 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
 
   useEffect(() => {
     loadAllData();
+    syncJobCircularsFromServer().then(loadAllData).catch(() => {});
 
     const handleCatsUpdated = () => setCategories(getStoredJobCategories());
     const handleReqsUpdated = () => setRequirements(getStoredJobRequirements());

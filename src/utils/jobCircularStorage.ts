@@ -312,6 +312,57 @@ const broadcastEvent = (eventName: string) => {
   }
 };
 
+let jobMutationEpoch = 0;
+
+export const syncJobCircularsFromServer = async (): Promise<void> => {
+  if (typeof window === 'undefined') return;
+  const startEpoch = jobMutationEpoch;
+  try {
+    const [catRes, reqRes, appRes] = await Promise.all([
+      fetch('/api/job-categories', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/job-requirements', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/job-applications', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+
+    if (jobMutationEpoch !== startEpoch) return;
+
+    if (catRes) {
+      if (catRes.initialized && Array.isArray(catRes.categories) && catRes.categories.length > 0) {
+        localStorage.setItem(JOB_CATEGORIES_STORAGE_KEY, JSON.stringify(catRes.categories));
+        broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+      } else if (!catRes.initialized) {
+        const localCats = getStoredJobCategories();
+        fetch('/api/job-categories', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(localCats),
+        }).catch(() => {});
+      }
+    }
+
+    if (reqRes) {
+      if (reqRes.initialized && Array.isArray(reqRes.requirements)) {
+        localStorage.setItem(JOB_REQUIREMENTS_STORAGE_KEY, JSON.stringify(reqRes.requirements));
+        broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+      } else if (!reqRes.initialized) {
+        const localReqs = getStoredJobRequirements();
+        fetch('/api/job-requirements', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(localReqs),
+        }).catch(() => {});
+      }
+    }
+
+    if (appRes && Array.isArray(appRes.applications) && appRes.applications.length > 0) {
+      localStorage.setItem(JOB_APPLICATIONS_STORAGE_KEY, JSON.stringify(appRes.applications));
+      broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+    }
+  } catch (err) {
+    console.warn('Job circular server sync skipped:', err);
+  }
+};
+
 // ==========================================
 // 1. CATEGORIES CRUD
 // ==========================================
@@ -337,9 +388,19 @@ export const getStoredJobCategories = (): JobCategory[] => {
 
 export const saveJobCategories = (categories: JobCategory[]): void => {
   if (typeof window === 'undefined') return;
+  jobMutationEpoch += 1;
   try {
     localStorage.setItem(JOB_CATEGORIES_STORAGE_KEY, JSON.stringify(categories));
     broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+    fetch('/api/job-categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(categories),
+    })
+      .then(() => {
+        jobMutationEpoch += 1;
+      })
+      .catch(() => {});
   } catch (err) {
     console.error('Failed to save job categories:', err);
   }
@@ -402,9 +463,19 @@ export const getStoredJobRequirements = (): JobRequirement[] => {
 
 export const saveJobRequirements = (requirements: JobRequirement[]): void => {
   if (typeof window === 'undefined') return;
+  jobMutationEpoch += 1;
   try {
     localStorage.setItem(JOB_REQUIREMENTS_STORAGE_KEY, JSON.stringify(requirements));
     broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+    fetch('/api/job-requirements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(requirements),
+    })
+      .then(() => {
+        jobMutationEpoch += 1;
+      })
+      .catch(() => {});
   } catch (err) {
     console.error('Failed to save job requirements:', err);
   }
@@ -466,9 +537,19 @@ export const getStoredJobApplications = (): JobApplication[] => {
 
 export const saveJobApplications = (apps: JobApplication[]): void => {
   if (typeof window === 'undefined') return;
+  jobMutationEpoch += 1;
   try {
     localStorage.setItem(JOB_APPLICATIONS_STORAGE_KEY, JSON.stringify(apps));
     broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+    fetch('/api/job-applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(apps),
+    })
+      .then(() => {
+        jobMutationEpoch += 1;
+      })
+      .catch(() => {});
   } catch (err) {
     console.error('Failed to save job applications:', err);
   }

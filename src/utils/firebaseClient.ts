@@ -232,33 +232,7 @@ export function waitForFirebaseAuthInit(): Promise<void> {
 }
 
 export async function ensureFirebaseCloudAdmin(): Promise<boolean> {
-  await Promise.race([
-    authReadyPromise,
-    new Promise<void>((resolve) => setTimeout(resolve, 600)),
-  ]);
-  if (isFirebaseAdminReady()) {
-    return true;
-  }
-
-  // If the Express backend is reachable on this host, save directly to Express without
-  // popping up a surprise Google OAuth dialog that can be blocked by mobile/iframe browsers.
-  // Admin can still connect Google Cloud manually anytime via the "Google Cloud" button.
-  const expressOnline = await checkExpressBackendAvailable(true);
-  if (expressOnline) {
-    return false;
-  }
-
-  try {
-    const res = await signInWithFirebaseGoogle();
-    if (!res.isAdmin) {
-      throw new Error(
-        `Signed in as ${res.user.email || 'user'}. Please select the Admin Google Account (${BOOTSTRAPPED_ADMIN_EMAIL}) to save to Cloud.`
-      );
-    }
-    return true;
-  } catch (err) {
-    throw err;
-  }
+  return isFirebaseAdminReady();
 }
 
 if (typeof window !== 'undefined') {

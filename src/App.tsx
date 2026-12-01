@@ -41,12 +41,13 @@ import { DOCUMENT_MENU_ITEMS, DocumentMenuItem } from './data/menuNavigationItem
 import { getStoredMenuItems, MENU_ITEMS_UPDATED_EVENT, syncMenuItemsFromServer } from './utils/menuItemsStorage';
 import { JobCategory } from './types/jobCircular';
 import { CanadaMenuItemConfig } from './types/canada';
-import { CANADA_MENU_CONFIGS, syncCanadaDocumentsFromServer } from './utils/canadaStorage';
+import { CANADA_MENU_CONFIGS, syncCanadaDocumentsFromServer, syncCanadaMenuConfigsFromServer } from './utils/canadaStorage';
 import { AuthUser } from './types/auth';
 import { getCurrentAuthUser, BHP_AUTH_STATE_EVENT } from './utils/authStorage';
 import { AuthSecurityGate } from './components/auth/AuthSecurityGate';
 import { setupSecurityProtection } from './utils/securityProtection';
 import { syncAdminPostsFromServer } from './utils/postsStorage';
+import { syncJobCircularsFromServer } from './utils/jobCircularStorage';
 
 function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) {
   const { commodities, siteSettings } = useAdminData();
@@ -502,6 +503,8 @@ export function App() {
       syncAdminPostsFromServer().catch(() => {});
       syncCanadaDocumentsFromServer().catch(() => {});
       syncMenuItemsFromServer().catch(() => {});
+      syncCanadaMenuConfigsFromServer().catch(() => {});
+      syncJobCircularsFromServer().catch(() => {});
     };
 
     // Initial cross-device sync

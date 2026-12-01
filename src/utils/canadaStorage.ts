@@ -442,10 +442,6 @@ export async function upsertCanadaDocumentAsync(doc: CanadaDocumentRecord): Prom
           nextList = Array.from(expressMap.values());
           updateLocalCanadaCache(nextList);
         }
-      } else if (!savedRemote && res.status === 404) {
-        throw new Error(
-          'CLOUD_AUTH_REQUIRED: ক্লাউড ডাটাবেজে সেভ করতে প্রথমে Admin Google Account দিয়ে Sign-In করুন।'
-        );
       } else if (!savedRemote) {
         const errJson = await res.json().catch(() => null);
         throw new Error(errJson?.error || `Save failed (HTTP ${res.status})`);
@@ -547,11 +543,6 @@ export async function addAttachedDocToCanadaAsync(params: {
       updateLocalCanadaCache(nextList);
       savedRemote = true;
     } else if (!savedRemote && !addRes.ok) {
-      if (addRes.status === 404) {
-        throw new Error(
-          'CLOUD_AUTH_REQUIRED: ক্লাউড ডাটাবেজে সেভ করতে প্রথমে Google দিয়ে Admin Sign-In করুন।'
-        );
-      }
       throw new Error(addJson?.error || `Database save failed (HTTP ${addRes.status})`);
     }
   } catch (err) {
@@ -783,10 +774,16 @@ export function getStoredCanadaMenuConfigs(): CanadaMenuItemConfig[] {
   return CANADA_MENU_CONFIGS;
 }
 
+let canadaMenuMutationEpoch = 0;
+
 export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemConfig[]> {
   if (typeof window === 'undefined') return getStoredCanadaMenuConfigs();
+  const startEpoch = canadaMenuMutationEpoch;
   try {
     const res = await fetch('/api/canada-menu-items', { cache: 'no-store' });
+    if (canadaMenuMutationEpoch !== startEpoch) {
+      return getStoredCanadaMenuConfigs();
+    }
     if (res.ok) {
       const data = await res.json();
       if (data && Array.isArray(data.items) && data.items.length > 0) {
@@ -799,20 +796,23 @@ export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemC
     console.warn('Network sync for canada menu items skipped:', err);
   }
 
-  // Fallback: public Firestore menu configuration (works across all devices & static hosts)
-  try {
-    const cloudMenu = await fetchMenuConfigFromFirestore<CanadaMenuItemConfig>('canada_menu');
-    if (cloudMenu && cloudMenu.length > 0) {
-      localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(cloudMenu));
-      window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: cloudMenu }));
-      return cloudMenu;
-    }
-  } catch (_) {}
+  // Fallback only if localStorage was never initialized and Express is unreachable
+  if (!localStorage.getItem(CANADA_MENU_CONFIGS_KEY)) {
+    try {
+      const cloudMenu = await fetchMenuConfigFromFirestore<CanadaMenuItemConfig>('canada_menu');
+      if (canadaMenuMutationEpoch === startEpoch && cloudMenu && cloudMenu.length > 0) {
+        localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(cloudMenu));
+        window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: cloudMenu }));
+        return cloudMenu;
+      }
+    } catch (_) {}
+  }
 
   return getStoredCanadaMenuConfigs();
 }
 
 export function saveStoredCanadaMenuConfigs(configs: CanadaMenuItemConfig[]): void {
+  canadaMenuMutationEpoch += 1;
   try {
     localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(configs));
     if (typeof window !== 'undefined') {
@@ -826,7 +826,11 @@ export function saveStoredCanadaMenuConfigs(configs: CanadaMenuItemConfig[]): vo
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(configs),
-      }).catch((err) => console.warn('Failed to push canada menu items to server:', err));
+      })
+        .then(() => {
+          canadaMenuMutationEpoch += 1;
+        })
+        .catch((err) => console.warn('Failed to push canada menu items to server:', err));
     }
   } catch (err) {
     console.error('Failed to save canada menu configs to localStorage:', err);
@@ -850,11 +854,8 @@ export function updateStoredCanadaMenuConfig(id: string, updates: Partial<Canada
   const idx = current.findIndex((c) => c.id === id);
   if (idx === -1) return false;
 
-  current[idx] = {
-    ...current[idx],
-    ...updates,
-  };
-  saveStoredCanadaMenuConfigs(current);
+  const updated = current.map((item, i) => (i === idx ? { ...item, ...updates } : item));
+  saveStoredCanadaMenuConfigs(updated);
   return true;
 }
 

@@ -4,11 +4,11 @@ import { useLanguage, Language } from '../context/LanguageContext';
 import { useAdminData } from '../context/AdminDataContext';
 import { BhpLogo } from './common/BhpLogo';
 import { DocumentMenuItem, DOCUMENT_MENU_ITEMS } from '../data/menuNavigationItems';
-import { getStoredMenuItems, MENU_ITEMS_UPDATED_EVENT } from '../utils/menuItemsStorage';
+import { getStoredMenuItems, MENU_ITEMS_UPDATED_EVENT, syncMenuItemsFromServer } from '../utils/menuItemsStorage';
 import { JobCategory } from '../types/jobCircular';
-import { getStoredJobCategories, JOB_CATEGORIES_UPDATED_EVENT } from '../utils/jobCircularStorage';
+import { getStoredJobCategories, JOB_CATEGORIES_UPDATED_EVENT, syncJobCircularsFromServer } from '../utils/jobCircularStorage';
 import { CanadaMenuItemConfig } from '../types/canada';
-import { getStoredCanadaMenuConfigs, CANADA_MENU_CONFIGS_UPDATED_EVENT } from '../utils/canadaStorage';
+import { getStoredCanadaMenuConfigs, CANADA_MENU_CONFIGS_UPDATED_EVENT, syncCanadaMenuConfigsFromServer } from '../utils/canadaStorage';
 import { AuthUser } from '../types/auth';
 import { logoutAuthUser } from '../utils/authStorage';
 
@@ -64,26 +64,34 @@ export const Header: React.FC<HeaderProps> = ({
       setJobCategories(getStoredJobCategories());
     };
 
-    window.addEventListener(MENU_ITEMS_UPDATED_EVENT, handleUpdate);
-    window.addEventListener(CANADA_MENU_CONFIGS_UPDATED_EVENT, handleCanadaUpdate);
-    window.addEventListener(JOB_CATEGORIES_UPDATED_EVENT, handleJobCatsUpdate);
-    window.addEventListener('storage', () => {
+    const handleStorage = () => {
       handleUpdate();
       handleCanadaUpdate();
       handleJobCatsUpdate();
-    });
+    };
+
+    window.addEventListener(MENU_ITEMS_UPDATED_EVENT, handleUpdate);
+    window.addEventListener(CANADA_MENU_CONFIGS_UPDATED_EVENT, handleCanadaUpdate);
+    window.addEventListener(JOB_CATEGORIES_UPDATED_EVENT, handleJobCatsUpdate);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener(MENU_ITEMS_UPDATED_EVENT, handleUpdate);
       window.removeEventListener(CANADA_MENU_CONFIGS_UPDATED_EVENT, handleCanadaUpdate);
       window.removeEventListener(JOB_CATEGORIES_UPDATED_EVENT, handleJobCatsUpdate);
-      window.removeEventListener('storage', () => {
-        handleUpdate();
-        handleCanadaUpdate();
-        handleJobCatsUpdate();
-      });
+      window.removeEventListener('storage', handleStorage);
     };
   }, []);
+
+  useEffect(() => {
+    if (isMenuOpen) {
+      syncMenuItemsFromServer().then(setDocMenuItems).catch(() => {});
+      syncCanadaMenuConfigsFromServer().then(setCanadaMenuItems).catch(() => {});
+      syncJobCircularsFromServer()
+        .then(() => setJobCategories(getStoredJobCategories()))
+        .catch(() => {});
+    }
+  }, [isMenuOpen]);
 
   const languages: { id: Language; label: string; flag: string }[] = [
     { id: 'en', label: 'English', flag: 'EN' },
@@ -334,7 +342,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="p-6 space-y-6 flex-1">
               <div className="space-y-5">
                 {megaMenu.map((sec, secIdx) => (
-                  <div key={sec.title} className="border-b border-[#23252B] pb-3.5 group">
+                  <div key={`${sec.title}-${secIdx}`} className="border-b border-[#23252B] pb-3.5 group">
                     {sec.title === 'JOB CIRCULAR' ? (
                       <button
                         type="button"

@@ -33,7 +33,6 @@ import {
   Maximize2,
   Lock,
   ShieldCheck,
-  Cloud,
 } from 'lucide-react';
 import { useAdminData } from '../../context/AdminDataContext';
 import { NewsItem, AdminPost, AttachedDoc, PostCategory } from '../../types';
@@ -47,12 +46,6 @@ import {
   deleteAllStoredAdminPostsAsync,
 } from '../../utils/postsStorage';
 import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
-import {
-  BHP_FIREBASE_AUTH_EVENT,
-  ensureFirebaseCloudAdmin,
-  isFirebaseAdminReady,
-  signInWithFirebaseGoogle,
-} from '../../utils/firebaseClient';
 
 interface AdminPostsManagerProps {
   subView: 'all' | 'new' | 'categories';
@@ -271,36 +264,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   const [quickUploadError, setQuickUploadError] = useState<string | null>(null);
   const [quickUploadStatus, setQuickUploadStatus] = useState<string | null>(null);
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
-  const [isConnectingCloud, setIsConnectingCloud] = useState<boolean>(false);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const onAuth = () => {
-      if (isFirebaseAdminReady()) {
-        syncAdminPostsFromServer().then(setPosts).catch(() => {});
-      }
-    };
-    window.addEventListener(BHP_FIREBASE_AUTH_EVENT, onAuth);
-    return () => window.removeEventListener(BHP_FIREBASE_AUTH_EVENT, onAuth);
-  }, []);
-
-  const handleConnectGoogleCloud = async () => {
-    setIsConnectingCloud(true);
-    try {
-      const res = await signInWithFirebaseGoogle();
-      if (res.isAdmin) {
-        setQuickUploadError(null);
-        showToast(`Cloud Connected (${res.user.email})!`);
-        syncAdminPostsFromServer().then(setPosts).catch(() => {});
-      } else {
-        showToast(`Signed in as ${res.user.email}. Use admin Google account (mdesaali391@gmail.com) for cloud writes.`);
-      }
-    } catch (err: any) {
-      showToast(`Google Sign-In error: ${err?.message || 'Popup closed or blocked'}`);
-    } finally {
-      setIsConnectingCloud(false);
-    }
-  };
 
   const handleOpenQuickAddPdf = (post: AdminPost) => {
     setQuickPostDoc(post);
@@ -353,7 +317,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
 
     setIsUploadingQuickPdf(true);
     setQuickUploadError(null);
-    setQuickUploadStatus('Connecting to Cloud & preparing upload...');
+    setQuickUploadStatus('Preparing PDF upload...');
 
     const finalSection =
       quickSectionTag === 'Other Custom Section' && customSectionTag.trim()
@@ -363,12 +327,6 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     const targetRef = quickPostDoc.refNumber || quickPostDoc.id;
 
     try {
-      if (!isFirebaseAdminReady()) {
-        await ensureFirebaseCloudAdmin().catch((authErr) => {
-          console.warn('Cloud sign-in skipped or cancelled:', authErr?.message || authErr);
-        });
-      }
-
       let latestServerPosts: AdminPost[] | null = null;
       const total = quickSelectedFiles.length;
 
@@ -395,7 +353,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
           throw new Error(`No valid file content for "${f.name}"`);
         }
 
-        setQuickUploadStatus(`Saving ${i + 1} of ${total} to cloud database...`);
+        setQuickUploadStatus(`Saving ${i + 1} of ${total} to database...`);
 
         const newDoc: AttachedDoc = {
           id: `att-au-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -540,12 +498,6 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     showToast(`Uploading ${filesList.length} PDF file(s)...`);
 
     try {
-      if (!isFirebaseAdminReady()) {
-        await ensureFirebaseCloudAdmin().catch((authErr) => {
-          console.warn('Cloud sign-in skipped or cancelled:', authErr?.message || authErr);
-        });
-      }
-
       for (const file of filesList) {
         const docType = inferDocumentType(file.name, file.type);
         try {
@@ -706,17 +658,11 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
 
     setIsSavingPost(true);
     try {
-      if (!isFirebaseAdminReady()) {
-        await ensureFirebaseCloudAdmin().catch((authErr) => {
-          console.warn('Cloud sign-in skipped or cancelled:', authErr?.message || authErr);
-        });
-      }
-
       const syncedPosts = await upsertStoredAdminPostAsync(postToSave);
       setPosts(syncedPosts);
 
       if (editingPostId) {
-        showToast(`Post "${postToSave.title}" saved to Cloud successfully.`);
+        showToast(`Post "${postToSave.title}" saved to database successfully.`);
 
         if (postToSave.status === 'Published') {
           const newsItem: NewsItem = {
@@ -738,7 +684,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
           deleteNews(postToSave.id);
         }
       } else {
-        showToast(`Post saved to Cloud! Searchable Ref: "${postToSave.refNumber}"`);
+        showToast(`Post saved to database! Searchable Ref: "${postToSave.refNumber}"`);
 
         if (postToSave.status === 'Published') {
           addNews({
@@ -756,7 +702,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
       handleResetForm();
       onSwitchSubView('all');
     } catch (err: any) {
-      const msg = (err?.message || 'Failed to save post to Cloud.').replace(/^CLOUD_AUTH_REQUIRED:\s*/i, '');
+      const msg = err?.message || 'Failed to save post to database.';
       showToast(`Error: ${msg}`);
     } finally {
       setIsSavingPost(false);
@@ -1563,7 +1509,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                     {isSavingPost ? (
                       <>
                         <RotateCcw className="w-4 h-4 animate-spin" />
-                        <span>Saving to Cloud...</span>
+                        <span>Saving...</span>
                       </>
                     ) : (
                       <>
@@ -2183,28 +2129,9 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
             </div>
 
             {quickUploadError && (
-              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 space-y-2">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                  <span className="break-words">
-                    {quickUploadError.replace(/^CLOUD_AUTH_REQUIRED:\s*/i, '')}
-                  </span>
-                </div>
-                {quickUploadError.includes('CLOUD_AUTH_REQUIRED') && (
-                  <button
-                    type="button"
-                    disabled={isConnectingCloud}
-                    onClick={handleConnectGoogleCloud}
-                    className="w-full py-2 px-3 rounded-lg bg-white text-gray-900 hover:bg-gray-100 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Cloud className="w-4 h-4 text-blue-600" />
-                    <span>
-                      {isConnectingCloud
-                        ? 'Signing in with Google...'
-                        : 'Sign In with Google & Retry'}
-                    </span>
-                  </button>
-                )}
+              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span className="break-words">{quickUploadError}</span>
               </div>
             )}
 

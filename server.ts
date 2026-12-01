@@ -20,6 +20,9 @@ const POSTS_FILE = path.join(DATA_DIR, 'posts.json');
 const CANADA_DOCS_FILE = path.join(DATA_DIR, 'canada_documents.json');
 const MENU_ITEMS_FILE = path.join(DATA_DIR, 'menu_items.json');
 const CANADA_MENU_ITEMS_FILE = path.join(DATA_DIR, 'canada_menu_items.json');
+const JOB_CATEGORIES_FILE = path.join(DATA_DIR, 'job_categories.json');
+const JOB_REQUIREMENTS_FILE = path.join(DATA_DIR, 'job_requirements.json');
+const JOB_APPLICATIONS_FILE = path.join(DATA_DIR, 'job_applications.json');
 const DELETED_IDS_FILE = path.join(DATA_DIR, 'deleted_ids.json');
 
 interface DeletedIdsStore {
@@ -1525,7 +1528,7 @@ async function startServer() {
       return;
     }
     const saved = writeJsonFile(MENU_ITEMS_FILE, items);
-    res.json({ success: saved, count: items.length });
+    res.json({ success: saved, count: items.length, items });
   });
 
   app.get('/api/canada-menu-items', (_req: Request, res: Response) => {
@@ -1540,7 +1543,55 @@ async function startServer() {
       return;
     }
     const saved = writeJsonFile(CANADA_MENU_ITEMS_FILE, items);
-    res.json({ success: saved, count: items.length });
+    res.json({ success: saved, count: items.length, items });
+  });
+
+  // =========================================================================
+  // API: JOB CIRCULAR CATEGORIES, REQUIREMENTS & APPLICATIONS
+  // =========================================================================
+  app.get('/api/job-categories', (_req: Request, res: Response) => {
+    const categories = readJsonFile<any[]>(JOB_CATEGORIES_FILE, []);
+    res.json({ success: true, categories, initialized: fs.existsSync(JOB_CATEGORIES_FILE) });
+  });
+
+  app.post('/api/job-categories', (req: Request, res: Response) => {
+    const categories = Array.isArray(req.body) ? req.body : req.body?.categories;
+    if (!Array.isArray(categories)) {
+      res.status(400).json({ error: 'Expected an array of job categories' });
+      return;
+    }
+    const saved = writeJsonFile(JOB_CATEGORIES_FILE, categories);
+    res.json({ success: saved, count: categories.length, categories });
+  });
+
+  app.get('/api/job-requirements', (_req: Request, res: Response) => {
+    const requirements = readJsonFile<any[]>(JOB_REQUIREMENTS_FILE, []);
+    res.json({ success: true, requirements, initialized: fs.existsSync(JOB_REQUIREMENTS_FILE) });
+  });
+
+  app.post('/api/job-requirements', (req: Request, res: Response) => {
+    const requirements = Array.isArray(req.body) ? req.body : req.body?.requirements;
+    if (!Array.isArray(requirements)) {
+      res.status(400).json({ error: 'Expected an array of job requirements' });
+      return;
+    }
+    const saved = writeJsonFile(JOB_REQUIREMENTS_FILE, requirements);
+    res.json({ success: saved, count: requirements.length, requirements });
+  });
+
+  app.get('/api/job-applications', (_req: Request, res: Response) => {
+    const applications = readJsonFile<any[]>(JOB_APPLICATIONS_FILE, []);
+    res.json({ success: true, applications });
+  });
+
+  app.post('/api/job-applications', (req: Request, res: Response) => {
+    const applications = Array.isArray(req.body) ? req.body : req.body?.applications;
+    if (!Array.isArray(applications)) {
+      res.status(400).json({ error: 'Expected an array of job applications' });
+      return;
+    }
+    const saved = writeJsonFile(JOB_APPLICATIONS_FILE, applications);
+    res.json({ success: saved, count: applications.length, applications });
   });
 
   // =========================================================================
@@ -1551,6 +1602,8 @@ async function startServer() {
     const canadaDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
     const menuItems = readJsonFile<any[]>(MENU_ITEMS_FILE, INITIAL_MENU_ITEMS);
     const canadaMenuItems = readJsonFile<any[]>(CANADA_MENU_ITEMS_FILE, INITIAL_CANADA_MENU_ITEMS);
+    const jobCategories = readJsonFile<any[]>(JOB_CATEGORIES_FILE, []);
+    const jobRequirements = readJsonFile<any[]>(JOB_REQUIREMENTS_FILE, []);
     const deletedIds = getDeletedIds();
     res.json({
       success: true,
@@ -1559,6 +1612,8 @@ async function startServer() {
       canadaDocs,
       menuItems,
       canadaMenuItems,
+      jobCategories,
+      jobRequirements,
       deletedIds,
     });
   });

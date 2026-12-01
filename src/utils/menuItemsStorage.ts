@@ -48,23 +48,21 @@ export function getStoredMenuItems(): DocumentMenuItem[] {
   return DOCUMENT_MENU_ITEMS;
 }
 
+let menuMutationEpoch = 0;
+
 /**
- * Fetch latest menu items from cloud Firestore and/or server for multi-device sync
+ * Fetch latest menu items from Express server for multi-device sync
  */
 export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
   if (typeof window === 'undefined') return getStoredMenuItems();
 
-  try {
-    const cloudItems = await fetchMenuConfigFromFirestore<DocumentMenuItem>('australia_menu');
-    if (cloudItems && cloudItems.length > 0) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudItems));
-      window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: cloudItems }));
-      return cloudItems;
-    }
-  } catch (_) {}
+  const startEpoch = menuMutationEpoch;
 
   try {
     const res = await fetch('/api/menu-items', { cache: 'no-store' });
+    if (menuMutationEpoch !== startEpoch) {
+      return getStoredMenuItems();
+    }
     if (res.ok) {
       const data = await res.json();
       if (data && Array.isArray(data.items) && data.items.length > 0) {
@@ -77,13 +75,26 @@ export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
     console.warn('Network sync for menu items skipped:', err);
   }
 
+  // Only read Firestore fallback if localStorage was never initialized and Express is unreachable
+  if (!localStorage.getItem(STORAGE_KEY)) {
+    try {
+      const cloudItems = await fetchMenuConfigFromFirestore<DocumentMenuItem>('australia_menu');
+      if (menuMutationEpoch === startEpoch && cloudItems && cloudItems.length > 0) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudItems));
+        window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: cloudItems }));
+        return cloudItems;
+      }
+    } catch (_) {}
+  }
+
   return getStoredMenuItems();
 }
 
 /**
- * Save menu items list to localStorage and push to Firestore + server
+ * Save menu items list to localStorage and push to server immediately
  */
 export function saveStoredMenuItems(items: DocumentMenuItem[]): void {
+  menuMutationEpoch += 1;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     if (typeof window !== 'undefined') {
@@ -97,7 +108,11 @@ export function saveStoredMenuItems(items: DocumentMenuItem[]): void {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(items),
-      }).catch(() => {});
+      })
+        .then(() => {
+          menuMutationEpoch += 1;
+        })
+        .catch(() => {});
     }
   } catch (err) {
     console.error('Failed to save menu items to localStorage:', err);
@@ -129,12 +144,9 @@ export function updateStoredMenuItem(id: string, updates: Partial<DocumentMenuIt
   const idx = current.findIndex((item) => item.id === id);
   if (idx === -1) return false;
 
-  current[idx] = {
-    ...current[idx],
-    ...updates,
-  };
+  const updated = current.map((item, i) => (i === idx ? { ...item, ...updates } : item));
 
-  saveStoredMenuItems(current);
+  saveStoredMenuItems(updated);
   return true;
 }
 
