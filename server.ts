@@ -1942,38 +1942,34 @@ async function startServer() {
       }
 
       if (chosenRecord) {
-        // 3. If a specific section was targeted, move matching attached document to top while keeping ALL others in serial!
-        if (targetSection && allAttached.length > 0) {
+        // 3. If a specific section was targeted, move matching attached document to top while keeping ALL others in serial;
+        //    otherwise keep the admin's exact upload serial order (only honor explicit single primary if set).
+        const orderedAttached = allAttached.map((att) => ({ ...att }));
+        if (targetSection && orderedAttached.length > 0) {
           let matchedIdx = -1;
-          allAttached.forEach((att, idx) => {
+          orderedAttached.forEach((att, idx) => {
             if (isSectionMatch(att.sectionTag, targetSection) || isSectionMatch(att.name, targetSection)) {
               if (matchedIdx === -1) matchedIdx = idx;
             }
           });
 
           if (matchedIdx > 0) {
-            const [targetDoc] = allAttached.splice(matchedIdx, 1);
-            allAttached.unshift(targetDoc);
+            const [targetDoc] = orderedAttached.splice(matchedIdx, 1);
+            orderedAttached.unshift(targetDoc);
           }
-        } else if (allAttached.length > 1) {
-          const primaryIdx = allAttached.findIndex((att) => att && att.isPrimary === true);
+        } else if (orderedAttached.length > 1) {
+          const primaryIdx = orderedAttached.findIndex((att) => att && att.isPrimary === true);
           if (primaryIdx > 0) {
-            const [primaryDoc] = allAttached.splice(primaryIdx, 1);
-            allAttached.unshift(primaryDoc);
+            const [primaryDoc] = orderedAttached.splice(primaryIdx, 1);
+            orderedAttached.unshift(primaryDoc);
           }
-        }
-
-        if (allAttached.length > 0) {
-          allAttached.forEach((att, idx) => {
-            att.isPrimary = idx === 0;
-          });
         }
 
         const consolidated = {
           ...chosenRecord,
-          attachedDocuments: allAttached,
-          documentFileUrl: allAttached[0]?.dataUrl || chosenRecord.documentFileUrl,
-          documentFileName: allAttached[0]?.name || chosenRecord.documentFileName,
+          attachedDocuments: orderedAttached,
+          documentFileUrl: orderedAttached[0]?.dataUrl || chosenRecord.documentFileUrl,
+          documentFileName: orderedAttached[0]?.name || chosenRecord.documentFileName,
         };
 
         res.json({

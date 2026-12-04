@@ -1,10 +1,11 @@
 import { AdminPost, AttachedDoc, PostCategory } from '../types';
-import { setLargeItem, getLargeItem } from './pdfIndexedDb';
+import { setLargeItem, isIdbPdfUrl } from './pdfIndexedDb';
 import { isFirebaseAdminReady } from './firebaseClient';
 import {
   deleteAllPostsFromFirestore,
   deletePostFromFirestore,
   fetchPostsFromFirestoreForAdmin,
+  promoteIdbUrlToFirestore,
   syncLocalRecordsToFirestoreIfEmpty,
   upsertPostToFirestore,
 } from './firebaseCloud';
@@ -209,7 +210,13 @@ export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
       mergedList,
       getStoredCanadaDocuments(),
       Array.from(deletedIdsSet)
-    ).catch(() => {});
+    )
+      .then((res) => {
+        if (res.promotedPdfs > 0 && postsMutationEpoch === startEpoch) {
+          updateLocalPostsCache(res.updatedPosts);
+        }
+      })
+      .catch(() => {});
   }
 
   return mergedList;
@@ -261,13 +268,24 @@ export const getStoredAdminPosts = (): AdminPost[] => {
 
 async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
   const cleanPost: AdminPost = { ...post };
+  const cloudReady = isFirebaseAdminReady();
 
-  if (cleanPost.candidatePhotoUrl && cleanPost.candidatePhotoUrl.startsWith('data:')) {
-    cleanPost.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanPost.candidatePhotoUrl, 'image');
+  if (cleanPost.candidatePhotoUrl) {
+    if (cleanPost.candidatePhotoUrl.startsWith('data:')) {
+      cleanPost.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanPost.candidatePhotoUrl, 'image');
+    } else if (cloudReady && isIdbPdfUrl(cleanPost.candidatePhotoUrl)) {
+      const res = await promoteIdbUrlToFirestore(cleanPost.candidatePhotoUrl, 'candidate_photo.png', 'image');
+      cleanPost.candidatePhotoUrl = res.url;
+    }
   }
 
-  if (cleanPost.imageUrl && cleanPost.imageUrl.startsWith('data:')) {
-    cleanPost.imageUrl = await uploadDataUrlDocument('post_cover.png', cleanPost.imageUrl, 'image');
+  if (cleanPost.imageUrl) {
+    if (cleanPost.imageUrl.startsWith('data:')) {
+      cleanPost.imageUrl = await uploadDataUrlDocument('post_cover.png', cleanPost.imageUrl, 'image');
+    } else if (cloudReady && isIdbPdfUrl(cleanPost.imageUrl)) {
+      const res = await promoteIdbUrlToFirestore(cleanPost.imageUrl, 'post_cover.png', 'image');
+      cleanPost.imageUrl = res.url;
+    }
   }
 
   if (Array.isArray(cleanPost.galleryImages) && cleanPost.galleryImages.length > 0) {
@@ -275,6 +293,10 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
       cleanPost.galleryImages.map(async (img, idx) => {
         if (img && img.startsWith('data:')) {
           return await uploadDataUrlDocument(`gallery_${idx + 1}.png`, img, 'image');
+        }
+        if (cloudReady && img && isIdbPdfUrl(img)) {
+          const res = await promoteIdbUrlToFirestore(img, `gallery_${idx + 1}.png`, 'image');
+          return res.url;
         }
         return img;
       })
@@ -298,6 +320,19 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
             type: nextType,
             sectionTag: fallbackSection,
             dataUrl: uploadedUrl,
+          };
+        }
+        if (cloudReady && att.dataUrl && isIdbPdfUrl(att.dataUrl)) {
+          const promoted = await promoteIdbUrlToFirestore(
+            att.dataUrl,
+            att.name || 'document.pdf',
+            nextType
+          );
+          return {
+            ...att,
+            type: nextType,
+            sectionTag: fallbackSection,
+            dataUrl: promoted.url,
           };
         }
         return {
@@ -408,13 +443,22 @@ export const addAttachedDocToPostAsync = async (params: {
   const { postId, refNumber, candidateName, passportNumber, fullPost, doc: rawNewDoc } = params;
 
   let sanitizedNewDoc: AttachedDoc = { ...rawNewDoc };
+  const resolvedAttType =
+    sanitizedNewDoc.type === 'image' || sanitizedNewDoc.type === 'other' ? sanitizedNewDoc.type : 'pdf';
   if (sanitizedNewDoc.dataUrl && sanitizedNewDoc.dataUrl.startsWith('data:')) {
     const uploadedUrl = await uploadDataUrlDocument(
       sanitizedNewDoc.name || 'document.pdf',
       sanitizedNewDoc.dataUrl,
-      sanitizedNewDoc.type === 'image' || sanitizedNewDoc.type === 'other' ? sanitizedNewDoc.type : 'pdf'
+      resolvedAttType
     );
     sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: uploadedUrl };
+  } else if (isFirebaseAdminReady() && sanitizedNewDoc.dataUrl && isIdbPdfUrl(sanitizedNewDoc.dataUrl)) {
+    const promoted = await promoteIdbUrlToFirestore(
+      sanitizedNewDoc.dataUrl,
+      sanitizedNewDoc.name || 'document.pdf',
+      resolvedAttType
+    );
+    sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: promoted.url };
   }
 
   const cleanFullPost = fullPost ? await sanitizeAndUploadPostFiles(fullPost) : undefined;

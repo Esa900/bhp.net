@@ -49,14 +49,16 @@ export function getStoredMenuItems(): DocumentMenuItem[] {
 }
 
 let menuMutationEpoch = 0;
+const MENU_DIRTY_KEY = 'bhp_custom_menu_items_dirty_v1';
 
 /**
- * Fetch latest menu items from Express server for multi-device sync
+ * Fetch latest menu items from Express server or Firestore Cloud for multi-device sync
  */
 export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
   if (typeof window === 'undefined') return getStoredMenuItems();
 
   const startEpoch = menuMutationEpoch;
+  let expressSynced = false;
 
   try {
     const res = await fetch('/api/menu-items', { cache: 'no-store' });
@@ -64,24 +66,35 @@ export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
       return getStoredMenuItems();
     }
     if (res.ok) {
-      const data = await res.json();
-      if (data && Array.isArray(data.items) && data.items.length > 0) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data.items));
-        window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: data.items }));
-        return data.items;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const data = await res.json();
+        if (data && Array.isArray(data.items) && data.items.length > 0) {
+          expressSynced = true;
+          localStorage.removeItem(MENU_DIRTY_KEY);
+          const nextJson = JSON.stringify(data.items);
+          if (localStorage.getItem(STORAGE_KEY) !== nextJson) {
+            localStorage.setItem(STORAGE_KEY, nextJson);
+            window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: data.items }));
+          }
+          return data.items;
+        }
       }
     }
   } catch (err) {
     console.warn('Network sync for menu items skipped:', err);
   }
 
-  // Only read Firestore fallback if localStorage was never initialized and Express is unreachable
-  if (!localStorage.getItem(STORAGE_KEY)) {
+  // On static hosts (or when Express is unreachable), sync from Firestore unless there are unsynced local edits
+  if (!expressSynced && localStorage.getItem(MENU_DIRTY_KEY) !== '1') {
     try {
       const cloudItems = await fetchMenuConfigFromFirestore<DocumentMenuItem>('australia_menu');
       if (menuMutationEpoch === startEpoch && cloudItems && cloudItems.length > 0) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudItems));
-        window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: cloudItems }));
+        const nextJson = JSON.stringify(cloudItems);
+        if (localStorage.getItem(STORAGE_KEY) !== nextJson) {
+          localStorage.setItem(STORAGE_KEY, nextJson);
+          window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: cloudItems }));
+        }
         return cloudItems;
       }
     } catch (_) {}
@@ -91,26 +104,32 @@ export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
 }
 
 /**
- * Save menu items list to localStorage and push to server immediately
+ * Save menu items list to localStorage and push to server/cloud immediately
  */
 export function saveStoredMenuItems(items: DocumentMenuItem[]): void {
   menuMutationEpoch += 1;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    localStorage.setItem(MENU_DIRTY_KEY, '1');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: items }));
       if (isFirebaseAdminReady()) {
-        saveMenuConfigToFirestore('australia_menu', items).catch((err) =>
-          console.warn('Firestore menu save note:', err)
-        );
+        saveMenuConfigToFirestore('australia_menu', items)
+          .then(() => {
+            localStorage.removeItem(MENU_DIRTY_KEY);
+          })
+          .catch((err) => console.warn('Firestore menu save note:', err));
       }
       fetch('/api/menu-items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(items),
       })
-        .then(() => {
+        .then((res) => {
           menuMutationEpoch += 1;
+          if (res.ok) {
+            localStorage.removeItem(MENU_DIRTY_KEY);
+          }
         })
         .catch(() => {});
     }

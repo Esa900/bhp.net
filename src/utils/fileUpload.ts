@@ -92,9 +92,6 @@ export async function uploadDataUrlDocument(
   explicitType?: 'pdf' | 'image' | 'other'
 ): Promise<string> {
   const docType = explicitType || inferDocumentType(fileName);
-  if (isFirebaseAdminReady()) {
-    return await uploadDataUrlToFirestore(fileName, dataUrl, docType);
-  }
   try {
     const upRes = await fetch('/api/upload-file', {
       method: 'POST',
@@ -111,6 +108,9 @@ export async function uploadDataUrlDocument(
       return payload.fileUrl;
     }
     if (upRes.status === 404) {
+      if (isFirebaseAdminReady()) {
+        return await uploadDataUrlToFirestore(fileName, dataUrl, docType);
+      }
       const decoded = dataUrlToBytes(dataUrl);
       if (decoded && decoded.bytes.length > 0) {
         return await saveBinaryFileToIndexedDb(decoded.bytes, fileName || 'document.pdf', decoded.mimeType, docType);
@@ -120,6 +120,9 @@ export async function uploadDataUrlDocument(
     throw new Error(payload?.error || `Upload failed (HTTP ${upRes.status})`);
   } catch (err: any) {
     if (err?.name === 'TypeError') {
+      if (isFirebaseAdminReady()) {
+        return await uploadDataUrlToFirestore(fileName, dataUrl, docType);
+      }
       const decoded = dataUrlToBytes(dataUrl);
       if (decoded && decoded.bytes.length > 0) {
         return await saveBinaryFileToIndexedDb(decoded.bytes, fileName || 'document.pdf', decoded.mimeType, docType);
@@ -156,37 +159,7 @@ export async function uploadBinaryDocument(
   }
   const bytes = new Uint8Array(buffer);
 
-  // 1. Primary Worldwide Cloud Path: Firebase Firestore (works on Vercel, AI Studio, Shared App & any mobile device)
-  if (isFirebaseAdminReady()) {
-    const firestoreUrl = await uploadBytesToFirestore(
-      bytes,
-      file.name,
-      file.type || (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
-      docType
-    );
-
-    // Optional best-effort mirror to Express disk if running locally (ignore 404 on static hosts)
-    fetch(
-      `/api/upload-raw?fileName=${encodeURIComponent(file.name)}&type=${encodeURIComponent(docType)}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': file.type || 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(file.name),
-        },
-        body: buffer,
-      }
-    ).catch(() => {});
-
-    return {
-      fileUrl: firestoreUrl,
-      fileName: file.name,
-      type: docType,
-      sizeStr,
-    };
-  }
-
-  // 2. Express Backend Path (when running with server.ts without Firebase Google Sign-In)
+  // 1. Primary Main Server Storage Path (Express /api/upload-raw -> /uploads/...)
   let rawStatus = 0;
   let rawErrorMsg = '';
   try {
@@ -220,7 +193,7 @@ export async function uploadBinaryDocument(
     rawErrorMsg = err?.message || 'Network error during raw upload';
   }
 
-  // 3. Fallback base64 JSON upload if raw route failed (even on 404/405 in case proxy only routes JSON)
+  // 2. Fallback base64 JSON upload to Main Server Storage if raw route failed
   let fallbackStatus = 0;
   if (file.size <= MAX_BASE64_FALLBACK_BYTES) {
     try {
@@ -259,8 +232,23 @@ export async function uploadBinaryDocument(
     }
   }
 
-  // 4. Static Hosting / Offline Persistence Path (when Express /api/* returns HTTP 404)
-  if (rawStatus === 404 || fallbackStatus === 404) {
+  // 3. Static Hosting Fallback Path (when Express /api/* returns HTTP 404 or network unavailable)
+  if (rawStatus === 404 || fallbackStatus === 404 || rawStatus === 0) {
+    if (isFirebaseAdminReady()) {
+      const firestoreUrl = await uploadBytesToFirestore(
+        bytes,
+        file.name,
+        file.type || (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
+        docType
+      );
+      return {
+        fileUrl: firestoreUrl,
+        fileName: file.name,
+        type: docType,
+        sizeStr,
+      };
+    }
+
     const idbUrl = await saveBinaryFileToIndexedDb(
       bytes,
       file.name,

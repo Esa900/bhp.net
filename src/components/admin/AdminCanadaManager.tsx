@@ -27,6 +27,8 @@ import {
   DollarSign,
   Briefcase,
   ArrowLeft,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { AttachedDoc } from '../../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig, CanadaCategoryType } from '../../types/canada';
@@ -159,7 +161,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   const [quickPdfDoc, setQuickPdfDoc] = useState<CanadaDocumentRecord | null>(null);
   const [quickSectionTag, setQuickSectionTag] = useState<string>('Work Permit Documents (ওয়ার্ক পারমিট)');
   const [customSectionTag, setCustomSectionTag] = useState<string>('');
-  const [quickIsPrimary, setQuickIsPrimary] = useState<boolean>(true);
+  const [quickIsPrimary, setQuickIsPrimary] = useState<boolean>(false);
   const [quickSelectedFiles, setQuickSelectedFiles] = useState<{ name: string; size: string; type: 'pdf' | 'image' | 'other'; dataUrl: string; rawFile?: File }[]>([]);
   const [isUploadingQuickPdf, setIsUploadingQuickPdf] = useState<boolean>(false);
   const [quickUploadError, setQuickUploadError] = useState<string | null>(null);
@@ -562,7 +564,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
     setQuickPdfDoc(doc);
     setQuickSectionTag('Work Permit Documents (ওয়ার্ক পারমিট)');
     setCustomSectionTag('');
-    setQuickIsPrimary(true);
+    setQuickIsPrimary(false);
     setQuickSelectedFiles([]);
     setQuickUploadError(null);
     setQuickUploadStatus(null);
@@ -1383,7 +1385,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <span className="px-2 py-0.5 rounded bg-red-500/20 text-red-300 font-mono text-[10px] font-bold shrink-0">
-                            PDF 0{idx + 1}
+                            PDF {String(idx + 1).padStart(2, '0')}
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-semibold text-white truncate max-w-[200px] sm:max-w-xs">
@@ -1419,7 +1421,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                                     ...prev,
                                     attachedDocuments: prev.attachedDocuments.map((d) => ({
                                       ...d,
-                                      isPrimary: d.id === doc.id,
+                                      isPrimary: d.id === doc.id ? !d.isPrimary : false,
                                     })),
                                   }));
                                 }}
@@ -1435,7 +1437,39 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => {
+                              setDocForm((prev) => {
+                                const arr = [...prev.attachedDocuments];
+                                if (idx <= 0) return prev;
+                                [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+                                return { ...prev, attachedDocuments: arr };
+                              });
+                            }}
+                            className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#252A36] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title="Move Up (সিরিয়াল উপরে)"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === docForm.attachedDocuments.length - 1}
+                            onClick={() => {
+                              setDocForm((prev) => {
+                                const arr = [...prev.attachedDocuments];
+                                if (idx >= arr.length - 1) return prev;
+                                [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
+                                return { ...prev, attachedDocuments: arr };
+                              });
+                            }}
+                            className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#252A36] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title="Move Down (সিরিয়াল নিচে)"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
                           {doc.dataUrl && doc.dataUrl !== '#' && (
                             <a
                               href={doc.dataUrl}

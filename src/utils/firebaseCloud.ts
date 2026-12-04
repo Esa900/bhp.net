@@ -9,8 +9,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { AdminPost, AttachedDoc } from '../types';
-import { CanadaDocumentRecord, CanadaMenuItemConfig } from '../types/canada';
-import { DocumentMenuItem } from '../data/menuNavigationItems';
+import { CanadaDocumentRecord } from '../types/canada';
 import {
   auth,
   db,
@@ -18,6 +17,11 @@ import {
   isFirebaseAdminReady,
   OperationType,
 } from './firebaseClient';
+import {
+  getIdbPdfMeta,
+  isIdbPdfUrl,
+  resolveIdbPdfBytes,
+} from './pdfIndexedDb';
 
 const CHUNK_CHAR_SIZE = 400000; // ~400 KB per Firestore doc (safely under 1 MiB limit)
 const FIRESTORE_PDF_PREFIX = 'firestore://pdf/';
@@ -25,6 +29,7 @@ const FIRESTORE_PDF_PREFIX = 'firestore://pdf/';
 const pdfBytesMemoryCache = new Map<string, Uint8Array>();
 const pdfMetaCache = new Map<string, { fileName: string; mimeType: string }>();
 const pdfBlobUrlCache = new Map<string, string>();
+const promotedIdbUrlCache = new Map<string, string>();
 
 export function isFirestorePdfUrl(url?: string): boolean {
   return Boolean(url && url.startsWith(FIRESTORE_PDF_PREFIX));
@@ -187,6 +192,34 @@ export async function uploadDataUrlToFirestore(
   const b64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
   const bytes = base64ToUint8Array(b64);
   return await uploadBytesToFirestore(bytes, fileName, mimeType, docType);
+}
+
+export async function promoteIdbUrlToFirestore(
+  url: string,
+  fallbackFileName = 'document.pdf',
+  fallbackDocType: 'pdf' | 'image' | 'other' = 'pdf'
+): Promise<{ url: string; promoted: boolean }> {
+  if (!isIdbPdfUrl(url) || !isFirebaseAdminReady()) {
+    return { url, promoted: false };
+  }
+  const already = promotedIdbUrlCache.get(url);
+  if (already) {
+    return { url: already, promoted: true };
+  }
+
+  const bytes = await resolveIdbPdfBytes(url);
+  if (!bytes || bytes.length === 0) {
+    return { url, promoted: false };
+  }
+  const meta = await getIdbPdfMeta(url);
+  const firestoreUrl = await uploadBytesToFirestore(
+    bytes,
+    meta?.fileName || fallbackFileName,
+    meta?.mimeType || (fallbackDocType === 'pdf' ? 'application/pdf' : 'image/png'),
+    meta?.docType || fallbackDocType
+  );
+  promotedIdbUrlCache.set(url, firestoreUrl);
+  return { url: firestoreUrl, promoted: true };
 }
 
 export async function resolveFirestorePdfBytes(url: string): Promise<Uint8Array | null> {
@@ -804,9 +837,15 @@ export async function fetchCanadaDocsFromFirestoreForAdmin(): Promise<CanadaDocu
   }
 }
 
+export type FirestoreMenuConfigId =
+  | 'australia_menu'
+  | 'canada_menu'
+  | 'job_categories'
+  | 'job_requirements';
+
 export async function saveMenuConfigToFirestore(
-  configId: 'australia_menu' | 'canada_menu',
-  items: (DocumentMenuItem | CanadaMenuItemConfig)[]
+  configId: FirestoreMenuConfigId,
+  items: unknown[]
 ): Promise<void> {
   const user = auth.currentUser;
   if (!user || !isFirebaseAdminReady()) return;
@@ -832,7 +871,7 @@ export async function saveMenuConfigToFirestore(
 }
 
 export async function fetchMenuConfigFromFirestore<T>(
-  configId: 'australia_menu' | 'canada_menu'
+  configId: FirestoreMenuConfigId
 ): Promise<T[] | null> {
   const path = `menu_configs/${configId}`;
   try {
@@ -878,12 +917,113 @@ export async function deleteAllCanadaDocsFromFirestore(allPosts: AdminPost[] = [
   }
 }
 
+async function promotePostMediaInPlace(
+  post: AdminPost
+): Promise<{ record: AdminPost; promotedPdfs: number }> {
+  let promotedPdfs = 0;
+  const next: AdminPost = { ...post };
+
+  if (next.candidatePhotoUrl && isIdbPdfUrl(next.candidatePhotoUrl)) {
+    const res = await promoteIdbUrlToFirestore(next.candidatePhotoUrl, 'candidate_photo.png', 'image');
+    next.candidatePhotoUrl = res.url;
+    if (res.promoted) promotedPdfs += 1;
+  }
+  if (next.imageUrl && isIdbPdfUrl(next.imageUrl)) {
+    const res = await promoteIdbUrlToFirestore(next.imageUrl, 'post_cover.png', 'image');
+    next.imageUrl = res.url;
+    if (res.promoted) promotedPdfs += 1;
+  }
+  if (Array.isArray(next.galleryImages) && next.galleryImages.length > 0) {
+    next.galleryImages = await Promise.all(
+      next.galleryImages.map(async (img, idx) => {
+        if (img && isIdbPdfUrl(img)) {
+          const res = await promoteIdbUrlToFirestore(img, `gallery_${idx + 1}.png`, 'image');
+          if (res.promoted) promotedPdfs += 1;
+          return res.url;
+        }
+        return img;
+      })
+    );
+  }
+  if (Array.isArray(next.attachedDocuments) && next.attachedDocuments.length > 0) {
+    next.attachedDocuments = await Promise.all(
+      next.attachedDocuments.map(async (att) => {
+        if (att.dataUrl && isIdbPdfUrl(att.dataUrl)) {
+          const res = await promoteIdbUrlToFirestore(att.dataUrl, att.name || 'document.pdf', att.type || 'pdf');
+          if (res.promoted) promotedPdfs += 1;
+          return { ...att, dataUrl: res.url };
+        }
+        return att;
+      })
+    );
+  }
+
+  return { record: next, promotedPdfs };
+}
+
+async function promoteCanadaMediaInPlace(
+  docRec: CanadaDocumentRecord
+): Promise<{ record: CanadaDocumentRecord; promotedPdfs: number }> {
+  let promotedPdfs = 0;
+  const next: CanadaDocumentRecord = { ...docRec };
+
+  if (next.candidatePhotoUrl && isIdbPdfUrl(next.candidatePhotoUrl)) {
+    const res = await promoteIdbUrlToFirestore(next.candidatePhotoUrl, 'candidate_photo.png', 'image');
+    next.candidatePhotoUrl = res.url;
+    if (res.promoted) promotedPdfs += 1;
+  }
+  if (next.documentFileUrl && isIdbPdfUrl(next.documentFileUrl)) {
+    const res = await promoteIdbUrlToFirestore(
+      next.documentFileUrl,
+      next.documentFileName || 'Canada_Document.pdf',
+      'pdf'
+    );
+    next.documentFileUrl = res.url;
+    if (res.promoted) promotedPdfs += 1;
+  }
+  if (Array.isArray(next.attachedDocuments) && next.attachedDocuments.length > 0) {
+    next.attachedDocuments = await Promise.all(
+      next.attachedDocuments.map(async (att) => {
+        if (att.dataUrl && isIdbPdfUrl(att.dataUrl)) {
+          const res = await promoteIdbUrlToFirestore(
+            att.dataUrl,
+            att.name || 'Attached_Document.pdf',
+            att.type || 'pdf'
+          );
+          if (res.promoted) promotedPdfs += 1;
+          return { ...att, dataUrl: res.url };
+        }
+        return att;
+      })
+    );
+  }
+
+  return { record: next, promotedPdfs };
+}
+
+function recordHasIdbUrl(rec: { attachedDocuments?: AttachedDoc[]; documentFileUrl?: string; imageUrl?: string; candidatePhotoUrl?: string } | undefined): boolean {
+  if (!rec) return false;
+  if (isIdbPdfUrl(rec.documentFileUrl) || isIdbPdfUrl(rec.imageUrl) || isIdbPdfUrl(rec.candidatePhotoUrl)) return true;
+  if (Array.isArray(rec.attachedDocuments) && rec.attachedDocuments.some((a) => isIdbPdfUrl(a?.dataUrl))) return true;
+  return false;
+}
+
 export async function syncLocalRecordsToFirestoreIfEmpty(
   localPosts: AdminPost[],
   localCanadaDocs: CanadaDocumentRecord[],
-  deletedIds: string[] = []
-): Promise<void> {
-  if (!isFirebaseAdminReady()) return;
+  deletedIds: string[] = [],
+  forceAll = false
+): Promise<{ syncedPosts: number; syncedCanada: number; promotedPdfs: number; updatedPosts: AdminPost[]; updatedCanadaDocs: CanadaDocumentRecord[] }> {
+  let syncedPosts = 0;
+  let syncedCanada = 0;
+  let promotedPdfs = 0;
+  const updatedPosts = [...localPosts];
+  const updatedCanadaDocs = [...localCanadaDocs];
+
+  if (!isFirebaseAdminReady()) {
+    return { syncedPosts, syncedCanada, promotedPdfs, updatedPosts, updatedCanadaDocs };
+  }
+
   try {
     const deletedSet = new Set(deletedIds);
     const [remotePostsSnap, remoteCanadaSnap] = await Promise.all([
@@ -898,33 +1038,65 @@ export async function syncLocalRecordsToFirestoreIfEmpty(
       remoteCanadaSnap.docs.map((d) => [d.id, firestoreDocToCanadaRecord(d.data() as Record<string, unknown>)])
     );
 
-    for (const p of localPosts) {
+    for (let i = 0; i < updatedPosts.length; i++) {
+      const p = updatedPosts[i];
+      if (!p?.id || deletedSet.has(p.id)) continue;
+      const promoted = await promotePostMediaInPlace(p);
+      promotedPdfs += promoted.promotedPdfs;
+      updatedPosts[i] = promoted.record;
+      if (promoted.promotedPdfs > 0) {
+        updatedPosts[i] = { ...updatedPosts[i], updatedAt: Date.now() };
+      }
+    }
+
+    for (let i = 0; i < updatedCanadaDocs.length; i++) {
+      const c = updatedCanadaDocs[i];
+      if (!c?.id || deletedSet.has(c.id)) continue;
+      const promoted = await promoteCanadaMediaInPlace(c);
+      promotedPdfs += promoted.promotedPdfs;
+      updatedCanadaDocs[i] = promoted.record;
+      if (promoted.promotedPdfs > 0) {
+        updatedCanadaDocs[i] = { ...updatedCanadaDocs[i], updatedAt: Date.now() };
+      }
+    }
+
+    for (const p of updatedPosts) {
       if (!p?.id || deletedSet.has(p.id)) continue;
       const remote = remotePostsById.get(sanitizeDocId(p.id));
       const localCount = Array.isArray(p.attachedDocuments) ? p.attachedDocuments.length : 0;
       const remoteCount = Array.isArray(remote?.attachedDocuments) ? remote!.attachedDocuments.length : 0;
       const shouldPush =
+        forceAll ||
         !remote ||
         Number(p.updatedAt || 0) > Number(remote.updatedAt || 0) ||
-        localCount > remoteCount;
+        localCount > remoteCount ||
+        recordHasIdbUrl(remote);
       if (shouldPush) {
-        await upsertPostToFirestore(p, localPosts, localCanadaDocs);
+        await upsertPostToFirestore(p, updatedPosts, updatedCanadaDocs);
+        syncedPosts += 1;
       }
     }
-    for (const c of localCanadaDocs) {
+
+    for (const c of updatedCanadaDocs) {
       if (!c?.id || deletedSet.has(c.id)) continue;
       const remote = remoteCanadaById.get(sanitizeDocId(c.id));
       const localCount = Array.isArray(c.attachedDocuments) ? c.attachedDocuments.length : 0;
       const remoteCount = Array.isArray(remote?.attachedDocuments) ? remote!.attachedDocuments.length : 0;
       const shouldPush =
+        forceAll ||
         !remote ||
         Number(c.updatedAt || 0) > Number(remote.updatedAt || 0) ||
-        localCount > remoteCount;
+        localCount > remoteCount ||
+        recordHasIdbUrl(remote);
       if (shouldPush) {
-        await upsertCanadaDocToFirestore(c, localPosts, localCanadaDocs);
+        await upsertCanadaDocToFirestore(c, updatedPosts, updatedCanadaDocs);
+        syncedCanada += 1;
       }
     }
   } catch (err) {
     console.warn('Cloud sync missing records note:', err);
   }
+
+  return { syncedPosts, syncedCanada, promotedPdfs, updatedPosts, updatedCanadaDocs };
 }
+

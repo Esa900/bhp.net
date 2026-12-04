@@ -285,17 +285,17 @@ export async function searchUniversalDocumentAsync(
     return null;
   };
 
-  // 1. Query both live Firestore Cloud Index & Express Server in parallel
-  const [cloudResult, expressResult] = await Promise.all([
-    lookupVerificationIndexInFirestore(rawQuery).catch(() => null),
+  // 1. Query Express Main Server Storage & Firestore Cloud Index in parallel
+  const [expressResult, cloudResult] = await Promise.all([
     fetchExpressSearch(),
+    lookupVerificationIndexInFirestore(rawQuery).catch(() => null),
   ]);
 
   let chosen: { source: 'australia' | 'canada' | 'portal'; record: any } | null = null;
-  if (cloudResult && expressResult) {
+  if (expressResult && cloudResult) {
     const cloudTs = Number((cloudResult.record as any)?.updatedAt || 0);
     const expressTs = Number((expressResult.record as any)?.updatedAt || 0);
-    const primary = expressTs > cloudTs ? expressResult : cloudResult;
+    const primary = expressTs >= cloudTs ? expressResult : cloudResult;
     const secondary = primary === expressResult ? cloudResult : expressResult;
 
     const mergedDocs: any[] = [];
@@ -321,7 +321,6 @@ export async function searchUniversalDocumentAsync(
         size: 'Official PDF',
         type: 'pdf',
         dataUrl: primary.record.documentFileUrl,
-        isPrimary: true,
       });
     }
 
@@ -334,7 +333,7 @@ export async function searchUniversalDocumentAsync(
       },
     };
   } else {
-    chosen = cloudResult || expressResult;
+    chosen = expressResult || cloudResult;
   }
 
   if (chosen && chosen.record) {

@@ -78,6 +78,7 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
   const [selectedCanadaConfig, setSelectedCanadaConfig] = useState<CanadaMenuItemConfig>(() => CANADA_MENU_CONFIGS[0]);
   const [isCanadaSearchOpen, setIsCanadaSearchOpen] = useState(false);
   const [canadaSearchInitialQuery, setCanadaSearchInitialQuery] = useState<string>('');
+  const [isGlobalSearchTrigger, setIsGlobalSearchTrigger] = useState(false);
 
   // Check URL route for /admin or #/admin
   const checkIsAdminRoute = useCallback(() => {
@@ -204,18 +205,20 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
     };
   }, []);
 
-  const handleSelectMenuItem = (menuItemId: string, initialQuery?: string) => {
+  const handleSelectMenuItem = (menuItemId: string, initialQuery?: string, fromGlobalSearch = false) => {
     // Open the designated document search modal cleanly without auto-loading sample records
     const allItems = getStoredMenuItems();
     const item = allItems.find((d) => d.id === menuItemId) || allItems[0] || DOCUMENT_MENU_ITEMS[0];
     setSelectedDocItem(item);
     setDocSearchInitialQuery(initialQuery ? initialQuery.trim() : '');
+    setIsGlobalSearchTrigger(fromGlobalSearch);
     setIsDocSearchOpen(true);
   };
 
-  const handleOpenCanadaSearch = (cfg?: CanadaMenuItemConfig, initialQuery?: string) => {
+  const handleOpenCanadaSearch = (cfg?: CanadaMenuItemConfig, initialQuery?: string, fromGlobalSearch = false) => {
     setSelectedCanadaConfig(cfg || CANADA_MENU_CONFIGS[0]);
     setCanadaSearchInitialQuery(initialQuery ? initialQuery.trim() : '');
+    setIsGlobalSearchTrigger(fromGlobalSearch);
     setIsCanadaSearchOpen(true);
   };
 
@@ -394,10 +397,10 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
             isOpen={isSearchOpen}
             onClose={() => setIsSearchOpen(false)}
             onOpenDocumentSearch={(menuItemId, queryText) => {
-              handleSelectMenuItem(menuItemId || 'australia-work-permit', queryText);
+              handleSelectMenuItem(menuItemId || 'australia-work-permit', queryText, true);
             }}
             onOpenCanadaSearch={(queryText) => {
-              handleOpenCanadaSearch(CANADA_MENU_CONFIGS[0], queryText);
+              handleOpenCanadaSearch(CANADA_MENU_CONFIGS[0], queryText, true);
             }}
           />
         )}
@@ -416,9 +419,11 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
             onClose={() => {
               setIsDocSearchOpen(false);
               setDocSearchInitialQuery('');
+              setIsGlobalSearchTrigger(false);
             }}
             activeItem={selectedDocItem}
             initialQuery={docSearchInitialQuery}
+            preserveSerialOrder={isGlobalSearchTrigger}
           />
         )}
 
@@ -456,9 +461,11 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
             onClose={() => {
               setIsCanadaSearchOpen(false);
               setCanadaSearchInitialQuery('');
+              setIsGlobalSearchTrigger(false);
             }}
             activeConfig={selectedCanadaConfig}
             initialQuery={canadaSearchInitialQuery}
+            preserveSerialOrder={isGlobalSearchTrigger}
           />
         )}
 

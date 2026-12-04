@@ -39,6 +39,7 @@ interface CanadaDocumentSearchModalProps {
   activeConfig: CanadaMenuItemConfig | null;
   onSelectConfig?: (config: CanadaMenuItemConfig) => void;
   initialQuery?: string;
+  preserveSerialOrder?: boolean;
 }
 
 export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps> = ({
@@ -47,6 +48,7 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
   activeConfig,
   onSelectConfig,
   initialQuery = '',
+  preserveSerialOrder = false,
 }) => {
   const [currentConfig, setCurrentConfig] = useState<CanadaMenuItemConfig>(
     activeConfig || CANADA_MENU_CONFIGS[0]
@@ -181,8 +183,8 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
       // 1. Prioritize live server search so documents uploaded from other devices are instantly found worldwide
       const universalResult = await searchUniversalDocumentAsync(
         term,
-        currentConfig.mainTitle || currentConfig.id,
-        'canada'
+        preserveSerialOrder ? undefined : (currentConfig.mainTitle || currentConfig.id),
+        preserveSerialOrder ? undefined : 'canada'
       );
       if (seq !== searchSeqRef.current) return;
       if (universalResult) {
@@ -216,7 +218,7 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
     return (
       <FullPdfDocumentViewer
         document={matchedUniversalDoc}
-        targetSectionTag={currentConfig.mainTitle || currentConfig.subMenu}
+        targetSectionTag={preserveSerialOrder ? undefined : (currentConfig.mainTitle || currentConfig.subMenu)}
         defaultFullScreen={true}
         onSearchAnother={() => {
           searchSeqRef.current++;
@@ -360,7 +362,7 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
                 /* MATCH FOUND - OFFICIAL FULL PDF CERTIFICATE & DOCUMENTS */
                 <FullPdfDocumentViewer
                   document={matchedUniversalDoc}
-                  targetSectionTag={currentConfig.mainTitle || currentConfig.subMenu}
+                  targetSectionTag={preserveSerialOrder ? undefined : (currentConfig.mainTitle || currentConfig.subMenu)}
                   onSearchAnother={() => {
                     searchSeqRef.current++;
                     lastExecutedQueryRef.current = '';

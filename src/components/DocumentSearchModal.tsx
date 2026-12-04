@@ -41,6 +41,7 @@ interface DocumentSearchModalProps {
   onClose: () => void;
   activeItem: DocumentMenuItem | null;
   initialQuery?: string;
+  preserveSerialOrder?: boolean;
 }
 
 export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
@@ -48,6 +49,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
   onClose,
   activeItem,
   initialQuery = '',
+  preserveSerialOrder = false,
 }) => {
   const [query, setQuery] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
@@ -231,8 +233,8 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
       // 1. Prioritize live server search so documents/posts uploaded from other devices are instantly found worldwide
       const result = await searchUniversalDocumentAsync(
         searchTerm,
-        activeItem.mainTitle || activeItem.id,
-        'australia'
+        preserveSerialOrder ? undefined : (activeItem.mainTitle || activeItem.id),
+        preserveSerialOrder ? undefined : 'australia'
       );
       if (seq !== searchSeqRef.current) return;
       if (result) {
@@ -311,7 +313,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
     return (
       <FullPdfDocumentViewer
         document={matchedUniversalDoc}
-        targetSectionTag={activeItem.mainTitle || activeItem.subMenu}
+        targetSectionTag={preserveSerialOrder ? undefined : (activeItem.mainTitle || activeItem.subMenu)}
         defaultFullScreen={true}
         onSearchAnother={handleReset}
         onClose={onClose}
@@ -427,7 +429,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
               <div className="pt-2 animate-in fade-in duration-200">
                 <FullPdfDocumentViewer
                   document={matchedUniversalDoc}
-                  targetSectionTag={activeItem.mainTitle || activeItem.subMenu}
+                  targetSectionTag={preserveSerialOrder ? undefined : (activeItem.mainTitle || activeItem.subMenu)}
                   onSearchAnother={handleReset}
                   onClose={onClose}
                 />

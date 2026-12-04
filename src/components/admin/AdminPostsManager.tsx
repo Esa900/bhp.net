@@ -176,20 +176,31 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   const pdfFilesInputRef = useRef<HTMLInputElement>(null);
   const candidatePhotoInputRef = useRef<HTMLInputElement>(null);
 
-  // Handle Candidate Photo upload
-  const handleCandidatePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  // Handle Candidate Photo upload directly to Main Server Storage (with FileReader fallback)
+  const handleCandidatePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
+    try {
+      const uploaded = await uploadBinaryDocument(file, 'image');
       setFormData((prev) => ({
         ...prev,
-        candidatePhotoUrl: reader.result as string,
+        candidatePhotoUrl: uploaded.fileUrl,
       }));
       showToast(`Candidate photo "${file.name}" uploaded successfully.`);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        setFormData((prev) => ({
+          ...prev,
+          candidatePhotoUrl: reader.result as string,
+        }));
+        showToast(`Candidate photo "${file.name}" attached.`);
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      if (inputEl) inputEl.value = '';
+    }
   };
 
   // New Category Form State
@@ -258,7 +269,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   const [quickPostDoc, setQuickPostDoc] = useState<AdminPost | null>(null);
   const [quickSectionTag, setQuickSectionTag] = useState<string>('Work Permit Documents (ওয়ার্ক পারমিট)');
   const [customSectionTag, setCustomSectionTag] = useState<string>('');
-  const [quickIsPrimary, setQuickIsPrimary] = useState<boolean>(true);
+  const [quickIsPrimary, setQuickIsPrimary] = useState<boolean>(false);
   const [quickSelectedFiles, setQuickSelectedFiles] = useState<{ name: string; size: string; type: 'pdf' | 'image' | 'other'; dataUrl: string; rawFile?: File }[]>([]);
   const [isUploadingQuickPdf, setIsUploadingQuickPdf] = useState<boolean>(false);
   const [quickUploadError, setQuickUploadError] = useState<string | null>(null);
@@ -270,7 +281,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     setQuickPostDoc(post);
     setQuickSectionTag('Work Permit Documents (ওয়ার্ক পারমিট)');
     setCustomSectionTag('');
-    setQuickIsPrimary(true);
+    setQuickIsPrimary(false);
     setQuickSelectedFiles([]);
     setQuickUploadError(null);
     setQuickUploadStatus(null);

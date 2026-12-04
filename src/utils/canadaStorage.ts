@@ -1,12 +1,13 @@
 import { AttachedDoc } from '../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig } from '../types/canada';
-import { setLargeItem } from './pdfIndexedDb';
+import { isIdbPdfUrl, setLargeItem } from './pdfIndexedDb';
 import { isFirebaseAdminReady } from './firebaseClient';
 import {
   deleteAllCanadaDocsFromFirestore,
   deleteCanadaDocFromFirestore,
   fetchCanadaDocsFromFirestoreForAdmin,
   fetchMenuConfigFromFirestore,
+  promoteIdbUrlToFirestore,
   saveMenuConfigToFirestore,
   syncLocalRecordsToFirestoreIfEmpty,
   upsertCanadaDocToFirestore,
@@ -271,13 +272,19 @@ export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRec
     }
   }
 
-  // Push any missing records to Firestore Cloud when Admin Cloud is connected
+  // Push any missing records & promote idb PDFs to Firestore Cloud when Admin Cloud is connected
   if (isFirebaseAdminReady()) {
     syncLocalRecordsToFirestoreIfEmpty(
       getStoredAdminPosts(),
       mergedList,
       Array.from(deletedIdsSet)
-    ).catch(() => {});
+    )
+      .then((res) => {
+        if (res.promotedPdfs > 0 && canadaMutationEpoch === startEpoch) {
+          updateLocalCanadaCache(res.updatedCanadaDocs);
+        }
+      })
+      .catch(() => {});
   }
 
   return mergedList;
@@ -330,17 +337,32 @@ export function getStoredCanadaDocuments(): CanadaDocumentRecord[] {
 
 async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promise<CanadaDocumentRecord> {
   const cleanDoc: CanadaDocumentRecord = { ...doc };
+  const cloudReady = isFirebaseAdminReady();
 
-  if (cleanDoc.candidatePhotoUrl && cleanDoc.candidatePhotoUrl.startsWith('data:')) {
-    cleanDoc.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanDoc.candidatePhotoUrl, 'image');
+  if (cleanDoc.candidatePhotoUrl) {
+    if (cleanDoc.candidatePhotoUrl.startsWith('data:')) {
+      cleanDoc.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanDoc.candidatePhotoUrl, 'image');
+    } else if (cloudReady && isIdbPdfUrl(cleanDoc.candidatePhotoUrl)) {
+      const res = await promoteIdbUrlToFirestore(cleanDoc.candidatePhotoUrl, 'candidate_photo.png', 'image');
+      cleanDoc.candidatePhotoUrl = res.url;
+    }
   }
 
-  if (cleanDoc.documentFileUrl && cleanDoc.documentFileUrl.startsWith('data:')) {
-    cleanDoc.documentFileUrl = await uploadDataUrlDocument(
-      cleanDoc.documentFileName || 'Canada_Document.pdf',
-      cleanDoc.documentFileUrl,
-      'pdf'
-    );
+  if (cleanDoc.documentFileUrl) {
+    if (cleanDoc.documentFileUrl.startsWith('data:')) {
+      cleanDoc.documentFileUrl = await uploadDataUrlDocument(
+        cleanDoc.documentFileName || 'Canada_Document.pdf',
+        cleanDoc.documentFileUrl,
+        'pdf'
+      );
+    } else if (cloudReady && isIdbPdfUrl(cleanDoc.documentFileUrl)) {
+      const res = await promoteIdbUrlToFirestore(
+        cleanDoc.documentFileUrl,
+        cleanDoc.documentFileName || 'Canada_Document.pdf',
+        'pdf'
+      );
+      cleanDoc.documentFileUrl = res.url;
+    }
   }
 
   if (cleanDoc.attachedDocuments && cleanDoc.attachedDocuments.length > 0) {
@@ -364,6 +386,19 @@ async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promi
             type: nextType,
             sectionTag: fallbackSection,
             dataUrl: uploadedUrl,
+          };
+        }
+        if (cloudReady && att.dataUrl && isIdbPdfUrl(att.dataUrl)) {
+          const promoted = await promoteIdbUrlToFirestore(
+            att.dataUrl,
+            att.name || 'Attached_Document.pdf',
+            nextType
+          );
+          return {
+            ...att,
+            type: nextType,
+            sectionTag: fallbackSection,
+            dataUrl: promoted.url,
           };
         }
         return {
@@ -470,15 +505,24 @@ export async function addAttachedDocToCanadaAsync(params: {
   canadaMutationEpoch += 1;
   const { docId, referenceNo, candidateName, passportNumber, fullDocument, doc: rawNewDoc } = params;
 
-  // Ensure data URLs inside the new PDF attachment are uploaded first before saving
+  // Ensure data URLs / local IndexedDB URLs inside the new PDF attachment are uploaded first before saving
   let sanitizedNewDoc: AttachedDoc = { ...rawNewDoc };
+  const resolvedAttType =
+    sanitizedNewDoc.type === 'image' || sanitizedNewDoc.type === 'other' ? sanitizedNewDoc.type : 'pdf';
   if (sanitizedNewDoc.dataUrl && sanitizedNewDoc.dataUrl.startsWith('data:')) {
     const uploadedUrl = await uploadDataUrlDocument(
       sanitizedNewDoc.name || 'Attached_Document.pdf',
       sanitizedNewDoc.dataUrl,
-      sanitizedNewDoc.type === 'image' || sanitizedNewDoc.type === 'other' ? sanitizedNewDoc.type : 'pdf'
+      resolvedAttType
     );
     sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: uploadedUrl };
+  } else if (isFirebaseAdminReady() && sanitizedNewDoc.dataUrl && isIdbPdfUrl(sanitizedNewDoc.dataUrl)) {
+    const promoted = await promoteIdbUrlToFirestore(
+      sanitizedNewDoc.dataUrl,
+      sanitizedNewDoc.name || 'Attached_Document.pdf',
+      resolvedAttType
+    );
+    sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: promoted.url };
   }
 
   const cleanFullDocument = fullDocument ? await sanitizeAndUploadCanadaDocFiles(fullDocument) : undefined;
@@ -775,34 +819,48 @@ export function getStoredCanadaMenuConfigs(): CanadaMenuItemConfig[] {
 }
 
 let canadaMenuMutationEpoch = 0;
+const CANADA_MENU_DIRTY_KEY = 'bhp_canada_menu_configs_dirty_v1';
 
 export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemConfig[]> {
   if (typeof window === 'undefined') return getStoredCanadaMenuConfigs();
   const startEpoch = canadaMenuMutationEpoch;
+  let expressSynced = false;
+
   try {
     const res = await fetch('/api/canada-menu-items', { cache: 'no-store' });
     if (canadaMenuMutationEpoch !== startEpoch) {
       return getStoredCanadaMenuConfigs();
     }
     if (res.ok) {
-      const data = await res.json();
-      if (data && Array.isArray(data.items) && data.items.length > 0) {
-        localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(data.items));
-        window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: data.items }));
-        return data.items;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const data = await res.json();
+        if (data && Array.isArray(data.items) && data.items.length > 0) {
+          expressSynced = true;
+          localStorage.removeItem(CANADA_MENU_DIRTY_KEY);
+          const nextJson = JSON.stringify(data.items);
+          if (localStorage.getItem(CANADA_MENU_CONFIGS_KEY) !== nextJson) {
+            localStorage.setItem(CANADA_MENU_CONFIGS_KEY, nextJson);
+            window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: data.items }));
+          }
+          return data.items;
+        }
       }
     }
   } catch (err) {
     console.warn('Network sync for canada menu items skipped:', err);
   }
 
-  // Fallback only if localStorage was never initialized and Express is unreachable
-  if (!localStorage.getItem(CANADA_MENU_CONFIGS_KEY)) {
+  // On static hosts / unreachable Express, pull cloud menu configs unless unsynced local edits exist
+  if (!expressSynced && localStorage.getItem(CANADA_MENU_DIRTY_KEY) !== '1') {
     try {
       const cloudMenu = await fetchMenuConfigFromFirestore<CanadaMenuItemConfig>('canada_menu');
       if (canadaMenuMutationEpoch === startEpoch && cloudMenu && cloudMenu.length > 0) {
-        localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(cloudMenu));
-        window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: cloudMenu }));
+        const nextJson = JSON.stringify(cloudMenu);
+        if (localStorage.getItem(CANADA_MENU_CONFIGS_KEY) !== nextJson) {
+          localStorage.setItem(CANADA_MENU_CONFIGS_KEY, nextJson);
+          window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: cloudMenu }));
+        }
         return cloudMenu;
       }
     } catch (_) {}
@@ -815,20 +873,26 @@ export function saveStoredCanadaMenuConfigs(configs: CanadaMenuItemConfig[]): vo
   canadaMenuMutationEpoch += 1;
   try {
     localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(configs));
+    localStorage.setItem(CANADA_MENU_DIRTY_KEY, '1');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: configs }));
       if (isFirebaseAdminReady()) {
-        saveMenuConfigToFirestore('canada_menu', configs).catch((err) =>
-          console.warn('Firestore save canada menu note:', err)
-        );
+        saveMenuConfigToFirestore('canada_menu', configs)
+          .then(() => {
+            localStorage.removeItem(CANADA_MENU_DIRTY_KEY);
+          })
+          .catch((err) => console.warn('Firestore save canada menu note:', err));
       }
       fetch('/api/canada-menu-items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(configs),
       })
-        .then(() => {
+        .then((res) => {
           canadaMenuMutationEpoch += 1;
+          if (res.ok) {
+            localStorage.removeItem(CANADA_MENU_DIRTY_KEY);
+          }
         })
         .catch((err) => console.warn('Failed to push canada menu items to server:', err));
     }

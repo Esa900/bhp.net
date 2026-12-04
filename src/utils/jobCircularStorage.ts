@@ -1,8 +1,13 @@
 import { JobCategory, JobRequirement, JobApplication } from '../types/jobCircular';
+import { isFirebaseAdminReady } from './firebaseClient';
+import { fetchMenuConfigFromFirestore, saveMenuConfigToFirestore } from './firebaseCloud';
 
 export const JOB_CATEGORIES_STORAGE_KEY = 'bhp_job_categories_v1';
 export const JOB_REQUIREMENTS_STORAGE_KEY = 'bhp_job_requirements_v1';
 export const JOB_APPLICATIONS_STORAGE_KEY = 'bhp_job_applications_v1';
+
+const JOB_CATS_DIRTY_KEY = 'bhp_job_categories_dirty_v1';
+const JOB_REQS_DIRTY_KEY = 'bhp_job_requirements_dirty_v1';
 
 export const JOB_CATEGORIES_UPDATED_EVENT = 'bhp_job_categories_updated';
 export const JOB_REQUIREMENTS_UPDATED_EVENT = 'bhp_job_requirements_updated';
@@ -318,18 +323,33 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
   if (typeof window === 'undefined') return;
   const startEpoch = jobMutationEpoch;
   try {
+    const safeJsonFetch = async (url: string) => {
+      try {
+        const r = await fetch(url, { cache: 'no-store' });
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (r.ok && ct.includes('application/json')) {
+          return await r.json();
+        }
+      } catch {}
+      return null;
+    };
+
     const [catRes, reqRes, appRes] = await Promise.all([
-      fetch('/api/job-categories', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/job-requirements', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/job-applications', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      safeJsonFetch('/api/job-categories'),
+      safeJsonFetch('/api/job-requirements'),
+      safeJsonFetch('/api/job-applications'),
     ]);
 
     if (jobMutationEpoch !== startEpoch) return;
 
     if (catRes) {
       if (catRes.initialized && Array.isArray(catRes.categories) && catRes.categories.length > 0) {
-        localStorage.setItem(JOB_CATEGORIES_STORAGE_KEY, JSON.stringify(catRes.categories));
-        broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+        localStorage.removeItem(JOB_CATS_DIRTY_KEY);
+        const nextJson = JSON.stringify(catRes.categories);
+        if (localStorage.getItem(JOB_CATEGORIES_STORAGE_KEY) !== nextJson) {
+          localStorage.setItem(JOB_CATEGORIES_STORAGE_KEY, nextJson);
+          broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+        }
       } else if (!catRes.initialized) {
         const localCats = getStoredJobCategories();
         fetch('/api/job-categories', {
@@ -338,12 +358,25 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
           body: JSON.stringify(localCats),
         }).catch(() => {});
       }
+    } else if (localStorage.getItem(JOB_CATS_DIRTY_KEY) !== '1') {
+      const cloudCats = await fetchMenuConfigFromFirestore<JobCategory>('job_categories').catch(() => null);
+      if (jobMutationEpoch === startEpoch && cloudCats && cloudCats.length > 0) {
+        const nextJson = JSON.stringify(cloudCats);
+        if (localStorage.getItem(JOB_CATEGORIES_STORAGE_KEY) !== nextJson) {
+          localStorage.setItem(JOB_CATEGORIES_STORAGE_KEY, nextJson);
+          broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+        }
+      }
     }
 
     if (reqRes) {
       if (reqRes.initialized && Array.isArray(reqRes.requirements)) {
-        localStorage.setItem(JOB_REQUIREMENTS_STORAGE_KEY, JSON.stringify(reqRes.requirements));
-        broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+        localStorage.removeItem(JOB_REQS_DIRTY_KEY);
+        const nextJson = JSON.stringify(reqRes.requirements);
+        if (localStorage.getItem(JOB_REQUIREMENTS_STORAGE_KEY) !== nextJson) {
+          localStorage.setItem(JOB_REQUIREMENTS_STORAGE_KEY, nextJson);
+          broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+        }
       } else if (!reqRes.initialized) {
         const localReqs = getStoredJobRequirements();
         fetch('/api/job-requirements', {
@@ -352,11 +385,23 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
           body: JSON.stringify(localReqs),
         }).catch(() => {});
       }
+    } else if (localStorage.getItem(JOB_REQS_DIRTY_KEY) !== '1') {
+      const cloudReqs = await fetchMenuConfigFromFirestore<JobRequirement>('job_requirements').catch(() => null);
+      if (jobMutationEpoch === startEpoch && cloudReqs && cloudReqs.length > 0) {
+        const nextJson = JSON.stringify(cloudReqs);
+        if (localStorage.getItem(JOB_REQUIREMENTS_STORAGE_KEY) !== nextJson) {
+          localStorage.setItem(JOB_REQUIREMENTS_STORAGE_KEY, nextJson);
+          broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+        }
+      }
     }
 
     if (appRes && Array.isArray(appRes.applications) && appRes.applications.length > 0) {
-      localStorage.setItem(JOB_APPLICATIONS_STORAGE_KEY, JSON.stringify(appRes.applications));
-      broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+      const nextJson = JSON.stringify(appRes.applications);
+      if (localStorage.getItem(JOB_APPLICATIONS_STORAGE_KEY) !== nextJson) {
+        localStorage.setItem(JOB_APPLICATIONS_STORAGE_KEY, nextJson);
+        broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+      }
     }
   } catch (err) {
     console.warn('Job circular server sync skipped:', err);
@@ -391,14 +436,25 @@ export const saveJobCategories = (categories: JobCategory[]): void => {
   jobMutationEpoch += 1;
   try {
     localStorage.setItem(JOB_CATEGORIES_STORAGE_KEY, JSON.stringify(categories));
+    localStorage.setItem(JOB_CATS_DIRTY_KEY, '1');
     broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+    if (isFirebaseAdminReady()) {
+      saveMenuConfigToFirestore('job_categories', categories)
+        .then(() => {
+          localStorage.removeItem(JOB_CATS_DIRTY_KEY);
+        })
+        .catch(() => {});
+    }
     fetch('/api/job-categories', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(categories),
     })
-      .then(() => {
+      .then((res) => {
         jobMutationEpoch += 1;
+        if (res.ok) {
+          localStorage.removeItem(JOB_CATS_DIRTY_KEY);
+        }
       })
       .catch(() => {});
   } catch (err) {
@@ -466,14 +522,25 @@ export const saveJobRequirements = (requirements: JobRequirement[]): void => {
   jobMutationEpoch += 1;
   try {
     localStorage.setItem(JOB_REQUIREMENTS_STORAGE_KEY, JSON.stringify(requirements));
+    localStorage.setItem(JOB_REQS_DIRTY_KEY, '1');
     broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+    if (isFirebaseAdminReady()) {
+      saveMenuConfigToFirestore('job_requirements', requirements)
+        .then(() => {
+          localStorage.removeItem(JOB_REQS_DIRTY_KEY);
+        })
+        .catch(() => {});
+    }
     fetch('/api/job-requirements', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requirements),
     })
-      .then(() => {
+      .then((res) => {
         jobMutationEpoch += 1;
+        if (res.ok) {
+          localStorage.removeItem(JOB_REQS_DIRTY_KEY);
+        }
       })
       .catch(() => {});
   } catch (err) {

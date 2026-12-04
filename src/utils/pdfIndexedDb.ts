@@ -154,3 +154,52 @@ export async function resolveIdbPdfBlobUrl(url: string): Promise<string | null> 
   return blobUrl;
 }
 
+export async function getIdbPdfMeta(
+  url: string
+): Promise<{ fileName: string; mimeType: string; docType: 'pdf' | 'image' | 'other' } | null> {
+  const fileId = extractIdbPdfId(url);
+  if (!fileId) return null;
+
+  const stored = await getLargeItem<StoredIdbBinaryRecord | null>(`pdf_blob_${fileId}`, null);
+  if (!stored) {
+    const cachedMime = idbMimeMemoryCache.get(fileId);
+    if (!cachedMime) return null;
+    return {
+      fileName: `${fileId}.pdf`,
+      mimeType: cachedMime,
+      docType: cachedMime.startsWith('image/') ? 'image' : 'pdf',
+    };
+  }
+
+  return {
+    fileName: stored.fileName || `${fileId}.pdf`,
+    mimeType: stored.mimeType || 'application/pdf',
+    docType: stored.docType || 'pdf',
+  };
+}
+
+export async function restoreIdbPdfWithId(
+  url: string,
+  bytes: Uint8Array,
+  fileName: string,
+  mimeType: string,
+  docType: 'pdf' | 'image' | 'other'
+): Promise<boolean> {
+  const fileId = extractIdbPdfId(url);
+  if (!fileId || !bytes || bytes.length === 0) return false;
+
+  const resolvedMime =
+    mimeType || (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream');
+  idbBytesMemoryCache.set(fileId, bytes);
+  idbMimeMemoryCache.set(fileId, resolvedMime);
+
+  return await setLargeItem<StoredIdbBinaryRecord>(`pdf_blob_${fileId}`, {
+    bytes,
+    fileName,
+    mimeType: resolvedMime,
+    docType,
+    createdAt: Date.now(),
+  });
+}
+
+

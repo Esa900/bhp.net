@@ -532,7 +532,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                     Settings & SEO Management (সেটিংস ও সার্চ ইঞ্জিন অপটিমাইজেশন)
                   </h3>
                   <p className="text-sm text-gray-400 mt-1">
-                    Manage corporate branding, contact channels, administrator credentials, and search engine meta optimization.
+                    Manage global corporate branding, administrator credentials, and SEO optimization.
                   </p>
                 </div>
 
