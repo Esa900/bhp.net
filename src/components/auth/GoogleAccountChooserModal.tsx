@@ -189,11 +189,13 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
                   onClose();
                 } catch (err: any) {
                   setIsProcessing(false);
-                  setErrorMsg(
-                    err?.code === 'auth/popup-closed-by-user'
-                      ? 'Google sign-in popup was closed. You can also enter your email below.'
-                      : 'Popup unavailable here. Enter your Google email below to continue.'
-                  );
+                  if (err?.code === 'auth/popup-closed-by-user') {
+                    setErrorMsg('Google sign-in popup was closed. You can also enter your email below.');
+                  } else if (err?.code === 'auth/unauthorized-domain' || err?.code === 'auth/popup-blocked') {
+                    setErrorMsg(err.message || 'Google popup could not complete.');
+                  } else {
+                    setErrorMsg('Popup unavailable here. Enter your Google email below to continue.');
+                  }
                 }
               }}
               className="w-full py-3 px-4 rounded-2xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 shadow-sm transition-all cursor-pointer"

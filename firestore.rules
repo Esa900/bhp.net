@@ -30,10 +30,8 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'mdesaali391@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     // 3. Entity Validation Blueprints (No existing() or diff() inside validation helpers)
@@ -47,6 +45,17 @@ service cloud.firestore {
         data.email.size() >= 3 &&
         data.email.size() <= 200 &&
         data.createdAt is timestamp;
+    }
+
+    function isValidSystemLock(data, lockId) {
+      return data.keys().hasAll(['lockId', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['lockId', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.lockId) &&
+        data.lockId == lockId &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidPdfFileMeta(data, fileId) {
@@ -238,11 +247,40 @@ service cloud.firestore {
       allow create: if isValidId(userId) &&
         isVerifiedUser() &&
         request.auth.uid == userId &&
-        (request.auth.token.email == 'mdesaali391@gmail.com' || isAdmin()) &&
         isValidAdminRecord(incoming(), userId) &&
-        incoming().createdAt == request.time;
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            !exists(/databases/$(database)/documents/system_locks/primary_admin) &&
+            getAfter(/databases/$(database)/documents/system_locks/primary_admin).data.ownerUid == request.auth.uid
+          )
+        );
       allow update: if false;
-      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+      allow delete: if isValidId(userId) &&
+        isAdmin() &&
+        (
+          userId != request.auth.uid ||
+          !existsAfter(/databases/$(database)/documents/system_locks/primary_admin)
+        );
+    }
+
+    match /system_locks/{lockId} {
+      allow get: if isValidId(lockId) && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(lockId) &&
+        lockId == 'primary_admin' &&
+        isVerifiedUser() &&
+        isValidSystemLock(incoming(), lockId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        !exists(/databases/$(database)/documents/system_locks/primary_admin) &&
+        getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.uid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(lockId) &&
+        lockId == 'primary_admin' &&
+        isAdmin();
     }
 
     match /pdf_files/{fileId} {

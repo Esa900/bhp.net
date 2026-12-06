@@ -22,6 +22,32 @@
       },
       "required": ["uid", "email", "createdAt"]
     },
+    "SystemLock": {
+      "title": "SystemLock",
+      "description": "Singleton cloud ownership lock binding the active customer admin account without hardcoded emails.",
+      "type": "object",
+      "properties": {
+        "lockId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["lockId", "ownerUid", "createdAt", "updatedAt"]
+    },
     "PdfFileMeta": {
       "title": "PdfFileMeta",
       "description": "Metadata for an uploaded PDF or document stored in chunked Firestore documents.",
@@ -490,6 +516,12 @@
         "$ref": "#/entities/AdminRecord"
       },
       "description": "Authorized admin accounts."
+    },
+    "/system_locks/{lockId}": {
+      "schema": {
+        "$ref": "#/entities/SystemLock"
+      },
+      "description": "Primary cloud ownership lock allowing the first verified customer account to claim cloud sync without hardcoded developer emails."
     },
     "/pdf_files/{fileId}": {
       "schema": {

@@ -7,6 +7,7 @@ import {
   deleteCanadaDocFromFirestore,
   fetchCanadaDocsFromFirestoreForAdmin,
   fetchMenuConfigFromFirestore,
+  isPromotableLocalOrUploadUrl,
   promoteIdbUrlToFirestore,
   saveMenuConfigToFirestore,
   syncLocalRecordsToFirestoreIfEmpty,
@@ -342,7 +343,7 @@ async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promi
   if (cleanDoc.candidatePhotoUrl) {
     if (cleanDoc.candidatePhotoUrl.startsWith('data:')) {
       cleanDoc.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanDoc.candidatePhotoUrl, 'image');
-    } else if (cloudReady && isIdbPdfUrl(cleanDoc.candidatePhotoUrl)) {
+    } else if (cloudReady && isPromotableLocalOrUploadUrl(cleanDoc.candidatePhotoUrl)) {
       const res = await promoteIdbUrlToFirestore(cleanDoc.candidatePhotoUrl, 'candidate_photo.png', 'image');
       cleanDoc.candidatePhotoUrl = res.url;
     }
@@ -355,7 +356,7 @@ async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promi
         cleanDoc.documentFileUrl,
         'pdf'
       );
-    } else if (cloudReady && isIdbPdfUrl(cleanDoc.documentFileUrl)) {
+    } else if (cloudReady && isPromotableLocalOrUploadUrl(cleanDoc.documentFileUrl)) {
       const res = await promoteIdbUrlToFirestore(
         cleanDoc.documentFileUrl,
         cleanDoc.documentFileName || 'Canada_Document.pdf',
@@ -388,7 +389,7 @@ async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promi
             dataUrl: uploadedUrl,
           };
         }
-        if (cloudReady && att.dataUrl && isIdbPdfUrl(att.dataUrl)) {
+        if (cloudReady && att.dataUrl && (isIdbPdfUrl(att.dataUrl) || isPromotableLocalOrUploadUrl(att.dataUrl))) {
           const promoted = await promoteIdbUrlToFirestore(
             att.dataUrl,
             att.name || 'Attached_Document.pdf',
@@ -516,7 +517,11 @@ export async function addAttachedDocToCanadaAsync(params: {
       resolvedAttType
     );
     sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: uploadedUrl };
-  } else if (isFirebaseAdminReady() && sanitizedNewDoc.dataUrl && isIdbPdfUrl(sanitizedNewDoc.dataUrl)) {
+  } else if (
+    isFirebaseAdminReady() &&
+    sanitizedNewDoc.dataUrl &&
+    (isIdbPdfUrl(sanitizedNewDoc.dataUrl) || isPromotableLocalOrUploadUrl(sanitizedNewDoc.dataUrl))
+  ) {
     const promoted = await promoteIdbUrlToFirestore(
       sanitizedNewDoc.dataUrl,
       sanitizedNewDoc.name || 'Attached_Document.pdf',

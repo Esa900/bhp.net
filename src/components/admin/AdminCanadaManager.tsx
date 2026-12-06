@@ -49,6 +49,7 @@ import {
   CANADA_MENU_CONFIGS_UPDATED_EVENT,
 } from '../../utils/canadaStorage';
 import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
+import { isFirebaseAdminReady } from '../../utils/firebaseClient';
 import {
   FullPdfDocumentViewer,
   canadaRecordToUnifiedDoc,
@@ -426,10 +427,12 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
     setIsSavingPost(true);
     try {
       const syncedDocs = await upsertCanadaDocumentAsync(recordToSave);
-      if (editingDocId) {
-        showToast(`Canada post for "${candidateName}" saved to database with ${normalizedAttached.length} PDF(s).`);
+      if (!isFirebaseAdminReady()) {
+        showToast(`Saved on this device only! Click "Link Owner Cloud Account" above so other phones can find "${postPayload.tinOrRef}".`);
+      } else if (editingDocId) {
+        showToast(`Canada post for "${candidateName}" synced to Cloud Database with ${normalizedAttached.length} PDF(s).`);
       } else {
-        showToast(`Canada post saved to database with ${normalizedAttached.length} PDF(s)! Ref: "${postPayload.tinOrRef}"`);
+        showToast(`Canada post synced to Cloud Database with ${normalizedAttached.length} PDF(s)! Ref: "${postPayload.tinOrRef}"`);
       }
 
       setDocuments(syncedDocs);
@@ -684,9 +687,15 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
         setDocuments(syncedDocs);
       }
 
-      showToast(
-        `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Saved to Database.`
-      );
+      if (!isFirebaseAdminReady()) {
+        showToast(
+          `Saved on this device only! Click "Link Owner Cloud Account" above so other phones can open #${targetRef}.`
+        );
+      } else {
+        showToast(
+          `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Synced to Cloud Database.`
+        );
+      }
       setQuickPdfDoc(null);
       setQuickSelectedFiles([]);
       setQuickUploadStatus(null);

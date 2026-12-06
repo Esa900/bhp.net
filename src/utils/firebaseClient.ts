@@ -12,12 +12,11 @@ import {
   doc,
   getDocFromServer,
   getDoc,
-  setDoc,
+  writeBatch,
   serverTimestamp,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'mdesaali391@gmail.com';
 export const BHP_FIREBASE_AUTH_EVENT = 'bhp_firebase_auth_changed';
 
 export enum OperationType {
@@ -118,18 +117,17 @@ export async function checkExpressBackendAvailable(forceRefresh = false): Promis
 export function isFirebaseAdminReady(): boolean {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return false;
-  if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) return true;
   return isAdminStatusCached;
 }
 
-export async function verifyAndSyncAdminStatus(user: User | null): Promise<boolean> {
+export async function verifyAndSyncAdminStatus(
+  user: User | null,
+  allowAutoClaim = false
+): Promise<boolean> {
   if (!user || !user.emailVerified) {
     isAdminStatusCached = false;
     return false;
   }
-
-  const emailLower = (user.email || '').toLowerCase();
-  const isBootstrapped = emailLower === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
   try {
     const adminRef = doc(db, 'admins', user.uid);
@@ -139,25 +137,35 @@ export async function verifyAndSyncAdminStatus(user: User | null): Promise<boole
       return true;
     }
 
-    if (isBootstrapped) {
-      await setDoc(adminRef, {
+    if (allowAutoClaim) {
+      const batch = writeBatch(db);
+      const lockRef = doc(db, 'system_locks', 'primary_admin');
+      batch.set(lockRef, {
+        lockId: 'primary_admin',
+        ownerUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(adminRef, {
         uid: user.uid,
-        email: user.email || BOOTSTRAPPED_ADMIN_EMAIL,
+        email: (user.email || `${user.uid}@cloud-owner.local`).slice(0, 200),
         createdAt: serverTimestamp(),
       });
+      await batch.commit();
       isAdminStatusCached = true;
       return true;
     }
-  } catch (err) {
-    if (isBootstrapped) {
-      isAdminStatusCached = true;
-      return true;
+  } catch (err: any) {
+    const code = err?.code || '';
+    if (code === 'permission-denied' || String(err?.message || '').includes('PERMISSION_DENIED')) {
+      isAdminStatusCached = false;
+      return false;
     }
     console.warn('Admin verification check note:', err);
   }
 
-  isAdminStatusCached = isBootstrapped;
-  return isBootstrapped;
+  isAdminStatusCached = false;
+  return false;
 }
 
 export async function signInWithFirebaseGoogle(): Promise<{
@@ -168,7 +176,7 @@ export async function signInWithFirebaseGoogle(): Promise<{
     const result = await signInWithPopup(auth, googleProvider);
     lastUnauthorizedDomain = null;
     const user = result.user;
-    const isAdmin = await verifyAndSyncAdminStatus(user);
+    const isAdmin = await verifyAndSyncAdminStatus(user, true);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent(BHP_FIREBASE_AUTH_EVENT, {
@@ -220,6 +228,21 @@ export async function signOutFirebase(): Promise<void> {
       })
     );
   }
+}
+
+export async function releaseCloudAdminOwnership(): Promise<void> {
+  const user = auth.currentUser;
+  if (user && isAdminStatusCached) {
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'admins', user.uid));
+      batch.delete(doc(db, 'system_locks', 'primary_admin'));
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `admins/${user.uid}`);
+    }
+  }
+  await signOutFirebase();
 }
 
 let authInitResolve: (() => void) | null = null;

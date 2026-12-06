@@ -48,6 +48,8 @@ import { AuthSecurityGate } from './components/auth/AuthSecurityGate';
 import { setupSecurityProtection } from './utils/securityProtection';
 import { syncAdminPostsFromServer } from './utils/postsStorage';
 import { syncJobCircularsFromServer } from './utils/jobCircularStorage';
+import { BHP_FIREBASE_AUTH_EVENT } from './utils/firebaseClient';
+import { flushDirtyMenuConfigsToFirestore } from './utils/firebaseCloud';
 
 function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) {
   const { commodities, siteSettings } = useAdminData();
@@ -535,9 +537,18 @@ export function App() {
       setIsAdminRoute(checkIsAdminUrl());
     };
 
+    const handleFirebaseAuthChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ isAdmin?: boolean }>).detail;
+      if (detail?.isAdmin) {
+        flushDirtyMenuConfigsToFirestore(false).catch(() => {});
+        triggerFullSync();
+      }
+    };
+
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener(BHP_AUTH_STATE_EVENT, handleAuthChange);
+    window.addEventListener(BHP_FIREBASE_AUTH_EVENT, handleFirebaseAuthChange);
     window.addEventListener('storage', handleAuthChange);
     window.addEventListener('popstate', handleRouteChange);
     window.addEventListener('hashchange', handleRouteChange);
@@ -548,6 +559,7 @@ export function App() {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener(BHP_AUTH_STATE_EVENT, handleAuthChange);
+      window.removeEventListener(BHP_FIREBASE_AUTH_EVENT, handleFirebaseAuthChange);
       window.removeEventListener('storage', handleAuthChange);
       window.removeEventListener('popstate', handleRouteChange);
       window.removeEventListener('hashchange', handleRouteChange);

@@ -46,6 +46,7 @@ import {
   deleteAllStoredAdminPostsAsync,
 } from '../../utils/postsStorage';
 import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
+import { isFirebaseAdminReady } from '../../utils/firebaseClient';
 
 interface AdminPostsManagerProps {
   subView: 'all' | 'new' | 'categories';
@@ -396,9 +397,15 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
         const synced = await syncAdminPostsFromServer();
         setPosts(synced);
       }
-      showToast(
-        `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Saved across all devices.`
-      );
+      if (!isFirebaseAdminReady()) {
+        showToast(
+          `Saved on this device only! Click "Link Owner Cloud Account" above so other phones can open #${targetRef}.`
+        );
+      } else {
+        showToast(
+          `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Synced across all devices.`
+        );
+      }
       setQuickPostDoc(null);
       setQuickSelectedFiles([]);
       setQuickUploadStatus(null);
@@ -673,7 +680,11 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
       setPosts(syncedPosts);
 
       if (editingPostId) {
-        showToast(`Post "${postToSave.title}" saved to database successfully.`);
+        showToast(
+          isFirebaseAdminReady()
+            ? `Post "${postToSave.title}" synced to Cloud Database successfully.`
+            : `Saved on this device only! Click "Link Owner Cloud Account" above so phones can find "${postToSave.refNumber}".`
+        );
 
         if (postToSave.status === 'Published') {
           const newsItem: NewsItem = {
@@ -695,7 +706,11 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
           deleteNews(postToSave.id);
         }
       } else {
-        showToast(`Post saved to database! Searchable Ref: "${postToSave.refNumber}"`);
+        showToast(
+          isFirebaseAdminReady()
+            ? `Post synced to Cloud Database! Searchable Ref: "${postToSave.refNumber}"`
+            : `Saved on this device only! Click "Link Owner Cloud Account" above so phones can find "${postToSave.refNumber}".`
+        );
 
         if (postToSave.status === 'Published') {
           addNews({

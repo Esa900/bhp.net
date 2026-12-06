@@ -5,6 +5,7 @@ import {
   deleteAllPostsFromFirestore,
   deletePostFromFirestore,
   fetchPostsFromFirestoreForAdmin,
+  isPromotableLocalOrUploadUrl,
   promoteIdbUrlToFirestore,
   syncLocalRecordsToFirestoreIfEmpty,
   upsertPostToFirestore,
@@ -273,7 +274,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
   if (cleanPost.candidatePhotoUrl) {
     if (cleanPost.candidatePhotoUrl.startsWith('data:')) {
       cleanPost.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanPost.candidatePhotoUrl, 'image');
-    } else if (cloudReady && isIdbPdfUrl(cleanPost.candidatePhotoUrl)) {
+    } else if (cloudReady && isPromotableLocalOrUploadUrl(cleanPost.candidatePhotoUrl)) {
       const res = await promoteIdbUrlToFirestore(cleanPost.candidatePhotoUrl, 'candidate_photo.png', 'image');
       cleanPost.candidatePhotoUrl = res.url;
     }
@@ -282,7 +283,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
   if (cleanPost.imageUrl) {
     if (cleanPost.imageUrl.startsWith('data:')) {
       cleanPost.imageUrl = await uploadDataUrlDocument('post_cover.png', cleanPost.imageUrl, 'image');
-    } else if (cloudReady && isIdbPdfUrl(cleanPost.imageUrl)) {
+    } else if (cloudReady && isPromotableLocalOrUploadUrl(cleanPost.imageUrl)) {
       const res = await promoteIdbUrlToFirestore(cleanPost.imageUrl, 'post_cover.png', 'image');
       cleanPost.imageUrl = res.url;
     }
@@ -294,7 +295,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
         if (img && img.startsWith('data:')) {
           return await uploadDataUrlDocument(`gallery_${idx + 1}.png`, img, 'image');
         }
-        if (cloudReady && img && isIdbPdfUrl(img)) {
+        if (cloudReady && img && isPromotableLocalOrUploadUrl(img)) {
           const res = await promoteIdbUrlToFirestore(img, `gallery_${idx + 1}.png`, 'image');
           return res.url;
         }
@@ -322,7 +323,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
             dataUrl: uploadedUrl,
           };
         }
-        if (cloudReady && att.dataUrl && isIdbPdfUrl(att.dataUrl)) {
+        if (cloudReady && att.dataUrl && (isIdbPdfUrl(att.dataUrl) || isPromotableLocalOrUploadUrl(att.dataUrl))) {
           const promoted = await promoteIdbUrlToFirestore(
             att.dataUrl,
             att.name || 'document.pdf',
@@ -452,7 +453,11 @@ export const addAttachedDocToPostAsync = async (params: {
       resolvedAttType
     );
     sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: uploadedUrl };
-  } else if (isFirebaseAdminReady() && sanitizedNewDoc.dataUrl && isIdbPdfUrl(sanitizedNewDoc.dataUrl)) {
+  } else if (
+    isFirebaseAdminReady() &&
+    sanitizedNewDoc.dataUrl &&
+    (isIdbPdfUrl(sanitizedNewDoc.dataUrl) || isPromotableLocalOrUploadUrl(sanitizedNewDoc.dataUrl))
+  ) {
     const promoted = await promoteIdbUrlToFirestore(
       sanitizedNewDoc.dataUrl,
       sanitizedNewDoc.name || 'document.pdf',

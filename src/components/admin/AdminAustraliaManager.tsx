@@ -53,6 +53,7 @@ import {
   deleteStoredAdminPostAsync,
 } from '../../utils/postsStorage';
 import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
+import { isFirebaseAdminReady } from '../../utils/firebaseClient';
 import {
   FullPdfDocumentViewer,
   postToUnifiedDoc,
@@ -325,9 +326,15 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
         const synced = await syncAdminPostsFromServer();
         setPosts(synced);
       }
-      showToast(
-        `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Saved to Database.`
-      );
+      if (!isFirebaseAdminReady()) {
+        showToast(
+          `Saved on this device only! Click "Link Owner Cloud Account" above so other phones can open #${targetRef}.`
+        );
+      } else {
+        showToast(
+          `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Synced to Cloud Database.`
+        );
+      }
       setQuickPdfPost(null);
       setQuickSelectedFiles([]);
       setQuickUploadStatus(null);
@@ -535,10 +542,12 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     setIsSavingPost(true);
     try {
       const syncedPosts = await upsertStoredAdminPostAsync(postData);
-      if (editingPostId) {
-        showToast(`Post "${postData.title}" updated and saved to database!`);
+      if (!isFirebaseAdminReady()) {
+        showToast(`Saved on this device only! Click "Link Owner Cloud Account" above so other phones can find "${postData.refNumber}".`);
+      } else if (editingPostId) {
+        showToast(`Post "${postData.title}" synced to Cloud Database!`);
       } else {
-        showToast(`New post "${postData.title}" saved to database! Ref: "${postData.refNumber}"`);
+        showToast(`New post "${postData.title}" synced to Cloud Database! Ref: "${postData.refNumber}"`);
       }
 
       setPosts(syncedPosts);

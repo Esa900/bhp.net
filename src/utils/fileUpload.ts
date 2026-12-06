@@ -92,6 +92,13 @@ export async function uploadDataUrlDocument(
   explicitType?: 'pdf' | 'image' | 'other'
 ): Promise<string> {
   const docType = explicitType || inferDocumentType(fileName);
+
+  // 1. Primary Global Cloud Path (Firestore): works across ALL phones, browsers, and shared URLs
+  if (isFirebaseAdminReady()) {
+    return await uploadDataUrlToFirestore(fileName || 'document.pdf', dataUrl, docType);
+  }
+
+  // 2. Local Express / IndexedDB fallback when Cloud Owner auth is not yet connected
   try {
     const upRes = await fetch('/api/upload-file', {
       method: 'POST',
@@ -108,9 +115,6 @@ export async function uploadDataUrlDocument(
       return payload.fileUrl;
     }
     if (upRes.status === 404) {
-      if (isFirebaseAdminReady()) {
-        return await uploadDataUrlToFirestore(fileName, dataUrl, docType);
-      }
       const decoded = dataUrlToBytes(dataUrl);
       if (decoded && decoded.bytes.length > 0) {
         return await saveBinaryFileToIndexedDb(decoded.bytes, fileName || 'document.pdf', decoded.mimeType, docType);
@@ -120,9 +124,6 @@ export async function uploadDataUrlDocument(
     throw new Error(payload?.error || `Upload failed (HTTP ${upRes.status})`);
   } catch (err: any) {
     if (err?.name === 'TypeError') {
-      if (isFirebaseAdminReady()) {
-        return await uploadDataUrlToFirestore(fileName, dataUrl, docType);
-      }
       const decoded = dataUrlToBytes(dataUrl);
       if (decoded && decoded.bytes.length > 0) {
         return await saveBinaryFileToIndexedDb(decoded.bytes, fileName || 'document.pdf', decoded.mimeType, docType);
@@ -159,7 +160,23 @@ export async function uploadBinaryDocument(
   }
   const bytes = new Uint8Array(buffer);
 
-  // 1. Primary Main Server Storage Path (Express /api/upload-raw -> /uploads/...)
+  // 1. Primary Global Cloud Path (Firestore): works across ALL phones, laptops, and shared URLs
+  if (isFirebaseAdminReady()) {
+    const firestoreUrl = await uploadBytesToFirestore(
+      bytes,
+      file.name,
+      file.type || (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
+      docType
+    );
+    return {
+      fileUrl: firestoreUrl,
+      fileName: file.name,
+      type: docType,
+      sizeStr,
+    };
+  }
+
+  // 2. Express Server Storage Path (when Cloud Owner auth is not connected)
   let rawStatus = 0;
   let rawErrorMsg = '';
   try {
@@ -193,7 +210,7 @@ export async function uploadBinaryDocument(
     rawErrorMsg = err?.message || 'Network error during raw upload';
   }
 
-  // 2. Fallback base64 JSON upload to Main Server Storage if raw route failed
+  // 3. Fallback base64 JSON upload to Express if raw route failed
   let fallbackStatus = 0;
   if (file.size <= MAX_BASE64_FALLBACK_BYTES) {
     try {
@@ -232,23 +249,8 @@ export async function uploadBinaryDocument(
     }
   }
 
-  // 3. Static Hosting Fallback Path (when Express /api/* returns HTTP 404 or network unavailable)
+  // 4. Local Browser IndexedDB Fallback when neither Cloud Auth nor Express is active
   if (rawStatus === 404 || fallbackStatus === 404 || rawStatus === 0) {
-    if (isFirebaseAdminReady()) {
-      const firestoreUrl = await uploadBytesToFirestore(
-        bytes,
-        file.name,
-        file.type || (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
-        docType
-      );
-      return {
-        fileUrl: firestoreUrl,
-        fileName: file.name,
-        type: docType,
-        sizeStr,
-      };
-    }
-
     const idbUrl = await saveBinaryFileToIndexedDb(
       bytes,
       file.name,
