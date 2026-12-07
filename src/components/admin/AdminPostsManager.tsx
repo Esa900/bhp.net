@@ -46,7 +46,6 @@ import {
   deleteAllStoredAdminPostsAsync,
 } from '../../utils/postsStorage';
 import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
-import { isFirebaseAdminReady } from '../../utils/firebaseClient';
 
 interface AdminPostsManagerProps {
   subView: 'all' | 'new' | 'categories';
@@ -397,15 +396,9 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
         const synced = await syncAdminPostsFromServer();
         setPosts(synced);
       }
-      if (!isFirebaseAdminReady()) {
-        showToast(
-          `Saved on this device only! Click "Link Owner Cloud Account" above so other phones can open #${targetRef}.`
-        );
-      } else {
-        showToast(
-          `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Synced across all devices.`
-        );
-      }
+      showToast(
+        `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Saved to database.`
+      );
       setQuickPostDoc(null);
       setQuickSelectedFiles([]);
       setQuickUploadStatus(null);
@@ -680,11 +673,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
       setPosts(syncedPosts);
 
       if (editingPostId) {
-        showToast(
-          isFirebaseAdminReady()
-            ? `Post "${postToSave.title}" synced to Cloud Database successfully.`
-            : `Saved on this device only! Click "Link Owner Cloud Account" above so phones can find "${postToSave.refNumber}".`
-        );
+        showToast(`Post "${postToSave.title}" updated and saved to database successfully.`);
 
         if (postToSave.status === 'Published') {
           const newsItem: NewsItem = {
@@ -706,11 +695,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
           deleteNews(postToSave.id);
         }
       } else {
-        showToast(
-          isFirebaseAdminReady()
-            ? `Post synced to Cloud Database! Searchable Ref: "${postToSave.refNumber}"`
-            : `Saved on this device only! Click "Link Owner Cloud Account" above so phones can find "${postToSave.refNumber}".`
-        );
+        showToast(`Post saved to database! Searchable Ref: "${postToSave.refNumber}"`);
 
         if (postToSave.status === 'Published') {
           addNews({
@@ -2063,6 +2048,12 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                 <option value="Visa Grant Authorization (ভিসা অনুমোদন)">Visa Grant Authorization (ভিসা অনুমোদন)</option>
                 <option value="Identity & Passport Dossier (আইডেন্টিটি রেকর্ড)">Identity & Passport Dossier (আইডেন্টিটি রেকর্ড)</option>
                 <option value="Employment Agreement & Contract (চুক্তিপত্র)">Employment Agreement & Contract (চুক্তিপত্র)</option>
+                <option value="LMIA Documents (LMIA ডকুমেন্টস)">LMIA Documents (LMIA ডকুমেন্টস)</option>
+                <option value="Use of Representative Documents (রিপ্রেজেন্টেটিভ ফর্ম)">Use of Representative Documents (রিপ্রেজেন্টেটিভ ফর্ম)</option>
+                <option value="Family Information Documents (ফ্যামিলি ইনফরমেশন)">Family Information Documents (ফ্যামিলি ইনফরমেশন)</option>
+                <option value="Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)">Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)</option>
+                <option value="Plane Ticket Documents (প্লেন টিকেট)">Plane Ticket Documents (প্লেন টিকেট)</option>
+                <option value="Visa Documents (ভিসা ডকুমেন্টস)">Visa Documents (ভিসা ডকুমেন্টস)</option>
                 <option value="Other Custom Section">Other Custom Section (অন্যান্য কাস্টম সেকশন)</option>
               </select>
 

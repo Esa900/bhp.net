@@ -68,6 +68,8 @@ export const VerificationSearch: React.FC<VerificationSearchProps> = ({
     switch (fieldKey) {
       case 'tinOrRef':
         return profile.referenceNumber;
+      case 'acceptanceRefNo':
+        return profile.referenceNumber || profile.edNumber;
       case 'idNumber':
         return profile.edNumber;
       case 'verificationIdNo':

@@ -1,9 +1,34 @@
 import { DocumentMenuItem, DOCUMENT_MENU_ITEMS } from '../data/menuNavigationItems';
-import { isFirebaseAdminReady } from './firebaseClient';
-import { fetchMenuConfigFromFirestore, saveMenuConfigToFirestore } from './firebaseCloud';
 
 const STORAGE_KEY = 'bhp_custom_menu_items_v3';
+const AU_JOB_ACCEPTANCE_MERGED_KEY = 'bhp_au_menu_job_acceptance_v1_merged';
 export const MENU_ITEMS_UPDATED_EVENT = 'bhp_menu_items_updated';
+
+function mergeJobAcceptanceMenuOnce(items: DocumentMenuItem[]): {
+  merged: DocumentMenuItem[];
+  didMerge: boolean;
+} {
+  if (typeof localStorage === 'undefined') {
+    return { merged: items, didMerge: false };
+  }
+  if (localStorage.getItem(AU_JOB_ACCEPTANCE_MERGED_KEY) === '1') {
+    return { merged: items, didMerge: false };
+  }
+  const alreadyHas = items.some((i) => i.id === 'job-acceptance-pending');
+  localStorage.setItem(AU_JOB_ACCEPTANCE_MERGED_KEY, '1');
+  if (alreadyHas) {
+    return { merged: items, didMerge: false };
+  }
+  const jobAccItem = DOCUMENT_MENU_ITEMS.find((i) => i.id === 'job-acceptance-pending');
+  if (!jobAccItem) {
+    return { merged: items, didMerge: false };
+  }
+  const next = [...items];
+  const firstIdx = next.findIndex((i) => i.id === 'australia-work-permit');
+  const insertAt = firstIdx !== -1 ? firstIdx + 1 : Math.min(1, next.length);
+  next.splice(insertAt, 0, jobAccItem);
+  return { merged: next, didMerge: true };
+}
 
 /**
  * Get all 3-line menu items from localStorage, or return default items
@@ -40,7 +65,11 @@ export function getStoredMenuItems(): DocumentMenuItem[] {
       if (hasChanges || !localStorage.getItem(STORAGE_KEY)) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
       }
-      return normalized;
+      const { merged, didMerge } = mergeJobAcceptanceMenuOnce(normalized);
+      if (didMerge) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      }
+      return merged;
     }
   } catch (err) {
     console.warn('Failed to parse stored menu items from localStorage:', err);
@@ -52,13 +81,12 @@ let menuMutationEpoch = 0;
 const MENU_DIRTY_KEY = 'bhp_custom_menu_items_dirty_v1';
 
 /**
- * Fetch latest menu items from Express server or Firestore Cloud for multi-device sync
+ * Fetch latest menu items from Express server for multi-device sync
  */
 export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
   if (typeof window === 'undefined') return getStoredMenuItems();
 
   const startEpoch = menuMutationEpoch;
-  let expressSynced = false;
 
   try {
     const res = await fetch('/api/menu-items', { cache: 'no-store' });
@@ -70,14 +98,14 @@ export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
       if (ct.includes('application/json')) {
         const data = await res.json();
         if (data && Array.isArray(data.items) && data.items.length > 0) {
-          expressSynced = true;
+          const { merged } = mergeJobAcceptanceMenuOnce(data.items);
           localStorage.removeItem(MENU_DIRTY_KEY);
-          const nextJson = JSON.stringify(data.items);
+          const nextJson = JSON.stringify(merged);
           if (localStorage.getItem(STORAGE_KEY) !== nextJson) {
             localStorage.setItem(STORAGE_KEY, nextJson);
-            window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: data.items }));
+            window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: merged }));
           }
-          return data.items;
+          return merged;
         }
       }
     }
@@ -85,26 +113,11 @@ export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
     console.warn('Network sync for menu items skipped:', err);
   }
 
-  // On static hosts (or when Express is unreachable), sync from Firestore unless there are unsynced local edits
-  if (!expressSynced && localStorage.getItem(MENU_DIRTY_KEY) !== '1') {
-    try {
-      const cloudItems = await fetchMenuConfigFromFirestore<DocumentMenuItem>('australia_menu');
-      if (menuMutationEpoch === startEpoch && cloudItems && cloudItems.length > 0) {
-        const nextJson = JSON.stringify(cloudItems);
-        if (localStorage.getItem(STORAGE_KEY) !== nextJson) {
-          localStorage.setItem(STORAGE_KEY, nextJson);
-          window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: cloudItems }));
-        }
-        return cloudItems;
-      }
-    } catch (_) {}
-  }
-
   return getStoredMenuItems();
 }
 
 /**
- * Save menu items list to localStorage and push to server/cloud immediately
+ * Save menu items list to localStorage and push to server immediately
  */
 export function saveStoredMenuItems(items: DocumentMenuItem[]): void {
   menuMutationEpoch += 1;
@@ -113,13 +126,6 @@ export function saveStoredMenuItems(items: DocumentMenuItem[]): void {
     localStorage.setItem(MENU_DIRTY_KEY, '1');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: items }));
-      if (isFirebaseAdminReady()) {
-        saveMenuConfigToFirestore('australia_menu', items)
-          .then(() => {
-            localStorage.removeItem(MENU_DIRTY_KEY);
-          })
-          .catch((err) => console.warn('Firestore menu save note:', err));
-      }
       fetch('/api/menu-items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

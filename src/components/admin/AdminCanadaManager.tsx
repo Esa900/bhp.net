@@ -49,7 +49,6 @@ import {
   CANADA_MENU_CONFIGS_UPDATED_EVENT,
 } from '../../utils/canadaStorage';
 import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
-import { isFirebaseAdminReady } from '../../utils/firebaseClient';
 import {
   FullPdfDocumentViewer,
   canadaRecordToUnifiedDoc,
@@ -427,12 +426,10 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
     setIsSavingPost(true);
     try {
       const syncedDocs = await upsertCanadaDocumentAsync(recordToSave);
-      if (!isFirebaseAdminReady()) {
-        showToast(`Saved on this device only! Click "Link Owner Cloud Account" above so other phones can find "${postPayload.tinOrRef}".`);
-      } else if (editingDocId) {
-        showToast(`Canada post for "${candidateName}" synced to Cloud Database with ${normalizedAttached.length} PDF(s).`);
+      if (editingDocId) {
+        showToast(`Canada post for "${candidateName}" updated in database with ${normalizedAttached.length} PDF(s).`);
       } else {
-        showToast(`Canada post synced to Cloud Database with ${normalizedAttached.length} PDF(s)! Ref: "${postPayload.tinOrRef}"`);
+        showToast(`Canada post saved to database with ${normalizedAttached.length} PDF(s)! Ref: "${postPayload.tinOrRef}"`);
       }
 
       setDocuments(syncedDocs);
@@ -687,15 +684,9 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
         setDocuments(syncedDocs);
       }
 
-      if (!isFirebaseAdminReady()) {
-        showToast(
-          `Saved on this device only! Click "Link Owner Cloud Account" above so other phones can open #${targetRef}.`
-        );
-      } else {
-        showToast(
-          `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Synced to Cloud Database.`
-        );
-      }
+      showToast(
+        `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Saved to database.`
+      );
       setQuickPdfDoc(null);
       setQuickSelectedFiles([]);
       setQuickUploadStatus(null);
@@ -1719,6 +1710,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                     <option value="verificationIdNo">verificationIdNo (Verification ID)</option>
                     <option value="transitionIdNo">transitionIdNo (Transition ID)</option>
                     <option value="referenceNo">referenceNo (Reference No)</option>
+                    <option value="lmiaNumber">lmiaNumber (LMIA Number)</option>
                   </select>
                 </div>
               </div>
@@ -1876,6 +1868,12 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 <option value="Work Permit Documents (ওয়ার্ক পারমিট)">Work Permit Documents (ওয়ার্ক পারমিট)</option>
                 <option value="Job Confirmation & Offer Letter (অফার লেটার)">Job Confirmation & Offer Letter (অফার লেটার)</option>
                 <option value="Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)">Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)</option>
+                <option value="LMIA Documents (LMIA ডকুমেন্টস)">LMIA Documents (LMIA ডকুমেন্টস)</option>
+                <option value="Use of Representative Documents (রিপ্রেজেন্টেটিভ ফর্ম)">Use of Representative Documents (রিপ্রেজেন্টেটিভ ফর্ম)</option>
+                <option value="Family Information Documents (ফ্যামিলি ইনফরমেশন)">Family Information Documents (ফ্যামিলি ইনফরমেশন)</option>
+                <option value="Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)">Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)</option>
+                <option value="Plane Ticket Documents (প্লেন টিকেট)">Plane Ticket Documents (প্লেন টিকেট)</option>
+                <option value="Visa Documents (ভিসা ডকুমেন্টস)">Visa Documents (ভিসা ডকুমেন্টস)</option>
                 <option value="Medical Examination (মেডিকেল রিপোর্ট)">Medical Examination (মেডিকেল রিপোর্ট)</option>
                 <option value="IRCC Visa Approval / Statutory (ভিসা অনুমোদন)">IRCC Visa Approval / Statutory (ভিসা অনুমোদন)</option>
                 <option value="Identity & Passport Dossier (আইডেন্টিটি রেকর্ড)">Identity & Passport Dossier (আইডেন্টিটি রেকর্ড)</option>

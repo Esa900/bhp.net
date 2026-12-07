@@ -117,7 +117,7 @@ export const RightDrawerMenu: React.FC<RightDrawerMenuProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            {filteredCanada.map((item) => (
+            {filteredCanada.map((item, idx) => (
               <button
                 key={item.id}
                 type="button"
@@ -127,23 +127,35 @@ export const RightDrawerMenu: React.FC<RightDrawerMenuProps> = ({
                 }}
                 className="w-full text-left p-3.5 rounded-xl bg-[#121622] hover:bg-[#1A2030] border border-[#1E2536] hover:border-red-500/60 shadow-xs hover:shadow-md transition-all group cursor-pointer block"
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase text-white group-hover:text-red-400 transition-colors flex items-center gap-1.5">
-                    <span>🍁</span>
-                    <span>{item.mainTitle}</span>
-                  </span>
-                  <div className="w-6 h-6 rounded-full bg-[#1A2030] group-hover:bg-red-500 flex items-center justify-center transition-colors">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-red-950/60 border border-red-500/30 flex items-center justify-center shrink-0 mt-0.5 text-red-400 group-hover:bg-red-500 group-hover:text-white transition-colors">
+                      <FileCheck className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-mono font-bold text-red-400/90">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span className="text-xs font-bold uppercase text-white group-hover:text-red-400 transition-colors leading-snug">
+                          {item.mainTitle}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-emerald-300/90 group-hover:text-emerald-300 mt-1 font-semibold flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                        <span>{item.subMenu}</span>
+                      </div>
+                      {item.description && (
+                        <div className="text-[10px] text-gray-400 mt-1 line-clamp-1">
+                          {item.description}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="w-6 h-6 rounded-full bg-[#1A2030] group-hover:bg-red-500 flex items-center justify-center shrink-0 mt-0.5 transition-colors">
                     <ArrowRight className="w-3.5 h-3.5 text-gray-400 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
                   </div>
                 </div>
-                <div className="text-[11px] text-gray-400 mt-1 font-medium pl-6">
-                  {item.subMenu}
-                </div>
-                {item.description && (
-                  <div className="text-[10px] text-gray-500 mt-1 pl-6 line-clamp-1">
-                    {item.description}
-                  </div>
-                )}
               </button>
             ))}
           </div>

@@ -111,6 +111,12 @@ export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProp
             const tfn = p.tfnNumber.toUpperCase().replace(/[\s-]/g, '');
             return ref.includes(clean) || tfn.includes(clean);
           }
+          case 'acceptanceRefNo': {
+            const ref = p.referenceNumber.toUpperCase().replace(/[\s-]/g, '');
+            const ed = p.edNumber.toUpperCase().replace(/[\s-]/g, '');
+            const doc = p.documentNumber.toUpperCase().replace(/[\s-]/g, '');
+            return ref.includes(clean) || ed.includes(clean) || doc.includes(clean);
+          }
           case 'idNumber': {
             const ed = p.edNumber.toUpperCase().replace(/[\s-]/g, '');
             const doc = p.documentNumber.toUpperCase().replace(/[\s-]/g, '');

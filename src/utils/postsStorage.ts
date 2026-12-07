@@ -1,16 +1,5 @@
 import { AdminPost, AttachedDoc, PostCategory } from '../types';
-import { setLargeItem, isIdbPdfUrl } from './pdfIndexedDb';
-import { isFirebaseAdminReady } from './firebaseClient';
-import {
-  deleteAllPostsFromFirestore,
-  deletePostFromFirestore,
-  fetchPostsFromFirestoreForAdmin,
-  isPromotableLocalOrUploadUrl,
-  promoteIdbUrlToFirestore,
-  syncLocalRecordsToFirestoreIfEmpty,
-  upsertPostToFirestore,
-} from './firebaseCloud';
-import { getStoredCanadaDocuments } from './canadaStorage';
+import { setLargeItem } from './pdfIndexedDb';
 import { uploadDataUrlDocument } from './fileUpload';
 
 export const POSTS_STORAGE_KEY = 'bhp_admin_posts_v2';
@@ -142,14 +131,9 @@ export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
   const startEpoch = postsMutationEpoch;
   const local = getStoredAdminPosts();
 
-  const [expressRes, cloudPosts] = await Promise.all([
-    fetch('/api/posts', { cache: 'no-store' })
-      .then(async (res) => (res.ok ? await res.json().catch(() => null) : null))
-      .catch(() => null),
-    isFirebaseAdminReady()
-      ? fetchPostsFromFirestoreForAdmin().catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  const expressRes = await fetch('/api/posts', { cache: 'no-store' })
+    .then(async (res) => (res.ok ? await res.json().catch(() => null) : null))
+    .catch(() => null);
 
   if (postsMutationEpoch !== startEpoch) {
     return getStoredAdminPosts();
@@ -161,21 +145,18 @@ export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
     expressRes && Array.isArray(expressRes.deletedIds) ? expressRes.deletedIds : []
   );
 
-  if (!expressPosts && !cloudPosts) {
+  if (!expressPosts) {
     return local;
   }
 
   const mergedMap = new Map<string, AdminPost>();
-  const putLatest = (p: AdminPost) => {
+  expressPosts.forEach((p) => {
     if (!p || !p.id || isDemoPost(p) || deletedIdsSet.has(p.id)) return;
     const prev = mergedMap.get(p.id);
     if (!prev || Number(p.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
       mergedMap.set(p.id, p);
     }
-  };
-
-  (expressPosts || []).forEach(putLatest);
-  (cloudPosts || []).forEach(putLatest);
+  });
 
   local.forEach((p) => {
     if (!p || !p.id || isDemoPost(p) || deletedIdsSet.has(p.id)) return;
@@ -187,37 +168,21 @@ export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
   const mergedList = Array.from(mergedMap.values());
   updateLocalPostsCache(mergedList);
 
-  if (expressPosts) {
-    const expressById = new Map(expressPosts.map((p) => [p.id, p]));
-    const postsNeedingExpressPush = mergedList.filter((p) => {
-      const ex = expressById.get(p.id);
-      return !ex || Number(p.updatedAt || 0) > Number(ex.updatedAt || 0);
-    });
-    if (postsNeedingExpressPush.length > 0) {
-      Promise.allSettled(
-        postsNeedingExpressPush.map((post) =>
-          fetch('/api/posts/upsert', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ post }),
-          })
-        )
-      ).catch(() => {});
-    }
-  }
-
-  if (isFirebaseAdminReady()) {
-    syncLocalRecordsToFirestoreIfEmpty(
-      mergedList,
-      getStoredCanadaDocuments(),
-      Array.from(deletedIdsSet)
-    )
-      .then((res) => {
-        if (res.promotedPdfs > 0 && postsMutationEpoch === startEpoch) {
-          updateLocalPostsCache(res.updatedPosts);
-        }
-      })
-      .catch(() => {});
+  const expressById = new Map(expressPosts.map((p) => [p.id, p]));
+  const postsNeedingExpressPush = mergedList.filter((p) => {
+    const ex = expressById.get(p.id);
+    return !ex || Number(p.updatedAt || 0) > Number(ex.updatedAt || 0);
+  });
+  if (postsNeedingExpressPush.length > 0) {
+    Promise.allSettled(
+      postsNeedingExpressPush.map((post) =>
+        fetch('/api/posts/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ post }),
+        })
+      )
+    ).catch(() => {});
   }
 
   return mergedList;
@@ -269,24 +234,13 @@ export const getStoredAdminPosts = (): AdminPost[] => {
 
 async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
   const cleanPost: AdminPost = { ...post };
-  const cloudReady = isFirebaseAdminReady();
 
-  if (cleanPost.candidatePhotoUrl) {
-    if (cleanPost.candidatePhotoUrl.startsWith('data:')) {
-      cleanPost.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanPost.candidatePhotoUrl, 'image');
-    } else if (cloudReady && isPromotableLocalOrUploadUrl(cleanPost.candidatePhotoUrl)) {
-      const res = await promoteIdbUrlToFirestore(cleanPost.candidatePhotoUrl, 'candidate_photo.png', 'image');
-      cleanPost.candidatePhotoUrl = res.url;
-    }
+  if (cleanPost.candidatePhotoUrl && cleanPost.candidatePhotoUrl.startsWith('data:')) {
+    cleanPost.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanPost.candidatePhotoUrl, 'image');
   }
 
-  if (cleanPost.imageUrl) {
-    if (cleanPost.imageUrl.startsWith('data:')) {
-      cleanPost.imageUrl = await uploadDataUrlDocument('post_cover.png', cleanPost.imageUrl, 'image');
-    } else if (cloudReady && isPromotableLocalOrUploadUrl(cleanPost.imageUrl)) {
-      const res = await promoteIdbUrlToFirestore(cleanPost.imageUrl, 'post_cover.png', 'image');
-      cleanPost.imageUrl = res.url;
-    }
+  if (cleanPost.imageUrl && cleanPost.imageUrl.startsWith('data:')) {
+    cleanPost.imageUrl = await uploadDataUrlDocument('post_cover.png', cleanPost.imageUrl, 'image');
   }
 
   if (Array.isArray(cleanPost.galleryImages) && cleanPost.galleryImages.length > 0) {
@@ -294,10 +248,6 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
       cleanPost.galleryImages.map(async (img, idx) => {
         if (img && img.startsWith('data:')) {
           return await uploadDataUrlDocument(`gallery_${idx + 1}.png`, img, 'image');
-        }
-        if (cloudReady && img && isPromotableLocalOrUploadUrl(img)) {
-          const res = await promoteIdbUrlToFirestore(img, `gallery_${idx + 1}.png`, 'image');
-          return res.url;
         }
         return img;
       })
@@ -321,19 +271,6 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
             type: nextType,
             sectionTag: fallbackSection,
             dataUrl: uploadedUrl,
-          };
-        }
-        if (cloudReady && att.dataUrl && (isIdbPdfUrl(att.dataUrl) || isPromotableLocalOrUploadUrl(att.dataUrl))) {
-          const promoted = await promoteIdbUrlToFirestore(
-            att.dataUrl,
-            att.name || 'document.pdf',
-            nextType
-          );
-          return {
-            ...att,
-            type: nextType,
-            sectionTag: fallbackSection,
-            dataUrl: promoted.url,
           };
         }
         return {
@@ -385,13 +322,7 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
 
   updateLocalPostsCache(nextList);
 
-  let savedRemote = false;
   if (typeof window !== 'undefined') {
-    if (isFirebaseAdminReady()) {
-      await upsertPostToFirestore(sanitized, nextList, getStoredCanadaDocuments());
-      savedRemote = true;
-    }
-
     try {
       const res = await fetch('/api/posts/upsert', {
         method: 'POST',
@@ -399,7 +330,6 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
         body: JSON.stringify({ post: sanitized }),
       });
       if (res.ok) {
-        savedRemote = true;
         const json = await res.json().catch(() => null);
         if (json && Array.isArray(json.posts)) {
           postsMutationEpoch += 1;
@@ -415,12 +345,12 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
           nextList = Array.from(expressMap.values());
           updateLocalPostsCache(nextList);
         }
-      } else if (!savedRemote && res.status !== 404) {
+      } else if (res.status !== 404) {
         const errJson = await res.json().catch(() => null);
         throw new Error(errJson?.error || `Save failed (HTTP ${res.status})`);
       }
     } catch (err: any) {
-      if (!savedRemote && err?.name !== 'TypeError') {
+      if (err?.name !== 'TypeError') {
         throw err;
       }
     }
@@ -430,7 +360,7 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
 };
 
 /**
- * Attach a new PDF directly to an Australia post (works across Firestore + Express + Static hosts with zero 404 failure)
+ * Attach a new PDF directly to an Australia post
  */
 export const addAttachedDocToPostAsync = async (params: {
   postId: string;
@@ -453,17 +383,6 @@ export const addAttachedDocToPostAsync = async (params: {
       resolvedAttType
     );
     sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: uploadedUrl };
-  } else if (
-    isFirebaseAdminReady() &&
-    sanitizedNewDoc.dataUrl &&
-    (isIdbPdfUrl(sanitizedNewDoc.dataUrl) || isPromotableLocalOrUploadUrl(sanitizedNewDoc.dataUrl))
-  ) {
-    const promoted = await promoteIdbUrlToFirestore(
-      sanitizedNewDoc.dataUrl,
-      sanitizedNewDoc.name || 'document.pdf',
-      resolvedAttType
-    );
-    sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: promoted.url };
   }
 
   const cleanFullPost = fullPost ? await sanitizeAndUploadPostFiles(fullPost) : undefined;
@@ -498,12 +417,6 @@ export const addAttachedDocToPostAsync = async (params: {
     updateLocalPostsCache(nextList);
   }
 
-  let savedRemote = false;
-  if (isFirebaseAdminReady() && updatedPost) {
-    await upsertPostToFirestore(updatedPost, nextList, getStoredCanadaDocuments());
-    savedRemote = true;
-  }
-
   try {
     const addRes = await fetch('/api/posts/add-attached-doc', {
       method: 'POST',
@@ -522,12 +435,11 @@ export const addAttachedDocToPostAsync = async (params: {
       postsMutationEpoch += 1;
       nextList = addJson.posts;
       updateLocalPostsCache(nextList);
-      savedRemote = true;
-    } else if (!savedRemote && !addRes.ok && addRes.status !== 404) {
+    } else if (!addRes.ok && addRes.status !== 404) {
       throw new Error(addJson?.error || `Database save failed (HTTP ${addRes.status})`);
     }
   } catch (err: any) {
-    if (!savedRemote && err?.name !== 'TypeError') {
+    if (err?.name !== 'TypeError') {
       throw err;
     }
   }
@@ -544,13 +456,6 @@ export const saveStoredAdminPostsAsync = async (posts: AdminPost[]): Promise<boo
   updateLocalPostsCache(sanitizedPosts);
 
   if (typeof window !== 'undefined') {
-    if (isFirebaseAdminReady()) {
-      const canadaDocs = getStoredCanadaDocuments();
-      Promise.allSettled(
-        sanitizedPosts.map((p) => upsertPostToFirestore(p, sanitizedPosts, canadaDocs))
-      ).catch(() => {});
-    }
-
     try {
       const res = await fetch('/api/posts', {
         method: 'POST',
@@ -564,10 +469,10 @@ export const saveStoredAdminPostsAsync = async (posts: AdminPost[]): Promise<boo
           updateLocalPostsCache(json.posts);
         }
       }
-      return res.ok || isFirebaseAdminReady();
+      return res.ok;
     } catch (err) {
       console.warn('Failed to push admin posts to server persistence API:', err);
-      return isFirebaseAdminReady();
+      return false;
     }
   }
   return true;
@@ -583,22 +488,15 @@ export const saveStoredAdminPosts = (posts: AdminPost[]): void => {
 };
 
 /**
- * Delete a single Admin Post on both local device, Firestore, and server safely
+ * Delete a single Admin Post on both local device and server safely
  */
 export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
   const current = getStoredAdminPosts();
-  const targetPost = current.find((p) => p.id === id);
   const filtered = current.filter((p) => p.id !== id);
   updateLocalPostsCache(filtered);
 
   if (typeof window !== 'undefined') {
-    if (isFirebaseAdminReady()) {
-      await deletePostFromFirestore(id, targetPost, filtered, getStoredCanadaDocuments()).catch((err) =>
-        console.warn('Firestore delete post note:', err)
-      );
-    }
-
     try {
       const res = await fetch(`/api/posts/${encodeURIComponent(id)}`, {
         method: 'DELETE',
@@ -625,11 +523,6 @@ export const deleteAllStoredAdminPostsAsync = async (): Promise<void> => {
   postsMutationEpoch += 1;
   updateLocalPostsCache([]);
   if (typeof window !== 'undefined') {
-    if (isFirebaseAdminReady()) {
-      await deleteAllPostsFromFirestore(getStoredCanadaDocuments()).catch((err) =>
-        console.warn('Firestore delete all posts note:', err)
-      );
-    }
     try {
       await fetch('/api/posts/delete-all', { method: 'POST' });
     } catch (err) {

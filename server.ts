@@ -405,6 +405,66 @@ const INITIAL_CANADA_MENU_ITEMS = [
     samplePlaceholder: 'WPD-CAN-55102',
     description: 'Immigration, Refugees and Citizenship Canada (IRCC) work permit status and temporary resident visa verification.',
   },
+  {
+    id: 'lmia-docs-pending',
+    mainTitle: 'LMIA Documents Pending',
+    subMenu: 'LMIA Documents See',
+    fieldLabel: 'LMIA / Reference Number',
+    searchFieldKey: 'lmiaNumber',
+    placeholder: 'Enter LMIA or Reference No (e.g. LMIA-CA-56RU55)...',
+    samplePlaceholder: 'LMIA-CA-56RU55',
+    description: 'Verify official Labour Market Impact Assessment (LMIA) approval and employer authorization documents.',
+  },
+  {
+    id: 'use-of-representative',
+    mainTitle: 'Use of Representative Documents Pending',
+    subMenu: 'Use of Representative Documents See',
+    fieldLabel: 'Reference / Application No',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Reference No (e.g. REF-CA-928410)...',
+    samplePlaceholder: 'REF-CA-928410',
+    description: 'Verify official IRCC Use of a Representative (IMM 5476) authorization and filing documents.',
+  },
+  {
+    id: 'family-information-docs',
+    mainTitle: 'Family Information Documents Pending',
+    subMenu: 'Family Information Documents See',
+    fieldLabel: 'Reference / ID Number',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Reference No (e.g. REF-CA-928410)...',
+    samplePlaceholder: 'REF-CA-928410',
+    description: 'Verify official IRCC Family Information (IMM 5645 / IMM 5707) declarations and supporting records.',
+  },
+  {
+    id: 'insurance-docs-pending',
+    mainTitle: 'Insurance Documents Pending',
+    subMenu: 'Insurance Documents See',
+    fieldLabel: 'Policy / Reference Number',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Insurance Policy or Reference No (e.g. REF-CA-928410)...',
+    samplePlaceholder: 'REF-CA-928410',
+    description: 'Verify official Canadian travel, medical, and employment insurance coverage certificates.',
+  },
+  {
+    id: 'plane-ticket-docs',
+    mainTitle: 'Plane Ticket Documents Pending',
+    subMenu: 'Plane Ticket Documents See',
+    fieldLabel: 'Ticket / Reference Number',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Ticket PNR or Reference No (e.g. REF-CA-928410)...',
+    samplePlaceholder: 'REF-CA-928410',
+    description: 'Verify confirmed flight itinerary, e-ticket booking reference, and departure schedule documents.',
+  },
+  {
+    id: 'visa-docs-pending',
+    mainTitle: 'Visa Documents Pending',
+    subMenu: 'Visa Documents See',
+    fieldLabel: 'Visa / Reference Number',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Visa or Reference No (e.g. EGP56RU55H)...',
+    samplePlaceholder: 'EGP56RU55H',
+    description: 'Verify issued Canada Temporary Resident Visa (TRV), visa approval letter, and IRCC clearance documents.',
+  },
 ];
 
 
@@ -421,6 +481,19 @@ const INITIAL_MENU_ITEMS = [
     description: 'Verify official Employment Application and Tax File Identification with Commonwealth Department of Home Affairs.',
     badge: 'TIN & Reference Verified',
     category: 'Work Permit',
+  },
+  {
+    id: 'job-acceptance-pending',
+    mainTitle: 'Job Acceptance Pending',
+    subMenu: 'Job Acceptance See',
+    fieldLabel: 'Reference / ID Number',
+    fieldKey: 'acceptanceRefNo',
+    placeholder: 'Enter Reference No (e.g. REF-928410) or ID Number (e.g. ED-78412-WA)...',
+    documentType: 'job-acceptance',
+    sampleValue: 'REF-928410',
+    description: 'Verify formal Job Acceptance endorsement, signed candidate consent, and BHP nomination status.',
+    badge: 'Job Acceptance Verified',
+    category: 'Employment',
   },
   {
     id: 'offer-letter-pending',
@@ -1517,7 +1590,18 @@ async function startServer() {
   // API: 3-LINE MENU ITEMS (Australia + Canada)
   // =========================================================================
   app.get('/api/menu-items', (_req: Request, res: Response) => {
-    const items = readJsonFile<any[]>(MENU_ITEMS_FILE, INITIAL_MENU_ITEMS);
+    let items = readJsonFile<any[]>(MENU_ITEMS_FILE, INITIAL_MENU_ITEMS);
+    if (Array.isArray(items) && !items.some((item) => item?.id === 'job-acceptance-pending')) {
+      const jobAccItem = INITIAL_MENU_ITEMS.find((i) => i.id === 'job-acceptance-pending');
+      if (jobAccItem) {
+        const next = [...items];
+        const firstIdx = next.findIndex((i) => i?.id === 'australia-work-permit');
+        const insertAt = firstIdx !== -1 ? firstIdx + 1 : Math.min(1, next.length);
+        next.splice(insertAt, 0, jobAccItem);
+        items = next;
+        writeJsonFile(MENU_ITEMS_FILE, items);
+      }
+    }
     res.json({ success: true, items });
   });
 

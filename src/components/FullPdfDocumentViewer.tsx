@@ -31,7 +31,6 @@ import { CanadaDocumentRecord } from '../types/canada';
 import { ApplicantProfile } from '../types/portal';
 import { PdfCanvasRenderer } from './PdfCanvasRenderer';
 import { OfficialAttachedPdfSheet } from './OfficialAttachedPdfSheet';
-import { isFirestorePdfUrl, resolveFirestorePdfBlobUrl } from '../utils/firebaseCloud';
 import { isIdbPdfUrl, resolveIdbPdfBlobUrl } from '../utils/pdfIndexedDb';
 
 const ResolvedDocImage: React.FC<{
@@ -41,7 +40,7 @@ const ResolvedDocImage: React.FC<{
   className?: string;
 }> = ({ src, alt, style, className }) => {
   const [resolved, setResolved] = useState<string>(
-    isFirestorePdfUrl(src) || isIdbPdfUrl(src) ? '' : src
+    isIdbPdfUrl(src) ? '' : src
   );
   useEffect(() => {
     let active = true;
@@ -55,15 +54,7 @@ const ResolvedDocImage: React.FC<{
         active = false;
       };
     }
-    if (!isFirestorePdfUrl(src)) {
-      setResolved(src);
-      return;
-    }
-    resolveFirestorePdfBlobUrl(src)
-      .then((blobUrl) => {
-        if (active && blobUrl) setResolved(blobUrl);
-      })
-      .catch(() => {});
+    setResolved(src);
     return () => {
       active = false;
     };
@@ -303,6 +294,10 @@ export function isSectionMatch(tagOrName?: string, targetSection?: string): bool
     {
       keywords: ['biometric', 'vfs', 'fingerprint', 'বায়োমেট্রিক', 'ভিএফএস'],
       synonyms: ['biometric', 'vfs', 'enrollment', 'facial', 'biometric-vfs', 'বায়োমেট্রিক', 'ভিএফএস'],
+    },
+    {
+      keywords: ['acceptance', 'job acceptance', 'accept', 'অ্যাকসেপ্টেন্স'],
+      synonyms: ['acceptance', 'job acceptance', 'job-acceptance', 'accept', 'অ্যাকসেপ্টেন্স'],
     },
     {
       keywords: ['confirmation', 'job confirmation', 'sponsorship'],
@@ -667,7 +662,6 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
             );
             const isPdf = Boolean(doc.dataUrl) && !isImage && (
               doc.type === 'pdf' ||
-              isFirestorePdfUrl(doc.dataUrl) ||
               isIdbPdfUrl(doc.dataUrl) ||
               doc.name.toLowerCase().endsWith('.pdf') ||
               doc.dataUrl.startsWith('data:application/pdf') ||
@@ -712,9 +706,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                           try {
                             const href = isIdbPdfUrl(doc.dataUrl)
                               ? (await resolveIdbPdfBlobUrl(doc.dataUrl)) || doc.dataUrl
-                              : isFirestorePdfUrl(doc.dataUrl)
-                                ? (await resolveFirestorePdfBlobUrl(doc.dataUrl)) || doc.dataUrl
-                                : doc.dataUrl;
+                              : doc.dataUrl;
                             const a = window.document.createElement('a');
                             a.href = href;
                             a.download = doc.name || `Document_${idx + 1}.pdf`;

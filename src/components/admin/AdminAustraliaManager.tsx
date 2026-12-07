@@ -53,7 +53,6 @@ import {
   deleteStoredAdminPostAsync,
 } from '../../utils/postsStorage';
 import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
-import { isFirebaseAdminReady } from '../../utils/firebaseClient';
 import {
   FullPdfDocumentViewer,
   postToUnifiedDoc,
@@ -326,15 +325,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
         const synced = await syncAdminPostsFromServer();
         setPosts(synced);
       }
-      if (!isFirebaseAdminReady()) {
-        showToast(
-          `Saved on this device only! Click "Link Owner Cloud Account" above so other phones can open #${targetRef}.`
-        );
-      } else {
-        showToast(
-          `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Synced to Cloud Database.`
-        );
-      }
+      showToast(
+        `Added ${quickSelectedFiles.length} PDF(s) to #${targetRef} (${finalSection})! Saved to database.`
+      );
       setQuickPdfPost(null);
       setQuickSelectedFiles([]);
       setQuickUploadStatus(null);
@@ -542,12 +535,10 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     setIsSavingPost(true);
     try {
       const syncedPosts = await upsertStoredAdminPostAsync(postData);
-      if (!isFirebaseAdminReady()) {
-        showToast(`Saved on this device only! Click "Link Owner Cloud Account" above so other phones can find "${postData.refNumber}".`);
-      } else if (editingPostId) {
-        showToast(`Post "${postData.title}" synced to Cloud Database!`);
+      if (editingPostId) {
+        showToast(`Post "${postData.title}" updated and saved to database!`);
       } else {
-        showToast(`New post "${postData.title}" synced to Cloud Database! Ref: "${postData.refNumber}"`);
+        showToast(`New post "${postData.title}" saved to database! Ref: "${postData.refNumber}"`);
       }
 
       setPosts(syncedPosts);
@@ -1399,6 +1390,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                           </option>
                         ))}
                         <option value="Work Permit Documents (ওয়ার্ক পারমিট)">Work Permit</option>
+                        <option value="Job Acceptance Document (জব অ্যাকসেপ্টেন্স)">Job Acceptance</option>
                         <option value="Job Confirmation & Offer Letter (অফার লেটার)">Offer Letter</option>
                         <option value="Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)">Biometrics VFS</option>
                         <option value="Medical Examination (মেডিকেল রিপোর্ট)">Medical Report</option>
@@ -1840,6 +1832,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                   </option>
                 ))}
                 <option value="Work Permit Documents (ওয়ার্ক পারমিট)">Work Permit Documents (ওয়ার্ক পারমিট)</option>
+                <option value="Job Acceptance Document (জব অ্যাকসেপ্টেন্স)">Job Acceptance Document (জব অ্যাকসেপ্টেন্স)</option>
                 <option value="Employment Application & Offer Letter (অফার লেটার)">Employment Application & Offer Letter (অফার লেটার)</option>
                 <option value="Job Confirmation Certificate (জব কনফার্মেশন)">Job Confirmation Certificate (জব কনফার্মেশন)</option>
                 <option value="Biometric Received Paper of VFS Global (বায়োমেট্রিক ও ভিএফএস)">Biometric Received Paper of VFS Global (বায়োমেট্রিক ও ভিএফএস)</option>
@@ -1847,6 +1840,12 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                 <option value="Corporate Overseas Health Cover - OVHC (হেলথ ইনস্যুরেন্স)">Corporate Overseas Health Cover - OVHC (হেলথ ইনস্যুরেন্স)</option>
                 <option value="Commonwealth ImmiCard & Digital ID (ইমি কার্ড)">Commonwealth ImmiCard & Digital ID (ইমি কার্ড)</option>
                 <option value="Corporate Mobilisation & Flight E-Ticket (এয়ার টিকেট)">Corporate Mobilisation & Flight E-Ticket (এয়ার টিকেট)</option>
+                <option value="LMIA Documents (LMIA ডকুমেন্টস)">LMIA Documents (LMIA ডকুমেন্টস)</option>
+                <option value="Use of Representative Documents (রিপ্রেজেন্টেটিভ ফর্ম)">Use of Representative Documents (রিপ্রেজেন্টেটিভ ফর্ম)</option>
+                <option value="Family Information Documents (ফ্যামিলি ইনফরমেশন)">Family Information Documents (ফ্যামিলি ইনফরমেশন)</option>
+                <option value="Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)">Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)</option>
+                <option value="Plane Ticket Documents (প্লেন টিকেট)">Plane Ticket Documents (প্লেন টিকেট)</option>
+                <option value="Visa Documents (ভিসা ডকুমেন্টস)">Visa Documents (ভিসা ডকুমেন্টস)</option>
                 <option value="Other Custom Section">Other Custom Section (অন্যান্য কাস্টম সেকশন)</option>
               </select>
 

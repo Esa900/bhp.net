@@ -1,5 +1,3 @@
-import { isFirebaseAdminReady } from './firebaseClient';
-import { uploadBytesToFirestore, uploadDataUrlToFirestore } from './firebaseCloud';
 import { saveBinaryFileToIndexedDb } from './pdfIndexedDb';
 
 export interface UploadedFileResult {
@@ -9,7 +7,7 @@ export interface UploadedFileResult {
   sizeStr: string;
 }
 
-const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB safe ceiling (under Nginx 32M & Firestore chunked ceiling)
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_BASE64_FALLBACK_BYTES = 20 * 1024 * 1024;
 
 export function formatFileSize(bytes: number): string {
@@ -93,12 +91,7 @@ export async function uploadDataUrlDocument(
 ): Promise<string> {
   const docType = explicitType || inferDocumentType(fileName);
 
-  // 1. Primary Global Cloud Path (Firestore): works across ALL phones, browsers, and shared URLs
-  if (isFirebaseAdminReady()) {
-    return await uploadDataUrlToFirestore(fileName || 'document.pdf', dataUrl, docType);
-  }
-
-  // 2. Local Express / IndexedDB fallback when Cloud Owner auth is not yet connected
+  // Upload directly to Express server storage (with IndexedDB offline fallback)
   try {
     const upRes = await fetch('/api/upload-file', {
       method: 'POST',
@@ -160,23 +153,7 @@ export async function uploadBinaryDocument(
   }
   const bytes = new Uint8Array(buffer);
 
-  // 1. Primary Global Cloud Path (Firestore): works across ALL phones, laptops, and shared URLs
-  if (isFirebaseAdminReady()) {
-    const firestoreUrl = await uploadBytesToFirestore(
-      bytes,
-      file.name,
-      file.type || (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
-      docType
-    );
-    return {
-      fileUrl: firestoreUrl,
-      fileName: file.name,
-      type: docType,
-      sizeStr,
-    };
-  }
-
-  // 2. Express Server Storage Path (when Cloud Owner auth is not connected)
+  // 1. Express Server Storage Path
   let rawStatus = 0;
   let rawErrorMsg = '';
   try {

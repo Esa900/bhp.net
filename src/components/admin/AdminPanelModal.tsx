@@ -16,8 +16,6 @@ import {
   ExternalLink,
   AlertCircle,
   FileText,
-  Cloud,
-  RefreshCw,
 } from 'lucide-react';
 import { useAdminData, AdminRole } from '../../context/AdminDataContext';
 import { AdminJobCircularManager } from './AdminJobCircularManager';
@@ -26,30 +24,6 @@ import { AdminAustraliaManager } from './AdminAustraliaManager';
 import { AdminCanadaManager } from './AdminCanadaManager';
 import { getRegisteredUsers, BHP_USERS_UPDATED_EVENT } from '../../utils/authStorage';
 import { getStoredJobCategories, JOB_CATEGORIES_UPDATED_EVENT } from '../../utils/jobCircularStorage';
-import {
-  auth,
-  BHP_FIREBASE_AUTH_EVENT,
-  getFirebaseDomainAuthGuide,
-  isFirebaseAdminReady,
-  releaseCloudAdminOwnership,
-  signInWithFirebaseGoogle,
-  signOutFirebase,
-  waitForFirebaseAuthInit,
-} from '../../utils/firebaseClient';
-import {
-  flushDirtyMenuConfigsToFirestore,
-  syncLocalRecordsToFirestoreIfEmpty,
-} from '../../utils/firebaseCloud';
-import {
-  getStoredAdminPosts,
-  setAdminPostsCache,
-  syncAdminPostsFromServer,
-} from '../../utils/postsStorage';
-import {
-  getStoredCanadaDocuments,
-  setCanadaDocumentsCache,
-  syncCanadaDocumentsFromServer,
-} from '../../utils/canadaStorage';
 
 interface AdminPanelModalProps {
   isOpen: boolean;
@@ -88,32 +62,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const [seoForm, setSeoForm] = useState(seoSettings);
   const [pwdForm, setPwdForm] = useState({ oldPassword: '', newPassword: '', confirmPassword: '' });
 
-  // Cloud Database Sync States
-  const [cloudReady, setCloudReady] = useState<boolean>(() => isFirebaseAdminReady());
-  const [cloudEmail, setCloudEmail] = useState<string>(() => auth.currentUser?.email || '');
-  const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
-  const [confirmReleaseOwner, setConfirmReleaseOwner] = useState<boolean>(false);
-  const [cloudError, setCloudError] = useState<string | null>(null);
-  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
-
-  // Sync user, job circular counters & Firebase cloud admin status
+  // Sync user & job circular counters
   useEffect(() => {
-    let active = true;
-    waitForFirebaseAuthInit().then(() => {
-      if (!active) return;
-      setCloudReady(isFirebaseAdminReady());
-      setCloudEmail(auth.currentUser?.email || '');
-    });
-
-    const handleFirebaseAuth = (e: Event) => {
-      const detail = (e as CustomEvent<{ user?: { email?: string | null } | null; isAdmin?: boolean; unauthorizedDomain?: string | null }>).detail;
-      setCloudReady(Boolean(detail?.isAdmin) || isFirebaseAdminReady());
-      setCloudEmail(detail?.user?.email || auth.currentUser?.email || '');
-      if (detail?.unauthorizedDomain) {
-        setUnauthorizedDomain(detail.unauthorizedDomain);
-      }
-    };
-
     const handleUsersChange = () => {
       setRegisteredUsersCount(getRegisteredUsers().length);
     };
@@ -125,13 +75,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
       setJobCategoriesCount(getStoredJobCategories().length);
     };
 
-    window.addEventListener(BHP_FIREBASE_AUTH_EVENT, handleFirebaseAuth);
     window.addEventListener(BHP_USERS_UPDATED_EVENT, handleUsersChange);
     window.addEventListener(JOB_CATEGORIES_UPDATED_EVENT, handleJobsChange);
     window.addEventListener('storage', handleStorageChange);
     return () => {
-      active = false;
-      window.removeEventListener(BHP_FIREBASE_AUTH_EVENT, handleFirebaseAuth);
       window.removeEventListener(BHP_USERS_UPDATED_EVENT, handleUsersChange);
       window.removeEventListener(JOB_CATEGORIES_UPDATED_EVENT, handleJobsChange);
       window.removeEventListener('storage', handleStorageChange);
@@ -152,79 +99,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 5000);
-  };
-
-  const handleConnectAndSyncCloud = async () => {
-    if (isSyncingCloud) return;
-    setIsSyncingCloud(true);
-    setCloudError(null);
-    setUnauthorizedDomain(null);
-
-    try {
-      if (!isFirebaseAdminReady()) {
-        const res = await signInWithFirebaseGoogle();
-        if (!res.isAdmin) {
-          const attemptedEmail = res.user.email || 'Selected Account';
-          await signOutFirebase().catch(() => {});
-          const msg = `Account (${attemptedEmail}) cannot claim cloud ownership because another owner account is already linked. Ask the current owner to click "Release Owner" in Admin Panel first.`;
-          setCloudError(msg);
-          showToast(`Error: ${msg}`);
-          return;
-        }
-        setCloudReady(true);
-        setCloudEmail(res.user.email || '');
-      }
-
-      const syncRes = await syncLocalRecordsToFirestoreIfEmpty(
-        getStoredAdminPosts(),
-        getStoredCanadaDocuments(),
-        [],
-        true
-      );
-      setAdminPostsCache(syncRes.updatedPosts);
-      setCanadaDocumentsCache(syncRes.updatedCanadaDocs);
-
-      await flushDirtyMenuConfigsToFirestore(true);
-      await Promise.allSettled([
-        syncAdminPostsFromServer(),
-        syncCanadaDocumentsFromServer(),
-      ]);
-
-      const totalSynced = syncRes.syncedPosts + syncRes.syncedCanada;
-      showToast(
-        `Cloud Sync Complete! ${totalSynced} record(s) & ${syncRes.promotedPdfs} PDF(s) are now live across all phones and devices.`
-      );
-    } catch (err: any) {
-      const code = err?.code || '';
-      const msg = err?.message || 'Failed to link Owner Cloud Account.';
-      if (code === 'auth/unauthorized-domain') {
-        const guide = getFirebaseDomainAuthGuide();
-        setUnauthorizedDomain(guide.hostname);
-      }
-      setCloudError(msg);
-      showToast(`Error: ${msg}`);
-    } finally {
-      setIsSyncingCloud(false);
-    }
-  };
-
-  const handleReleaseCloudOwner = async () => {
-    if (isSyncingCloud) return;
-    setIsSyncingCloud(true);
-    setCloudError(null);
-    try {
-      await releaseCloudAdminOwnership();
-      setCloudReady(false);
-      setCloudEmail('');
-      setConfirmReleaseOwner(false);
-      showToast('Cloud ownership released. You can now link a new customer account.');
-    } catch (err: any) {
-      const msg = err?.message || 'Failed to release cloud ownership.';
-      setCloudError(msg);
-      showToast(`Error: ${msg}`);
-    } finally {
-      setIsSyncingCloud(false);
-    }
   };
 
   const handleLogin = (e: React.FormEvent) => {
@@ -357,53 +231,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Cloud Sync Status Pill & Ownership Release (when connected) */}
-            {cloudReady && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleConnectAndSyncCloud}
-                  disabled={isSyncingCloud}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-500/40 text-xs font-semibold cursor-pointer transition-colors disabled:opacity-60"
-                  title={`Connected: ${cloudEmail || 'Customer Cloud Account'} — Click to sync all records now`}
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
-                  <span className="hidden lg:inline">{isSyncingCloud ? 'Syncing...' : 'Cloud Active'}</span>
-                </button>
-                {!confirmReleaseOwner ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReleaseOwner(true)}
-                    disabled={isSyncingCloud}
-                    className="px-2 py-1.5 rounded-md bg-[#23262D] hover:bg-amber-950/70 text-gray-300 hover:text-amber-200 border border-[#373B45] hover:border-amber-500/40 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-60"
-                    title="Transfer cloud storage ownership to another customer account"
-                  >
-                    <span className="hidden xl:inline">Release Owner</span>
-                    <span className="xl:hidden">Switch</span>
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-1 bg-amber-950/80 border border-amber-500/50 rounded-md px-1.5 py-1 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={handleReleaseCloudOwner}
-                      disabled={isSyncingCloud}
-                      className="px-1.5 py-0.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded cursor-pointer"
-                    >
-                      Confirm
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReleaseOwner(false)}
-                      disabled={isSyncingCloud}
-                      className="px-1.5 py-0.5 text-gray-300 hover:text-white cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* Active Role Selector Badge */}
             <div className="flex items-center gap-1.5 bg-[#23262D] px-2.5 py-1.5 rounded-md border border-[#373B45] text-xs">
               <ShieldCheck className="w-3.5 h-3.5 text-[#F25C05]" />
@@ -469,58 +296,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
           </div>
         </div>
 
-        {/* Cloud Connection Alert Bar (Only shown when Customer Cloud Sync is NOT linked) */}
-        {!cloudReady && (
-          <div className="px-4 sm:px-6 py-2.5 bg-amber-950/70 border-b border-amber-500/40 shrink-0 flex flex-col gap-2">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-start sm:items-center gap-2.5 text-xs text-amber-100">
-                <Cloud className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
-                <span>
-                  <strong>Device-Only Mode:</strong> অন্য ফোন ও ডিভাইস থেকে ক্লায়েন্ট ডকুমেন্ট সার্চ চালু করতে আপনার নিজের (Customer) Cloud অ্যাকাউন্ট একবার কানেক্ট করুন।
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleConnectAndSyncCloud}
-                disabled={isSyncingCloud}
-                className="px-3.5 py-1.5 rounded-lg bg-[#F25C05] hover:bg-[#d84e00] text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors shadow-sm disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
-                <span>{isSyncingCloud ? 'Syncing Cloud...' : 'Link Owner Cloud Account'}</span>
-              </button>
-            </div>
-            {cloudError && (
-              <div className="text-[11px] bg-black/40 border border-red-500/40 rounded-lg px-3 py-2 text-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span>{cloudError}</span>
-                {unauthorizedDomain && (
-                  <a
-                    href={getFirebaseDomainAuthGuide().authSettingsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-red-600/80 hover:bg-red-600 text-white font-bold shrink-0"
-                  >
-                    <span>Add "{unauthorizedDomain}" in Firebase Console</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
         {/* Floating Toast Alert (Always visible above z-60 modals) */}
         {toastMessage && (
           <div
             className={`fixed top-4 right-4 z-[250] max-w-md px-4 py-3 rounded-xl border shadow-2xl flex items-center justify-between gap-3 text-xs font-semibold ${
               /error|failed|exceeds|empty/i.test(toastMessage)
                 ? 'bg-[#3A1B1E] border-red-500/60 text-red-100'
-                : /device only|link owner/i.test(toastMessage)
+                : /device only|enable cloud save/i.test(toastMessage)
                 ? 'bg-amber-950 border-amber-500/70 text-amber-100'
                 : 'bg-[#173324] border-emerald-500/60 text-emerald-100'
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
-              {/error|failed|exceeds|empty|device only|link owner/i.test(toastMessage) ? (
+              {/error|failed|exceeds|empty|device only|enable cloud save/i.test(toastMessage) ? (
                 <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
               ) : (
                 <Check className="w-4 h-4 text-emerald-400 shrink-0" />

@@ -1,6 +1,4 @@
 import { JobCategory, JobRequirement, JobApplication } from '../types/jobCircular';
-import { isFirebaseAdminReady } from './firebaseClient';
-import { fetchMenuConfigFromFirestore, saveMenuConfigToFirestore } from './firebaseCloud';
 
 export const JOB_CATEGORIES_STORAGE_KEY = 'bhp_job_categories_v1';
 export const JOB_REQUIREMENTS_STORAGE_KEY = 'bhp_job_requirements_v1';
@@ -358,15 +356,6 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
           body: JSON.stringify(localCats),
         }).catch(() => {});
       }
-    } else if (localStorage.getItem(JOB_CATS_DIRTY_KEY) !== '1') {
-      const cloudCats = await fetchMenuConfigFromFirestore<JobCategory>('job_categories').catch(() => null);
-      if (jobMutationEpoch === startEpoch && cloudCats && cloudCats.length > 0) {
-        const nextJson = JSON.stringify(cloudCats);
-        if (localStorage.getItem(JOB_CATEGORIES_STORAGE_KEY) !== nextJson) {
-          localStorage.setItem(JOB_CATEGORIES_STORAGE_KEY, nextJson);
-          broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
-        }
-      }
     }
 
     if (reqRes) {
@@ -384,15 +373,6 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(localReqs),
         }).catch(() => {});
-      }
-    } else if (localStorage.getItem(JOB_REQS_DIRTY_KEY) !== '1') {
-      const cloudReqs = await fetchMenuConfigFromFirestore<JobRequirement>('job_requirements').catch(() => null);
-      if (jobMutationEpoch === startEpoch && cloudReqs && cloudReqs.length > 0) {
-        const nextJson = JSON.stringify(cloudReqs);
-        if (localStorage.getItem(JOB_REQUIREMENTS_STORAGE_KEY) !== nextJson) {
-          localStorage.setItem(JOB_REQUIREMENTS_STORAGE_KEY, nextJson);
-          broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
-        }
       }
     }
 
@@ -438,13 +418,6 @@ export const saveJobCategories = (categories: JobCategory[]): void => {
     localStorage.setItem(JOB_CATEGORIES_STORAGE_KEY, JSON.stringify(categories));
     localStorage.setItem(JOB_CATS_DIRTY_KEY, '1');
     broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
-    if (isFirebaseAdminReady()) {
-      saveMenuConfigToFirestore('job_categories', categories)
-        .then(() => {
-          localStorage.removeItem(JOB_CATS_DIRTY_KEY);
-        })
-        .catch(() => {});
-    }
     fetch('/api/job-categories', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -524,13 +497,6 @@ export const saveJobRequirements = (requirements: JobRequirement[]): void => {
     localStorage.setItem(JOB_REQUIREMENTS_STORAGE_KEY, JSON.stringify(requirements));
     localStorage.setItem(JOB_REQS_DIRTY_KEY, '1');
     broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
-    if (isFirebaseAdminReady()) {
-      saveMenuConfigToFirestore('job_requirements', requirements)
-        .then(() => {
-          localStorage.removeItem(JOB_REQS_DIRTY_KEY);
-        })
-        .catch(() => {});
-    }
     fetch('/api/job-requirements', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

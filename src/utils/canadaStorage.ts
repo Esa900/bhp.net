@@ -1,19 +1,6 @@
 import { AttachedDoc } from '../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig } from '../types/canada';
-import { isIdbPdfUrl, setLargeItem } from './pdfIndexedDb';
-import { isFirebaseAdminReady } from './firebaseClient';
-import {
-  deleteAllCanadaDocsFromFirestore,
-  deleteCanadaDocFromFirestore,
-  fetchCanadaDocsFromFirestoreForAdmin,
-  fetchMenuConfigFromFirestore,
-  isPromotableLocalOrUploadUrl,
-  promoteIdbUrlToFirestore,
-  saveMenuConfigToFirestore,
-  syncLocalRecordsToFirestoreIfEmpty,
-  upsertCanadaDocToFirestore,
-} from './firebaseCloud';
-import { getStoredAdminPosts } from './postsStorage';
+import { setLargeItem } from './pdfIndexedDb';
 import { uploadDataUrlDocument } from './fileUpload';
 
 export const CANADA_STORAGE_KEY = 'bhp_canada_documents';
@@ -69,6 +56,66 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     placeholder: 'Enter Reference No (e.g. WPD-CAN-55102)...',
     samplePlaceholder: 'WPD-CAN-55102',
     description: 'Immigration, Refugees and Citizenship Canada (IRCC) work permit status and temporary resident visa verification.',
+  },
+  {
+    id: 'lmia-docs-pending',
+    mainTitle: 'LMIA Documents Pending',
+    subMenu: 'LMIA Documents See',
+    fieldLabel: 'LMIA / Reference Number',
+    searchFieldKey: 'lmiaNumber',
+    placeholder: 'Enter LMIA or Reference No (e.g. LMIA-CA-56RU55)...',
+    samplePlaceholder: 'LMIA-CA-56RU55',
+    description: 'Verify official Labour Market Impact Assessment (LMIA) approval and employer authorization documents.',
+  },
+  {
+    id: 'use-of-representative',
+    mainTitle: 'Use of Representative Documents Pending',
+    subMenu: 'Use of Representative Documents See',
+    fieldLabel: 'Reference / Application No',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Reference No (e.g. REF-CA-928410)...',
+    samplePlaceholder: 'REF-CA-928410',
+    description: 'Verify official IRCC Use of a Representative (IMM 5476) authorization and filing documents.',
+  },
+  {
+    id: 'family-information-docs',
+    mainTitle: 'Family Information Documents Pending',
+    subMenu: 'Family Information Documents See',
+    fieldLabel: 'Reference / ID Number',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Reference No (e.g. REF-CA-928410)...',
+    samplePlaceholder: 'REF-CA-928410',
+    description: 'Verify official IRCC Family Information (IMM 5645 / IMM 5707) declarations and supporting records.',
+  },
+  {
+    id: 'insurance-docs-pending',
+    mainTitle: 'Insurance Documents Pending',
+    subMenu: 'Insurance Documents See',
+    fieldLabel: 'Policy / Reference Number',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Insurance Policy or Reference No (e.g. REF-CA-928410)...',
+    samplePlaceholder: 'REF-CA-928410',
+    description: 'Verify official Canadian travel, medical, and employment insurance coverage certificates.',
+  },
+  {
+    id: 'plane-ticket-docs',
+    mainTitle: 'Plane Ticket Documents Pending',
+    subMenu: 'Plane Ticket Documents See',
+    fieldLabel: 'Ticket / Reference Number',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Ticket PNR or Reference No (e.g. REF-CA-928410)...',
+    samplePlaceholder: 'REF-CA-928410',
+    description: 'Verify confirmed flight itinerary, e-ticket booking reference, and departure schedule documents.',
+  },
+  {
+    id: 'visa-docs-pending',
+    mainTitle: 'Visa Documents Pending',
+    subMenu: 'Visa Documents See',
+    fieldLabel: 'Visa / Reference Number',
+    searchFieldKey: 'referenceNo',
+    placeholder: 'Enter Visa or Reference No (e.g. EGP56RU55H)...',
+    samplePlaceholder: 'EGP56RU55H',
+    description: 'Verify issued Canada Temporary Resident Visa (TRV), visa approval letter, and IRCC clearance documents.',
   },
 ];
 
@@ -206,14 +253,9 @@ export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRec
   const startEpoch = canadaMutationEpoch;
   const local = getStoredCanadaDocuments();
 
-  const [expressRes, cloudDocs] = await Promise.all([
-    fetch('/api/canada-documents', { cache: 'no-store' })
-      .then(async (res) => (res.ok ? await res.json().catch(() => null) : null))
-      .catch(() => null),
-    isFirebaseAdminReady()
-      ? fetchCanadaDocsFromFirestoreForAdmin().catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  const expressRes = await fetch('/api/canada-documents', { cache: 'no-store' })
+    .then(async (res) => (res.ok ? await res.json().catch(() => null) : null))
+    .catch(() => null);
 
   if (canadaMutationEpoch !== startEpoch) {
     return getStoredCanadaDocuments();
@@ -225,24 +267,19 @@ export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRec
     expressRes && Array.isArray(expressRes.deletedIds) ? expressRes.deletedIds : []
   );
 
-  // If neither Express nor Cloud returned data, keep local cache
-  if (!expressDocs && !cloudDocs) {
+  if (!expressDocs) {
     return local;
   }
 
   const mergedMap = new Map<string, CanadaDocumentRecord>();
-  const putLatest = (rec: CanadaDocumentRecord) => {
+  expressDocs.forEach((rec) => {
     if (!rec || !rec.id || isDemoCanadaDoc(rec) || deletedIdsSet.has(rec.id)) return;
     const prev = mergedMap.get(rec.id);
     if (!prev || Number(rec.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
       mergedMap.set(rec.id, rec);
     }
-  };
+  });
 
-  (expressDocs || []).forEach(putLatest);
-  (cloudDocs || []).forEach(putLatest);
-
-  // Include local-only records when no authoritative deletion recorded
   local.forEach((rec) => {
     if (!rec || !rec.id || isDemoCanadaDoc(rec) || deletedIdsSet.has(rec.id)) return;
     if (!mergedMap.has(rec.id)) {
@@ -253,39 +290,21 @@ export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRec
   const mergedList = Array.from(mergedMap.values());
   updateLocalCanadaCache(mergedList);
 
-  // Propagate any newer/missing docs back to Express (when Express is online)
-  if (expressDocs) {
-    const expressById = new Map(expressDocs.map((d) => [d.id, d]));
-    const docsNeedingExpressPush = mergedList.filter((d) => {
-      const ex = expressById.get(d.id);
-      return !ex || Number(d.updatedAt || 0) > Number(ex.updatedAt || 0);
-    });
-    if (docsNeedingExpressPush.length > 0) {
-      Promise.allSettled(
-        docsNeedingExpressPush.map((doc) =>
-          fetch('/api/canada-documents/upsert', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ document: doc }),
-          })
-        )
-      ).catch(() => {});
-    }
-  }
-
-  // Push any missing records & promote idb PDFs to Firestore Cloud when Admin Cloud is connected
-  if (isFirebaseAdminReady()) {
-    syncLocalRecordsToFirestoreIfEmpty(
-      getStoredAdminPosts(),
-      mergedList,
-      Array.from(deletedIdsSet)
-    )
-      .then((res) => {
-        if (res.promotedPdfs > 0 && canadaMutationEpoch === startEpoch) {
-          updateLocalCanadaCache(res.updatedCanadaDocs);
-        }
-      })
-      .catch(() => {});
+  const expressById = new Map(expressDocs.map((d) => [d.id, d]));
+  const docsNeedingExpressPush = mergedList.filter((d) => {
+    const ex = expressById.get(d.id);
+    return !ex || Number(d.updatedAt || 0) > Number(ex.updatedAt || 0);
+  });
+  if (docsNeedingExpressPush.length > 0) {
+    Promise.allSettled(
+      docsNeedingExpressPush.map((doc) =>
+        fetch('/api/canada-documents/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ document: doc }),
+        })
+      )
+    ).catch(() => {});
   }
 
   return mergedList;
@@ -338,32 +357,17 @@ export function getStoredCanadaDocuments(): CanadaDocumentRecord[] {
 
 async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promise<CanadaDocumentRecord> {
   const cleanDoc: CanadaDocumentRecord = { ...doc };
-  const cloudReady = isFirebaseAdminReady();
 
-  if (cleanDoc.candidatePhotoUrl) {
-    if (cleanDoc.candidatePhotoUrl.startsWith('data:')) {
-      cleanDoc.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanDoc.candidatePhotoUrl, 'image');
-    } else if (cloudReady && isPromotableLocalOrUploadUrl(cleanDoc.candidatePhotoUrl)) {
-      const res = await promoteIdbUrlToFirestore(cleanDoc.candidatePhotoUrl, 'candidate_photo.png', 'image');
-      cleanDoc.candidatePhotoUrl = res.url;
-    }
+  if (cleanDoc.candidatePhotoUrl && cleanDoc.candidatePhotoUrl.startsWith('data:')) {
+    cleanDoc.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanDoc.candidatePhotoUrl, 'image');
   }
 
-  if (cleanDoc.documentFileUrl) {
-    if (cleanDoc.documentFileUrl.startsWith('data:')) {
-      cleanDoc.documentFileUrl = await uploadDataUrlDocument(
-        cleanDoc.documentFileName || 'Canada_Document.pdf',
-        cleanDoc.documentFileUrl,
-        'pdf'
-      );
-    } else if (cloudReady && isPromotableLocalOrUploadUrl(cleanDoc.documentFileUrl)) {
-      const res = await promoteIdbUrlToFirestore(
-        cleanDoc.documentFileUrl,
-        cleanDoc.documentFileName || 'Canada_Document.pdf',
-        'pdf'
-      );
-      cleanDoc.documentFileUrl = res.url;
-    }
+  if (cleanDoc.documentFileUrl && cleanDoc.documentFileUrl.startsWith('data:')) {
+    cleanDoc.documentFileUrl = await uploadDataUrlDocument(
+      cleanDoc.documentFileName || 'Canada_Document.pdf',
+      cleanDoc.documentFileUrl,
+      'pdf'
+    );
   }
 
   if (cleanDoc.attachedDocuments && cleanDoc.attachedDocuments.length > 0) {
@@ -387,19 +391,6 @@ async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promi
             type: nextType,
             sectionTag: fallbackSection,
             dataUrl: uploadedUrl,
-          };
-        }
-        if (cloudReady && att.dataUrl && (isIdbPdfUrl(att.dataUrl) || isPromotableLocalOrUploadUrl(att.dataUrl))) {
-          const promoted = await promoteIdbUrlToFirestore(
-            att.dataUrl,
-            att.name || 'Attached_Document.pdf',
-            nextType
-          );
-          return {
-            ...att,
-            type: nextType,
-            sectionTag: fallbackSection,
-            dataUrl: promoted.url,
           };
         }
         return {
@@ -448,13 +439,7 @@ export async function upsertCanadaDocumentAsync(doc: CanadaDocumentRecord): Prom
 
   updateLocalCanadaCache(nextList);
 
-  let savedRemote = false;
   if (typeof window !== 'undefined') {
-    if (isFirebaseAdminReady()) {
-      await upsertCanadaDocToFirestore(sanitized, getStoredAdminPosts(), nextList);
-      savedRemote = true;
-    }
-
     try {
       const res = await fetch('/api/canada-documents/upsert', {
         method: 'POST',
@@ -462,7 +447,6 @@ export async function upsertCanadaDocumentAsync(doc: CanadaDocumentRecord): Prom
         body: JSON.stringify({ document: sanitized }),
       });
       if (res.ok) {
-        savedRemote = true;
         const json = await res.json().catch(() => null);
         if (json && Array.isArray(json.documents)) {
           canadaMutationEpoch += 1;
@@ -478,12 +462,12 @@ export async function upsertCanadaDocumentAsync(doc: CanadaDocumentRecord): Prom
           nextList = Array.from(expressMap.values());
           updateLocalCanadaCache(nextList);
         }
-      } else if (!savedRemote && res.status !== 404) {
+      } else if (res.status !== 404) {
         const errJson = await res.json().catch(() => null);
         throw new Error(errJson?.error || `Save failed (HTTP ${res.status})`);
       }
     } catch (err: any) {
-      if (!savedRemote && err?.name !== 'TypeError') {
+      if (err?.name !== 'TypeError') {
         throw err;
       }
     }
@@ -493,7 +477,7 @@ export async function upsertCanadaDocumentAsync(doc: CanadaDocumentRecord): Prom
 }
 
 /**
- * Attach a new PDF directly to a Canada client record (works across Firestore + Express + Static hosts with zero 404 failure)
+ * Attach a new PDF directly to a Canada client record
  */
 export async function addAttachedDocToCanadaAsync(params: {
   docId: string;
@@ -506,7 +490,6 @@ export async function addAttachedDocToCanadaAsync(params: {
   canadaMutationEpoch += 1;
   const { docId, referenceNo, candidateName, passportNumber, fullDocument, doc: rawNewDoc } = params;
 
-  // Ensure data URLs / local IndexedDB URLs inside the new PDF attachment are uploaded first before saving
   let sanitizedNewDoc: AttachedDoc = { ...rawNewDoc };
   const resolvedAttType =
     sanitizedNewDoc.type === 'image' || sanitizedNewDoc.type === 'other' ? sanitizedNewDoc.type : 'pdf';
@@ -517,17 +500,6 @@ export async function addAttachedDocToCanadaAsync(params: {
       resolvedAttType
     );
     sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: uploadedUrl };
-  } else if (
-    isFirebaseAdminReady() &&
-    sanitizedNewDoc.dataUrl &&
-    (isIdbPdfUrl(sanitizedNewDoc.dataUrl) || isPromotableLocalOrUploadUrl(sanitizedNewDoc.dataUrl))
-  ) {
-    const promoted = await promoteIdbUrlToFirestore(
-      sanitizedNewDoc.dataUrl,
-      sanitizedNewDoc.name || 'Attached_Document.pdf',
-      resolvedAttType
-    );
-    sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: promoted.url };
   }
 
   const cleanFullDocument = fullDocument ? await sanitizeAndUploadCanadaDocFiles(fullDocument) : undefined;
@@ -566,12 +538,6 @@ export async function addAttachedDocToCanadaAsync(params: {
     updateLocalCanadaCache(nextList);
   }
 
-  let savedRemote = false;
-  if (isFirebaseAdminReady() && updatedRecord) {
-    await upsertCanadaDocToFirestore(updatedRecord, getStoredAdminPosts(), nextList);
-    savedRemote = true;
-  }
-
   try {
     const addRes = await fetch('/api/canada-documents/add-attached-doc', {
       method: 'POST',
@@ -590,12 +556,11 @@ export async function addAttachedDocToCanadaAsync(params: {
       canadaMutationEpoch += 1;
       nextList = addJson.documents;
       updateLocalCanadaCache(nextList);
-      savedRemote = true;
-    } else if (!savedRemote && !addRes.ok && addRes.status !== 404) {
+    } else if (!addRes.ok && addRes.status !== 404) {
       throw new Error(addJson?.error || `Database save failed (HTTP ${addRes.status})`);
     }
   } catch (err: any) {
-    if (!savedRemote && err?.name !== 'TypeError') {
+    if (err?.name !== 'TypeError') {
       throw err;
     }
   }
@@ -609,13 +574,6 @@ export async function saveCanadaDocumentsAsync(docs: CanadaDocumentRecord[]): Pr
   updateLocalCanadaCache(sanitizedDocs);
 
   if (typeof window !== 'undefined') {
-    if (isFirebaseAdminReady()) {
-      const allPosts = getStoredAdminPosts();
-      Promise.allSettled(
-        sanitizedDocs.map((d) => upsertCanadaDocToFirestore(d, allPosts, sanitizedDocs))
-      ).catch(() => {});
-    }
-
     try {
       const res = await fetch('/api/canada-documents', {
         method: 'POST',
@@ -629,10 +587,10 @@ export async function saveCanadaDocumentsAsync(docs: CanadaDocumentRecord[]): Pr
           updateLocalCanadaCache(json.documents);
         }
       }
-      return res.ok || isFirebaseAdminReady();
+      return res.ok;
     } catch (err) {
       console.warn('Failed to push Canada documents to server API:', err);
-      return isFirebaseAdminReady();
+      return false;
     }
   }
   return true;
@@ -648,11 +606,6 @@ export async function deleteAllCanadaDocumentsAsync(): Promise<void> {
   canadaMutationEpoch += 1;
   updateLocalCanadaCache([]);
   if (typeof window !== 'undefined') {
-    if (isFirebaseAdminReady()) {
-      await deleteAllCanadaDocsFromFirestore(getStoredAdminPosts()).catch((err) =>
-        console.warn('Firestore delete all canada docs note:', err)
-      );
-    }
     try {
       await fetch('/api/canada-documents/delete-all', { method: 'POST' });
     } catch (err) {
@@ -689,17 +642,10 @@ export function updateCanadaDocument(id: string, updates: Partial<CanadaDocument
 export async function deleteCanadaDocumentAsync(id: string): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
   const current = getStoredCanadaDocuments();
-  const targetDoc = current.find((d) => d.id === id);
   const filtered = current.filter((d) => d.id !== id);
   updateLocalCanadaCache(filtered);
 
   if (typeof window !== 'undefined') {
-    if (isFirebaseAdminReady()) {
-      await deleteCanadaDocFromFirestore(id, targetDoc, getStoredAdminPosts(), filtered).catch((err) =>
-        console.warn('Firestore delete Canada doc note:', err)
-      );
-    }
-
     try {
       const res = await fetch(`/api/canada-documents/${encodeURIComponent(id)}`, {
         method: 'DELETE',
@@ -805,17 +751,43 @@ function matchesCanadaRecord(d: CanadaDocumentRecord, clean: string, rawQuery: s
 
 export const CANADA_MENU_CONFIGS_KEY = 'bhp_canada_menu_configs_v2';
 export const CANADA_MENU_CONFIGS_UPDATED_EVENT = 'bhp_canada_menu_configs_updated';
+const CANADA_MENU_PAPER_MERGED_KEY = 'bhp_canada_menu_paper_v1_merged';
+
+function mergeBuiltInCanadaMenusOnce(items: CanadaMenuItemConfig[]): {
+  merged: CanadaMenuItemConfig[];
+  didMerge: boolean;
+} {
+  if (typeof localStorage === 'undefined') {
+    return { merged: items, didMerge: false };
+  }
+  const alreadyMerged = localStorage.getItem(CANADA_MENU_PAPER_MERGED_KEY) === '1';
+  if (alreadyMerged) {
+    return { merged: items, didMerge: false };
+  }
+  const existingIds = new Set(items.map((c) => c.id));
+  const missingDefaults = CANADA_MENU_CONFIGS.filter((def) => !existingIds.has(def.id));
+  localStorage.setItem(CANADA_MENU_PAPER_MERGED_KEY, '1');
+  if (missingDefaults.length === 0) {
+    return { merged: items, didMerge: false };
+  }
+  return { merged: [...items, ...missingDefaults], didMerge: true };
+}
 
 export function getStoredCanadaMenuConfigs(): CanadaMenuItemConfig[] {
   try {
     const raw = localStorage.getItem(CANADA_MENU_CONFIGS_KEY);
     if (!raw) {
       localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(CANADA_MENU_CONFIGS));
+      localStorage.setItem(CANADA_MENU_PAPER_MERGED_KEY, '1');
       return CANADA_MENU_CONFIGS;
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      const { merged, didMerge } = mergeBuiltInCanadaMenusOnce(parsed);
+      if (didMerge) {
+        localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(merged));
+      }
+      return merged;
     }
   } catch (err) {
     console.warn('Failed to parse stored canada menu configs:', err);
@@ -829,7 +801,6 @@ const CANADA_MENU_DIRTY_KEY = 'bhp_canada_menu_configs_dirty_v1';
 export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemConfig[]> {
   if (typeof window === 'undefined') return getStoredCanadaMenuConfigs();
   const startEpoch = canadaMenuMutationEpoch;
-  let expressSynced = false;
 
   try {
     const res = await fetch('/api/canada-menu-items', { cache: 'no-store' });
@@ -841,34 +812,25 @@ export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemC
       if (ct.includes('application/json')) {
         const data = await res.json();
         if (data && Array.isArray(data.items) && data.items.length > 0) {
-          expressSynced = true;
+          const existingIds = new Set((data.items as CanadaMenuItemConfig[]).map((i) => i.id));
+          const missing = CANADA_MENU_CONFIGS.filter((def) => !existingIds.has(def.id));
+          const finalItems =
+            missing.length > 0 && localStorage.getItem(CANADA_MENU_PAPER_MERGED_KEY) !== '1'
+              ? [...data.items, ...missing]
+              : data.items;
+          localStorage.setItem(CANADA_MENU_PAPER_MERGED_KEY, '1');
           localStorage.removeItem(CANADA_MENU_DIRTY_KEY);
-          const nextJson = JSON.stringify(data.items);
+          const nextJson = JSON.stringify(finalItems);
           if (localStorage.getItem(CANADA_MENU_CONFIGS_KEY) !== nextJson) {
             localStorage.setItem(CANADA_MENU_CONFIGS_KEY, nextJson);
-            window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: data.items }));
+            window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: finalItems }));
           }
-          return data.items;
+          return finalItems;
         }
       }
     }
   } catch (err) {
     console.warn('Network sync for canada menu items skipped:', err);
-  }
-
-  // On static hosts / unreachable Express, pull cloud menu configs unless unsynced local edits exist
-  if (!expressSynced && localStorage.getItem(CANADA_MENU_DIRTY_KEY) !== '1') {
-    try {
-      const cloudMenu = await fetchMenuConfigFromFirestore<CanadaMenuItemConfig>('canada_menu');
-      if (canadaMenuMutationEpoch === startEpoch && cloudMenu && cloudMenu.length > 0) {
-        const nextJson = JSON.stringify(cloudMenu);
-        if (localStorage.getItem(CANADA_MENU_CONFIGS_KEY) !== nextJson) {
-          localStorage.setItem(CANADA_MENU_CONFIGS_KEY, nextJson);
-          window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: cloudMenu }));
-        }
-        return cloudMenu;
-      }
-    } catch (_) {}
   }
 
   return getStoredCanadaMenuConfigs();
@@ -881,13 +843,6 @@ export function saveStoredCanadaMenuConfigs(configs: CanadaMenuItemConfig[]): vo
     localStorage.setItem(CANADA_MENU_DIRTY_KEY, '1');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: configs }));
-      if (isFirebaseAdminReady()) {
-        saveMenuConfigToFirestore('canada_menu', configs)
-          .then(() => {
-            localStorage.removeItem(CANADA_MENU_DIRTY_KEY);
-          })
-          .catch((err) => console.warn('Firestore save canada menu note:', err));
-      }
       fetch('/api/canada-menu-items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

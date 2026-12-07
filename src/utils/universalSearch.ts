@@ -1,6 +1,5 @@
 import { getStoredAdminPosts, syncAdminPostsFromServer, POSTS_STORAGE_KEY } from './postsStorage';
 import { getStoredCanadaDocuments, syncCanadaDocumentsFromServer, CANADA_STORAGE_KEY } from './canadaStorage';
-import { lookupVerificationIndexInFirestore } from './firebaseCloud';
 import { SAMPLE_PROFILES } from '../data/portalData';
 import {
   UnifiedDocumentData,
@@ -259,86 +258,29 @@ function buildSearchResultFromRecord(
 }
 
 /**
- * Asynchronous Universal Search with live Cloud (Firestore) + Express server lookup.
- * Guarantees documents & PDFs added by admin on any phone/device are retrieved immediately on all devices.
+ * Asynchronous Universal Search with live Express server lookup + local cache fallback.
  */
 export async function searchUniversalDocumentAsync(
   rawQuery: string,
   targetSection?: string,
   preferredSource?: 'australia' | 'canada'
 ): Promise<UniversalSearchResult | null> {
-  const fetchExpressSearch = async (): Promise<{ source: 'australia' | 'canada' | 'portal'; record: any } | null> => {
-    try {
-      const params = new URLSearchParams({ q: rawQuery });
-      if (targetSection) params.set('section', targetSection);
-      if (preferredSource) params.set('source', preferredSource);
+  try {
+    const params = new URLSearchParams({ q: rawQuery });
+    if (targetSection) params.set('section', targetSection);
+    if (preferredSource) params.set('source', preferredSource);
 
-      const res = await fetch(`/api/search?${params.toString()}`, { cache: 'no-store' });
-      if (!res.ok) return null;
+    const res = await fetch(`/api/search?${params.toString()}`, { cache: 'no-store' });
+    if (res.ok) {
       const data = await res.json().catch(() => null);
       if (data && data.found && data.record) {
-        return { source: data.source || 'canada', record: data.record };
+        const source = data.source || 'canada';
+        cacheRemoteSearchRecord(source, data.record);
+        return buildSearchResultFromRecord(source, data.record);
       }
-    } catch (err) {
-      console.warn('Express server search skipped:', err);
     }
-    return null;
-  };
-
-  // 1. Query Express Main Server Storage & Firestore Cloud Index in parallel
-  const [expressResult, cloudResult] = await Promise.all([
-    fetchExpressSearch(),
-    lookupVerificationIndexInFirestore(rawQuery).catch(() => null),
-  ]);
-
-  let chosen: { source: 'australia' | 'canada' | 'portal'; record: any } | null = null;
-  if (expressResult && cloudResult) {
-    const cloudTs = Number((cloudResult.record as any)?.updatedAt || 0);
-    const expressTs = Number((expressResult.record as any)?.updatedAt || 0);
-    const primary = expressTs >= cloudTs ? expressResult : cloudResult;
-    const secondary = primary === expressResult ? cloudResult : expressResult;
-
-    const mergedDocs: any[] = [];
-    const seenIds = new Set<string>();
-    const seenSigs = new Set<string>();
-    const pushAttachment = (att: any) => {
-      if (!att || !att.dataUrl || att.dataUrl === '#') return;
-      if (att.id && seenIds.has(att.id)) return;
-      const sig = `${(att.sectionTag || 'default').toLowerCase()}::${(att.name || '').toLowerCase()}::${att.dataUrl}`;
-      if (seenSigs.has(sig)) return;
-      if (att.id) seenIds.add(att.id);
-      seenSigs.add(sig);
-      mergedDocs.push(att);
-    };
-
-    (Array.isArray(primary.record?.attachedDocuments) ? primary.record.attachedDocuments : []).forEach(pushAttachment);
-    (Array.isArray(secondary.record?.attachedDocuments) ? secondary.record.attachedDocuments : []).forEach(pushAttachment);
-
-    if (mergedDocs.length === 0 && primary.record?.documentFileUrl) {
-      pushAttachment({
-        id: `att-fallback-${primary.record.id || 'doc'}`,
-        name: primary.record.documentFileName || 'Official Document.pdf',
-        size: 'Official PDF',
-        type: 'pdf',
-        dataUrl: primary.record.documentFileUrl,
-      });
-    }
-
-    chosen = {
-      source: primary.source,
-      record: {
-        ...secondary.record,
-        ...primary.record,
-        attachedDocuments: mergedDocs.length > 0 ? mergedDocs : primary.record?.attachedDocuments || [],
-      },
-    };
-  } else {
-    chosen = expressResult || cloudResult;
-  }
-
-  if (chosen && chosen.record) {
-    cacheRemoteSearchRecord(chosen.source, chosen.record);
-    return buildSearchResultFromRecord(chosen.source, chosen.record);
+  } catch (err) {
+    console.warn('Express server search skipped:', err);
   }
 
   // 2. Fallback to local cache if network offline
