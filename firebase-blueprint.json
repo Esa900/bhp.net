@@ -24,7 +24,7 @@
     },
     "SystemLock": {
       "title": "SystemLock",
-      "description": "Singleton cloud ownership lock binding the active customer admin account without hardcoded emails.",
+      "description": "Singleton cloud ownership lock binding the active admin account.",
       "type": "object",
       "properties": {
         "lockId": {
@@ -48,433 +48,195 @@
       },
       "required": ["lockId", "ownerUid", "createdAt", "updatedAt"]
     },
-    "PdfFileMeta": {
-      "title": "PdfFileMeta",
-      "description": "Metadata for an uploaded PDF or document stored in chunked Firestore documents.",
-      "type": "object",
-      "properties": {
-        "fileId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "fileName": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "mimeType": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "docType": {
-          "type": "string",
-          "enum": ["pdf", "image", "other"]
-        },
-        "totalBytes": {
-          "type": "integer"
-        },
-        "chunkCount": {
-          "type": "integer"
-        },
-        "isPublicAccessible": {
-          "type": "boolean"
-        },
-        "authorUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "fileId",
-        "fileName",
-        "mimeType",
-        "docType",
-        "totalBytes",
-        "chunkCount",
-        "isPublicAccessible",
-        "authorUid",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
-    "PdfFileChunk": {
-      "title": "PdfFileChunk",
-      "description": "Single base64 chunk of an uploaded PDF or image document.",
-      "type": "object",
-      "properties": {
-        "fileId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "chunkIndex": {
-          "type": "integer"
-        },
-        "chunkData": {
-          "type": "string",
-          "maxLength": 550000
-        },
-        "authorUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["fileId", "chunkIndex", "chunkData", "authorUid", "createdAt"]
-    },
-    "AdminPostDoc": {
-      "title": "AdminPostDoc",
-      "description": "Australia and general corporate verification post record with attached PDFs.",
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Primary unified client verification document stored in Firestore /documents with Firebase Storage file_url.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "country": {
+          "type": "string",
+          "enum": ["australia", "canada", "general"]
+        },
+        "reference_no": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "client_name": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "file_name": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "file_url": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "is_published": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 64
         },
         "title": {
           "type": "string",
           "maxLength": 400
         },
-        "refNumber": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "content": {
-          "type": "string",
-          "maxLength": 20000
-        },
         "category": {
           "type": "string",
           "maxLength": 300
         },
-        "author": {
+        "category_type": {
           "type": "string",
-          "maxLength": 200
+          "maxLength": 128
         },
-        "date": {
+        "sub_menu": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 400
         },
-        "status": {
+        "tin_or_ref": {
           "type": "string",
-          "enum": ["Published", "Draft"]
+          "maxLength": 128
         },
-        "imageUrl": {
+        "id_number": {
           "type": "string",
-          "maxLength": 200000
+          "maxLength": 128
         },
-        "candidatePhotoUrl": {
+        "verification_id_no": {
           "type": "string",
-          "maxLength": 200000
+          "maxLength": 128
         },
-        "galleryImages": {
-          "type": "array"
-        },
-        "attachedDocuments": {
-          "type": "array"
-        },
-        "readTime": {
+        "transition_id_no": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 128
         },
-        "badges": {
-          "type": "array"
-        },
-        "candidateName": {
+        "reference_no_alt": {
           "type": "string",
-          "maxLength": 300
+          "maxLength": 128
         },
-        "passportNumber": {
+        "passport_number": {
           "type": "string",
           "maxLength": 100
+        },
+        "official_doc_number": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "lmia_number": {
+          "type": "string",
+          "maxLength": 150
         },
         "nationality": {
           "type": "string",
           "maxLength": 120
         },
-        "dateOfBirth": {
+        "date_of_birth": {
           "type": "string",
           "maxLength": 64
         },
-        "jobTitle": {
+        "job_title": {
           "type": "string",
           "maxLength": 300
         },
-        "employerName": {
+        "employer_name": {
           "type": "string",
           "maxLength": 300
         },
-        "workLocation": {
+        "work_location": {
           "type": "string",
           "maxLength": 300
         },
-        "salaryPackage": {
+        "salary_package": {
           "type": "string",
           "maxLength": 150
         },
-        "visaSubclass": {
+        "working_hours": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "visa_subclass": {
           "type": "string",
           "maxLength": 200
         },
-        "issueDate": {
+        "issue_date": {
           "type": "string",
           "maxLength": 64
         },
-        "expiryDate": {
+        "expiry_date": {
           "type": "string",
           "maxLength": 64
-        },
-        "verificationIdNo": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "authorUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "refNumber",
-        "category",
-        "status",
-        "attachedDocuments",
-        "authorUid",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
-    "CanadaDocumentDoc": {
-      "title": "CanadaDocumentDoc",
-      "description": "Canada immigration & work permit verification record with attached PDFs.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "categoryType": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "mainTitle": {
-          "type": "string",
-          "maxLength": 400
-        },
-        "subMenu": {
-          "type": "string",
-          "maxLength": 400
-        },
-        "tinOrRef": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "idNumber": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "verificationIdNo": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "transitionIdNo": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "referenceNo": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "candidateName": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "candidatePhotoUrl": {
-          "type": "string",
-          "maxLength": 200000
-        },
-        "passportNumber": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "nationality": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "dateOfBirth": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "jobTitle": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "employerName": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "workLocation": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "hourlyWageOrSalary": {
-          "type": "string",
-          "maxLength": 150
-        },
-        "workingHours": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "status": {
-          "type": "string",
-          "enum": ["Verified", "Pending", "Approved", "Active"]
-        },
-        "issueDate": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "expiryDate": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "officialDocNumber": {
-          "type": "string",
-          "maxLength": 150
-        },
-        "lmiaNumber": {
-          "type": "string",
-          "maxLength": 150
-        },
-        "documentFileName": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "documentFileUrl": {
-          "type": "string",
-          "maxLength": 200000
         },
         "notes": {
           "type": "string",
           "maxLength": 20000
         },
-        "attachedDocuments": {
+        "candidate_photo_url": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "image_url": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "gallery_images": {
           "type": "array"
         },
-        "recordCreatedAt": {
+        "attached_documents": {
+          "type": "array"
+        },
+        "badges": {
+          "type": "array"
+        },
+        "read_time": {
           "type": "string",
           "maxLength": 64
         },
-        "authorUid": {
+        "author": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "record_date": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "search_keys": {
+          "type": "array"
+        },
+        "author_uid": {
           "type": "string",
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "createdAt": {
+        "created_at": {
           "type": "string",
           "format": "date-time"
         },
-        "updatedAt": {
+        "updated_at": {
           "type": "string",
           "format": "date-time"
         }
       },
       "required": [
         "id",
-        "categoryType",
-        "mainTitle",
-        "candidateName",
+        "country",
+        "reference_no",
+        "client_name",
+        "file_name",
+        "file_url",
+        "is_published",
         "status",
-        "attachedDocuments",
-        "authorUid",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
-    "VerificationIndexDoc": {
-      "title": "VerificationIndexDoc",
-      "description": "Exact-key verification lookup index allowing verified document retrieval by exact reference number, ID, or passport number.",
-      "type": "object",
-      "properties": {
-        "lookupKey": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "source": {
-          "type": "string",
-          "enum": ["australia", "canada"]
-        },
-        "recordId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "referenceNumber": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "candidateName": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "passportNumber": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "recordData": {
-          "type": "object"
-        },
-        "isPublished": {
-          "type": "boolean"
-        },
-        "authorUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "lookupKey",
-        "source",
-        "recordId",
-        "recordData",
-        "isPublished",
-        "authorUid",
-        "createdAt",
-        "updatedAt"
+        "attached_documents",
+        "search_keys",
+        "author_uid",
+        "created_at",
+        "updated_at"
       ]
     },
     "MenuConfigDoc": {
@@ -508,6 +270,145 @@
         }
       },
       "required": ["configId", "items", "isPublicMenu", "authorUid", "createdAt", "updatedAt"]
+    },
+    "AppConfigDoc": {
+      "title": "AppConfigDoc",
+      "description": "Site-wide configuration, job circulars, news, commodities, and inquiries/subscribers persisted in Firestore.",
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "isPublicConfig": {
+          "type": "boolean"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["configId", "payload", "isPublicConfig", "authorUid", "createdAt", "updatedAt"]
+    },
+    "JobApplicationDoc": {
+      "title": "JobApplicationDoc",
+      "description": "Visitor job application submitted through Job Circular modal.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "categoryName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "jobTitle": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "applicantName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "passportNumber": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "experience": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Under Review", "Shortlisted", "Rejected"]
+        },
+        "appliedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "applicantName", "status", "createdAt", "updatedAt"]
+    },
+    "UserAccountDoc": {
+      "title": "UserAccountDoc",
+      "description": "Registered portal account managed via Firebase Admin Panel.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "user", "employee"]
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "username", "email", "role", "authorUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -521,43 +422,37 @@
       "schema": {
         "$ref": "#/entities/SystemLock"
       },
-      "description": "Primary cloud ownership lock allowing the first verified customer account to claim cloud sync without hardcoded developer emails."
+      "description": "Singleton cloud ownership lock for primary admin."
     },
-    "/pdf_files/{fileId}": {
+    "/documents/{docId}": {
       "schema": {
-        "$ref": "#/entities/PdfFileMeta"
+        "$ref": "#/entities/DocumentRecord"
       },
-      "description": "Metadata for uploaded PDFs and document scans."
-    },
-    "/pdf_files/{fileId}/chunks/{chunkId}": {
-      "schema": {
-        "$ref": "#/entities/PdfFileChunk"
-      },
-      "description": "Base64 chunks of uploaded PDF files."
-    },
-    "/posts/{postId}": {
-      "schema": {
-        "$ref": "#/entities/AdminPostDoc"
-      },
-      "description": "Australia and corporate verification posts."
-    },
-    "/canada_documents/{docId}": {
-      "schema": {
-        "$ref": "#/entities/CanadaDocumentDoc"
-      },
-      "description": "Canada work permit and employment verification documents."
-    },
-    "/verification_index/{lookupKey}": {
-      "schema": {
-        "$ref": "#/entities/VerificationIndexDoc"
-      },
-      "description": "Exact-key public verification lookup documents indexed by normalized reference/passport/ID."
+      "description": "Unified client verification records (Australia, Canada, General) with Storage file_url."
     },
     "/menu_configs/{configId}": {
       "schema": {
         "$ref": "#/entities/MenuConfigDoc"
       },
       "description": "Menu navigation configurations for Australia and Canada."
+    },
+    "/app_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/AppConfigDoc"
+      },
+      "description": "Site settings, job circulars, news, commodities, and admin configuration."
+    },
+    "/job_applications/{appId}": {
+      "schema": {
+        "$ref": "#/entities/JobApplicationDoc"
+      },
+      "description": "Submitted job circular applications."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccountDoc"
+      },
+      "description": "User directory records accessible strictly by owner/admin."
     }
   }
 }

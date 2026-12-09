@@ -59,6 +59,7 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
   const [matchedRecord, setMatchedRecord] = useState<CanadaDocumentRecord | null>(null);
   const [matchedAdminPost, setMatchedAdminPost] = useState<AdminPost | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -173,6 +174,7 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
 
     setIsSearching(true);
     setHasSearched(true);
+    setSearchError(null);
     if (isNewTerm) {
       setMatchedUniversalDoc(null);
       setMatchedRecord(null);
@@ -180,7 +182,7 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
     }
 
     try {
-      // 1. Prioritize live server search so documents uploaded from other devices are instantly found worldwide
+      // 1. Live Firestore query: where("reference_no", "==", term) without login
       const universalResult = await searchUniversalDocumentAsync(
         term,
         preserveSerialOrder ? undefined : (currentConfig.mainTitle || currentConfig.id),
@@ -197,15 +199,18 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
         return;
       }
 
-      // 2. Fallback to local cache (e.g. if offline)
+      // 2. Fallback to in-memory synced records
       const foundCa = searchCanadaDocument(term, currentConfig.id) || searchCanadaDocument(term);
       if (foundCa) {
         setMatchedRecord(foundCa);
         setMatchedUniversalDoc(canadaRecordToUnifiedDoc(foundCa));
         return;
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('Canada search error:', err);
+      if (seq === searchSeqRef.current) {
+        setSearchError(err?.message || 'Unable to query Firestore database. Please try again.');
+      }
     } finally {
       if (seq === searchSeqRef.current) {
         setIsSearching(false);
@@ -356,9 +361,14 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
           {/* =========================================================================
               SEARCH RESULTS DISPLAY
              ========================================================================= */}
-          {hasSearched && (
+          {hasSearched && !isSearching && (
             <div className="pt-2 animate-in fade-in duration-200">
-              {matchedUniversalDoc ? (
+              {searchError ? (
+                <div className="p-6 text-center bg-red-950/50 rounded-2xl border border-red-500/40 space-y-2">
+                  <AlertTriangle className="w-8 h-8 text-red-400 mx-auto" />
+                  <p className="text-xs text-red-200 font-semibold">{searchError}</p>
+                </div>
+              ) : matchedUniversalDoc ? (
                 /* MATCH FOUND - OFFICIAL FULL PDF CERTIFICATE & DOCUMENTS */
                 <FullPdfDocumentViewer
                   document={matchedUniversalDoc}
@@ -368,6 +378,7 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
                     lastExecutedQueryRef.current = '';
                     setQuery('');
                     setHasSearched(false);
+                    setSearchError(null);
                     setMatchedUniversalDoc(null);
                     setMatchedRecord(null);
                     setMatchedAdminPost(null);

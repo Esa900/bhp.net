@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import { AuthUser } from '../../types/auth';
 import { authenticateWithSocialAccount } from '../../utils/authStorage';
@@ -14,8 +14,6 @@ interface SavedDeviceAccount {
   name: string;
 }
 
-const DEVICE_SAVED_EMAILS_KEY = 'bhp_user_device_google_accounts';
-
 export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps> = ({
   isOpen,
   onClose,
@@ -28,22 +26,7 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Truly dynamic accounts saved on this device (starts empty, NO hardcoded default emails)
   const [deviceAccounts, setDeviceAccounts] = useState<SavedDeviceAccount[]>([]);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(DEVICE_SAVED_EMAILS_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) {
-          setDeviceAccounts(parsed);
-        }
-      }
-    } catch {
-      setDeviceAccounts([]);
-    }
-  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -79,14 +62,9 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
         customPassword: passwordInput.trim() || undefined,
       });
 
-      // Save this real account to device storage for future convenience
-      try {
-        const existing = deviceAccounts.filter((a) => a.email.toLowerCase() !== finalEmail);
-        const updated = [{ email: finalEmail, name }, ...existing].slice(0, 5);
-        localStorage.setItem(DEVICE_SAVED_EMAILS_KEY, JSON.stringify(updated));
-      } catch {
-        // ignore
-      }
+      const existing = deviceAccounts.filter((a) => a.email.toLowerCase() !== finalEmail);
+      const updated = [{ email: finalEmail, name }, ...existing].slice(0, 5);
+      setDeviceAccounts(updated);
 
       setIsProcessing(false);
       onSuccess(res.user);

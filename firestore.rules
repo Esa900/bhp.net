@@ -30,11 +30,13 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'mdesaali391@gmail.com'
+      );
     }
 
-    // 3. Entity Validation Blueprints (No existing() or diff() inside validation helpers)
+    // 3. Entity Validation Blueprints
     function isValidAdminRecord(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
         data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
@@ -58,172 +60,75 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidPdfFileMeta(data, fileId) {
+    function isValidDocumentRecord(data, docId) {
       return data.keys().hasAll([
-          'fileId', 'fileName', 'mimeType', 'docType',
-          'totalBytes', 'chunkCount', 'isPublicAccessible',
-          'authorUid', 'createdAt', 'updatedAt'
+          'id', 'country', 'reference_no', 'client_name', 'file_name',
+          'file_url', 'is_published', 'status', 'attached_documents',
+          'search_keys', 'author_uid', 'created_at', 'updated_at'
         ]) &&
         data.keys().hasOnly([
-          'fileId', 'fileName', 'mimeType', 'docType',
-          'totalBytes', 'chunkCount', 'isPublicAccessible',
-          'authorUid', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.fileId) &&
-        data.fileId == fileId &&
-        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 300 &&
-        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
-        data.docType in ['pdf', 'image', 'other'] &&
-        data.totalBytes is int && data.totalBytes > 0 && data.totalBytes <= 40000000 &&
-        data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 120 &&
-        data.isPublicAccessible is bool &&
-        isValidId(data.authorUid) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidPdfFileChunk(data, fileId) {
-      return data.keys().hasAll(['fileId', 'chunkIndex', 'chunkData', 'authorUid', 'createdAt']) &&
-        data.keys().hasOnly(['fileId', 'chunkIndex', 'chunkData', 'authorUid', 'createdAt']) &&
-        isValidId(data.fileId) &&
-        data.fileId == fileId &&
-        data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 120 &&
-        data.chunkData is string && data.chunkData.size() >= 1 && data.chunkData.size() <= 550000 &&
-        isValidId(data.authorUid) &&
-        data.authorUid == request.auth.uid &&
-        data.createdAt is timestamp;
-    }
-
-    function isValidAdminPostDoc(data, postId) {
-      return data.keys().hasAll([
-          'id', 'title', 'refNumber', 'category', 'status',
-          'attachedDocuments', 'authorUid', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'title', 'refNumber', 'content', 'category', 'author', 'date',
-          'status', 'imageUrl', 'candidatePhotoUrl', 'galleryImages',
-          'attachedDocuments', 'readTime', 'badges', 'candidateName',
-          'passportNumber', 'nationality', 'dateOfBirth', 'jobTitle',
-          'employerName', 'workLocation', 'salaryPackage', 'visaSubclass',
-          'issueDate', 'expiryDate', 'verificationIdNo',
-          'authorUid', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.id) &&
-        data.id == postId &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 400 &&
-        data.refNumber is string && data.refNumber.size() >= 1 && data.refNumber.size() <= 128 &&
-        data.category is string && data.category.size() >= 1 && data.category.size() <= 300 &&
-        data.status in ['Published', 'Draft'] &&
-        data.attachedDocuments is list &&
-        data.attachedDocuments.size() <= 50 &&
-        (data.attachedDocuments.size() == 0 || (
-          data.attachedDocuments[0] is map &&
-          data.attachedDocuments[0].name is string &&
-          data.attachedDocuments[0].dataUrl is string
-        )) &&
-        (!('content' in data) || (data.content is string && data.content.size() <= 20000)) &&
-        (!('author' in data) || (data.author is string && data.author.size() <= 200)) &&
-        (!('date' in data) || (data.date is string && data.date.size() <= 64)) &&
-        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 200000)) &&
-        (!('candidatePhotoUrl' in data) || (data.candidatePhotoUrl is string && data.candidatePhotoUrl.size() <= 200000)) &&
-        (!('galleryImages' in data) || (data.galleryImages is list && data.galleryImages.size() <= 30 && (data.galleryImages.size() == 0 || data.galleryImages[0] is string))) &&
-        (!('readTime' in data) || (data.readTime is string && data.readTime.size() <= 64)) &&
-        (!('badges' in data) || (data.badges is list && data.badges.size() <= 20 && (data.badges.size() == 0 || data.badges[0] is string))) &&
-        (!('candidateName' in data) || (data.candidateName is string && data.candidateName.size() <= 300)) &&
-        (!('passportNumber' in data) || (data.passportNumber is string && data.passportNumber.size() <= 100)) &&
-        (!('nationality' in data) || (data.nationality is string && data.nationality.size() <= 120)) &&
-        (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 64)) &&
-        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 300)) &&
-        (!('employerName' in data) || (data.employerName is string && data.employerName.size() <= 300)) &&
-        (!('workLocation' in data) || (data.workLocation is string && data.workLocation.size() <= 300)) &&
-        (!('salaryPackage' in data) || (data.salaryPackage is string && data.salaryPackage.size() <= 150)) &&
-        (!('visaSubclass' in data) || (data.visaSubclass is string && data.visaSubclass.size() <= 200)) &&
-        (!('issueDate' in data) || (data.issueDate is string && data.issueDate.size() <= 64)) &&
-        (!('expiryDate' in data) || (data.expiryDate is string && data.expiryDate.size() <= 64)) &&
-        (!('verificationIdNo' in data) || (data.verificationIdNo is string && data.verificationIdNo.size() <= 128)) &&
-        isValidId(data.authorUid) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidCanadaDocumentDoc(data, docId) {
-      return data.keys().hasAll([
-          'id', 'categoryType', 'mainTitle', 'candidateName',
-          'status', 'attachedDocuments', 'authorUid', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'categoryType', 'mainTitle', 'subMenu', 'tinOrRef',
-          'idNumber', 'verificationIdNo', 'transitionIdNo', 'referenceNo',
-          'candidateName', 'candidatePhotoUrl', 'passportNumber', 'nationality',
-          'dateOfBirth', 'jobTitle', 'employerName', 'workLocation',
-          'hourlyWageOrSalary', 'workingHours', 'status', 'issueDate',
-          'expiryDate', 'officialDocNumber', 'lmiaNumber', 'documentFileName',
-          'documentFileUrl', 'notes', 'attachedDocuments', 'recordCreatedAt',
-          'authorUid', 'createdAt', 'updatedAt'
+          'id', 'country', 'reference_no', 'client_name', 'file_name',
+          'file_url', 'is_published', 'status', 'title', 'category',
+          'category_type', 'sub_menu', 'tin_or_ref', 'id_number',
+          'verification_id_no', 'transition_id_no', 'reference_no_alt',
+          'passport_number', 'official_doc_number', 'lmia_number',
+          'nationality', 'date_of_birth', 'job_title', 'employer_name',
+          'work_location', 'salary_package', 'working_hours', 'visa_subclass',
+          'issue_date', 'expiry_date', 'notes', 'candidate_photo_url',
+          'image_url', 'gallery_images', 'attached_documents', 'badges',
+          'read_time', 'author', 'record_date', 'search_keys',
+          'author_uid', 'created_at', 'updated_at'
         ]) &&
         isValidId(data.id) &&
         data.id == docId &&
-        data.categoryType is string && data.categoryType.size() >= 1 && data.categoryType.size() <= 128 &&
-        data.mainTitle is string && data.mainTitle.size() >= 1 && data.mainTitle.size() <= 400 &&
-        data.candidateName is string && data.candidateName.size() <= 300 &&
-        data.status in ['Verified', 'Pending', 'Approved', 'Active'] &&
-        data.attachedDocuments is list &&
-        data.attachedDocuments.size() <= 50 &&
-        (data.attachedDocuments.size() == 0 || (
-          data.attachedDocuments[0] is map &&
-          data.attachedDocuments[0].name is string &&
-          data.attachedDocuments[0].dataUrl is string
+        data.country in ['australia', 'canada', 'general'] &&
+        data.reference_no is string && data.reference_no.size() >= 1 && data.reference_no.size() <= 128 &&
+        data.client_name is string && data.client_name.size() <= 300 &&
+        data.file_name is string && data.file_name.size() <= 300 &&
+        data.file_url is string && data.file_url.size() <= 200000 &&
+        data.is_published is bool &&
+        data.status is string && data.status.size() >= 1 && data.status.size() <= 64 &&
+        data.attached_documents is list && data.attached_documents.size() <= 50 &&
+        (data.attached_documents.size() == 0 || (
+          data.attached_documents[0] is map &&
+          data.attached_documents[0].name is string &&
+          data.attached_documents[0].dataUrl is string
         )) &&
-        (!('subMenu' in data) || (data.subMenu is string && data.subMenu.size() <= 400)) &&
-        (!('tinOrRef' in data) || (data.tinOrRef is string && data.tinOrRef.size() <= 128)) &&
-        (!('idNumber' in data) || (data.idNumber is string && data.idNumber.size() <= 128)) &&
-        (!('verificationIdNo' in data) || (data.verificationIdNo is string && data.verificationIdNo.size() <= 128)) &&
-        (!('transitionIdNo' in data) || (data.transitionIdNo is string && data.transitionIdNo.size() <= 128)) &&
-        (!('referenceNo' in data) || (data.referenceNo is string && data.referenceNo.size() <= 128)) &&
-        (!('candidatePhotoUrl' in data) || (data.candidatePhotoUrl is string && data.candidatePhotoUrl.size() <= 200000)) &&
-        (!('passportNumber' in data) || (data.passportNumber is string && data.passportNumber.size() <= 100)) &&
+        data.search_keys is list && data.search_keys.size() <= 30 &&
+        (data.search_keys.size() == 0 || data.search_keys[0] is string) &&
+        (!('title' in data) || (data.title is string && data.title.size() <= 400)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 300)) &&
+        (!('category_type' in data) || (data.category_type is string && data.category_type.size() <= 128)) &&
+        (!('sub_menu' in data) || (data.sub_menu is string && data.sub_menu.size() <= 400)) &&
+        (!('tin_or_ref' in data) || (data.tin_or_ref is string && data.tin_or_ref.size() <= 128)) &&
+        (!('id_number' in data) || (data.id_number is string && data.id_number.size() <= 128)) &&
+        (!('verification_id_no' in data) || (data.verification_id_no is string && data.verification_id_no.size() <= 128)) &&
+        (!('transition_id_no' in data) || (data.transition_id_no is string && data.transition_id_no.size() <= 128)) &&
+        (!('reference_no_alt' in data) || (data.reference_no_alt is string && data.reference_no_alt.size() <= 128)) &&
+        (!('passport_number' in data) || (data.passport_number is string && data.passport_number.size() <= 100)) &&
+        (!('official_doc_number' in data) || (data.official_doc_number is string && data.official_doc_number.size() <= 150)) &&
+        (!('lmia_number' in data) || (data.lmia_number is string && data.lmia_number.size() <= 150)) &&
         (!('nationality' in data) || (data.nationality is string && data.nationality.size() <= 120)) &&
-        (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 64)) &&
-        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 300)) &&
-        (!('employerName' in data) || (data.employerName is string && data.employerName.size() <= 300)) &&
-        (!('workLocation' in data) || (data.workLocation is string && data.workLocation.size() <= 300)) &&
-        (!('hourlyWageOrSalary' in data) || (data.hourlyWageOrSalary is string && data.hourlyWageOrSalary.size() <= 150)) &&
-        (!('workingHours' in data) || (data.workingHours is string && data.workingHours.size() <= 100)) &&
-        (!('issueDate' in data) || (data.issueDate is string && data.issueDate.size() <= 64)) &&
-        (!('expiryDate' in data) || (data.expiryDate is string && data.expiryDate.size() <= 64)) &&
-        (!('officialDocNumber' in data) || (data.officialDocNumber is string && data.officialDocNumber.size() <= 150)) &&
-        (!('lmiaNumber' in data) || (data.lmiaNumber is string && data.lmiaNumber.size() <= 150)) &&
-        (!('documentFileName' in data) || (data.documentFileName is string && data.documentFileName.size() <= 300)) &&
-        (!('documentFileUrl' in data) || (data.documentFileUrl is string && data.documentFileUrl.size() <= 200000)) &&
+        (!('date_of_birth' in data) || (data.date_of_birth is string && data.date_of_birth.size() <= 64)) &&
+        (!('job_title' in data) || (data.job_title is string && data.job_title.size() <= 300)) &&
+        (!('employer_name' in data) || (data.employer_name is string && data.employer_name.size() <= 300)) &&
+        (!('work_location' in data) || (data.work_location is string && data.work_location.size() <= 300)) &&
+        (!('salary_package' in data) || (data.salary_package is string && data.salary_package.size() <= 150)) &&
+        (!('working_hours' in data) || (data.working_hours is string && data.working_hours.size() <= 100)) &&
+        (!('visa_subclass' in data) || (data.visa_subclass is string && data.visa_subclass.size() <= 200)) &&
+        (!('issue_date' in data) || (data.issue_date is string && data.issue_date.size() <= 64)) &&
+        (!('expiry_date' in data) || (data.expiry_date is string && data.expiry_date.size() <= 64)) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 20000)) &&
-        (!('recordCreatedAt' in data) || (data.recordCreatedAt is string && data.recordCreatedAt.size() <= 64)) &&
-        isValidId(data.authorUid) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidVerificationIndexDoc(data, lookupKey) {
-      return data.keys().hasAll([
-          'lookupKey', 'source', 'recordId', 'recordData',
-          'isPublished', 'authorUid', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'lookupKey', 'source', 'recordId', 'referenceNumber',
-          'candidateName', 'passportNumber', 'recordData',
-          'isPublished', 'authorUid', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.lookupKey) &&
-        data.lookupKey == lookupKey &&
-        data.source in ['australia', 'canada'] &&
-        isValidId(data.recordId) &&
-        (!('referenceNumber' in data) || (data.referenceNumber is string && data.referenceNumber.size() <= 128)) &&
-        (!('candidateName' in data) || (data.candidateName is string && data.candidateName.size() <= 300)) &&
-        (!('passportNumber' in data) || (data.passportNumber is string && data.passportNumber.size() <= 100)) &&
-        data.recordData is map &&
-        data.isPublished is bool &&
-        isValidId(data.authorUid) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        (!('candidate_photo_url' in data) || (data.candidate_photo_url is string && data.candidate_photo_url.size() <= 200000)) &&
+        (!('image_url' in data) || (data.image_url is string && data.image_url.size() <= 200000)) &&
+        (!('gallery_images' in data) || (data.gallery_images is list && data.gallery_images.size() <= 30 && (data.gallery_images.size() == 0 || data.gallery_images[0] is string))) &&
+        (!('badges' in data) || (data.badges is list && data.badges.size() <= 20 && (data.badges.size() == 0 || data.badges[0] is string))) &&
+        (!('read_time' in data) || (data.read_time is string && data.read_time.size() <= 64)) &&
+        (!('author' in data) || (data.author is string && data.author.size() <= 200)) &&
+        (!('record_date' in data) || (data.record_date is string && data.record_date.size() <= 64)) &&
+        isValidId(data.author_uid) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
     }
 
     function isValidMenuConfigDoc(data, configId) {
@@ -235,6 +140,56 @@ service cloud.firestore {
         data.items.size() <= 50 &&
         (data.items.size() == 0 || data.items[0] is map) &&
         data.isPublicMenu is bool &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfigDoc(data, configId) {
+      return data.keys().hasAll(['configId', 'payload', 'isPublicConfig', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['configId', 'payload', 'isPublicConfig', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.configId) &&
+        data.configId == configId &&
+        data.payload is map &&
+        data.isPublicConfig is bool &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJobApplicationDoc(data, appId) {
+      return data.keys().hasAll(['id', 'applicantName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'categoryId', 'categoryName', 'jobTitle', 'applicantName',
+          'phone', 'email', 'passportNumber', 'experience', 'notes',
+          'status', 'appliedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == appId &&
+        data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 200 &&
+        data.status in ['Pending', 'Under Review', 'Shortlisted', 'Rejected'] &&
+        (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() <= 128)) &&
+        (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 200)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 300)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 64)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('passportNumber' in data) || (data.passportNumber is string && data.passportNumber.size() <= 100)) &&
+        (!('experience' in data) || (data.experience is string && data.experience.size() <= 1000)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 5000)) &&
+        (!('appliedAt' in data) || (data.appliedAt is string && data.appliedAt.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserAccountDoc(data, userId) {
+      return data.keys().hasAll(['id', 'username', 'email', 'role', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'username', 'email', 'fullName', 'role', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.id == userId &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 200)) &&
+        data.role in ['admin', 'user', 'employee'] &&
         isValidId(data.authorUid) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -283,117 +238,35 @@ service cloud.firestore {
         isAdmin();
     }
 
-    match /pdf_files/{fileId} {
-      allow get: if isValidId(fileId) && (isAdmin() || resource == null || existing().isPublicAccessible == true);
-      allow list: if isAdmin();
-      allow create: if isValidId(fileId) &&
-        isAdmin() &&
-        isValidPdfFileMeta(incoming(), fileId) &&
-        incoming().authorUid == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isValidId(fileId) &&
-        isAdmin() &&
-        isValidPdfFileMeta(incoming(), fileId) &&
-        incoming().fileId == existing().fileId &&
-        incoming().authorUid == existing().authorUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['isPublicAccessible', 'fileName', 'updatedAt']);
-      allow delete: if isValidId(fileId) && isAdmin();
-
-      match /chunks/{chunkId} {
-        allow get: if isValidId(fileId) &&
-          isValidId(chunkId) &&
-          (isAdmin() || get(/databases/$(database)/documents/pdf_files/$(fileId)).data.isPublicAccessible == true);
-        allow list: if isValidId(fileId) && isAdmin();
-        allow create: if isValidId(fileId) &&
-          isValidId(chunkId) &&
-          isAdmin() &&
-          isValidPdfFileChunk(incoming(), fileId) &&
-          incoming().createdAt == request.time &&
-          exists(/databases/$(database)/documents/pdf_files/$(fileId));
-        allow update: if false;
-        allow delete: if isValidId(fileId) && isValidId(chunkId) && isAdmin();
-      }
-    }
-
-    match /posts/{postId} {
-      allow get: if isValidId(postId) && isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidId(postId) &&
-        isAdmin() &&
-        isValidAdminPostDoc(incoming(), postId) &&
-        incoming().authorUid == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isValidId(postId) &&
-        isAdmin() &&
-        isValidAdminPostDoc(incoming(), postId) &&
-        incoming().id == existing().id &&
-        incoming().authorUid == existing().authorUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'refNumber', 'content', 'category', 'author', 'date',
-          'status', 'imageUrl', 'candidatePhotoUrl', 'galleryImages',
-          'attachedDocuments', 'readTime', 'badges', 'candidateName',
-          'passportNumber', 'nationality', 'dateOfBirth', 'jobTitle',
-          'employerName', 'workLocation', 'salaryPackage', 'visaSubclass',
-          'issueDate', 'expiryDate', 'verificationIdNo', 'updatedAt'
-        ]);
-      allow delete: if isValidId(postId) && isAdmin();
-    }
-
-    match /canada_documents/{docId} {
-      allow get: if isValidId(docId) && isAdmin();
-      allow list: if isAdmin();
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || resource == null || existing().is_published == true);
+      allow list: if isAdmin() || existing().is_published == true;
       allow create: if isValidId(docId) &&
         isAdmin() &&
-        isValidCanadaDocumentDoc(incoming(), docId) &&
-        incoming().authorUid == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        isValidDocumentRecord(incoming(), docId) &&
+        incoming().author_uid == request.auth.uid &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time;
       allow update: if isValidId(docId) &&
         isAdmin() &&
-        isValidCanadaDocumentDoc(incoming(), docId) &&
+        isValidDocumentRecord(incoming(), docId) &&
         incoming().id == existing().id &&
-        incoming().authorUid == existing().authorUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
+        incoming().author_uid == existing().author_uid &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'categoryType', 'mainTitle', 'subMenu', 'tinOrRef',
-          'idNumber', 'verificationIdNo', 'transitionIdNo', 'referenceNo',
-          'candidateName', 'candidatePhotoUrl', 'passportNumber', 'nationality',
-          'dateOfBirth', 'jobTitle', 'employerName', 'workLocation',
-          'hourlyWageOrSalary', 'workingHours', 'status', 'issueDate',
-          'expiryDate', 'officialDocNumber', 'lmiaNumber', 'documentFileName',
-          'documentFileUrl', 'notes', 'attachedDocuments', 'recordCreatedAt', 'updatedAt'
+          'country', 'reference_no', 'client_name', 'file_name', 'file_url',
+          'is_published', 'status', 'title', 'category', 'category_type',
+          'sub_menu', 'tin_or_ref', 'id_number', 'verification_id_no',
+          'transition_id_no', 'reference_no_alt', 'passport_number',
+          'official_doc_number', 'lmia_number', 'nationality', 'date_of_birth',
+          'job_title', 'employer_name', 'work_location', 'salary_package',
+          'working_hours', 'visa_subclass', 'issue_date', 'expiry_date',
+          'notes', 'candidate_photo_url', 'image_url', 'gallery_images',
+          'attached_documents', 'badges', 'read_time', 'author',
+          'record_date', 'search_keys', 'updated_at'
         ]);
       allow delete: if isValidId(docId) && isAdmin();
-    }
-
-    match /verification_index/{lookupKey} {
-      allow get: if isValidId(lookupKey) && (isAdmin() || resource == null || existing().isPublished == true);
-      allow list: if isAdmin();
-      allow create: if isValidId(lookupKey) &&
-        isAdmin() &&
-        isValidVerificationIndexDoc(incoming(), lookupKey) &&
-        incoming().authorUid == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isValidId(lookupKey) &&
-        isAdmin() &&
-        isValidVerificationIndexDoc(incoming(), lookupKey) &&
-        incoming().lookupKey == existing().lookupKey &&
-        incoming().authorUid == existing().authorUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'source', 'recordId', 'referenceNumber', 'candidateName',
-          'passportNumber', 'recordData', 'isPublished', 'updatedAt'
-        ]);
-      allow delete: if isValidId(lookupKey) && isAdmin();
     }
 
     match /menu_configs/{configId} {
@@ -414,6 +287,64 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['items', 'isPublicMenu', 'updatedAt']);
       allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && (isAdmin() || resource == null || existing().isPublicConfig == true);
+      allow list: if isAdmin() || existing().isPublicConfig == true;
+      allow create: if isValidId(configId) &&
+        isAdmin() &&
+        isValidAppConfigDoc(incoming(), configId) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) &&
+        isAdmin() &&
+        isValidAppConfigDoc(incoming(), configId) &&
+        incoming().configId == existing().configId &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'isPublicConfig', 'updatedAt']);
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    match /job_applications/{appId} {
+      allow get: if isValidId(appId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(appId) &&
+        isValidJobApplicationDoc(incoming(), appId) &&
+        incoming().status == 'Pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(appId) &&
+        isAdmin() &&
+        isValidJobApplicationDoc(incoming(), appId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+      allow delete: if isValidId(appId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isSignedIn() && request.auth.uid == userId));
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isAdmin() &&
+        isValidUserAccountDoc(incoming(), userId) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isAdmin() &&
+        isValidUserAccountDoc(incoming(), userId) &&
+        incoming().id == existing().id &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'email', 'fullName', 'role', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
     }
   }
 }

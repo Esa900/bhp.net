@@ -19,7 +19,6 @@ export const CookieConsentModal: React.FC<CookieConsentModalProps> = ({ isOpen, 
   if (!isOpen) return null;
 
   const handleSave = () => {
-    localStorage.setItem('bhp_cookie_prefs', JSON.stringify(preferences));
     setSavedMessage(true);
     setTimeout(() => {
       setSavedMessage(false);
@@ -30,7 +29,6 @@ export const CookieConsentModal: React.FC<CookieConsentModalProps> = ({ isOpen, 
   const handleAcceptAll = () => {
     const all = { necessary: true, performance: true, functional: true, targeting: true };
     setPreferences(all);
-    localStorage.setItem('bhp_cookie_prefs', JSON.stringify(all));
     setSavedMessage(true);
     setTimeout(() => {
       setSavedMessage(false);
@@ -41,7 +39,6 @@ export const CookieConsentModal: React.FC<CookieConsentModalProps> = ({ isOpen, 
   const handleRejectNonEssential = () => {
     const strict = { necessary: true, performance: false, functional: false, targeting: false };
     setPreferences(strict);
-    localStorage.setItem('bhp_cookie_prefs', JSON.stringify(strict));
     setSavedMessage(true);
     setTimeout(() => {
       setSavedMessage(false);

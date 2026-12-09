@@ -31,38 +31,16 @@ import { CanadaDocumentRecord } from '../types/canada';
 import { ApplicantProfile } from '../types/portal';
 import { PdfCanvasRenderer } from './PdfCanvasRenderer';
 import { OfficialAttachedPdfSheet } from './OfficialAttachedPdfSheet';
-import { isIdbPdfUrl, resolveIdbPdfBlobUrl } from '../utils/pdfIndexedDb';
-
 const ResolvedDocImage: React.FC<{
   src: string;
   alt: string;
   style?: React.CSSProperties;
   className?: string;
 }> = ({ src, alt, style, className }) => {
-  const [resolved, setResolved] = useState<string>(
-    isIdbPdfUrl(src) ? '' : src
-  );
-  useEffect(() => {
-    let active = true;
-    if (isIdbPdfUrl(src)) {
-      resolveIdbPdfBlobUrl(src)
-        .then((blobUrl) => {
-          if (active && blobUrl) setResolved(blobUrl);
-        })
-        .catch(() => {});
-      return () => {
-        active = false;
-      };
-    }
-    setResolved(src);
-    return () => {
-      active = false;
-    };
-  }, [src]);
-  if (!resolved) {
-    return <div className="py-12 text-xs text-gray-400">Loading document image...</div>;
+  if (!src) {
+    return <div className="py-12 text-xs text-gray-400">No image available</div>;
   }
-  return <img src={resolved} alt={alt} style={style} className={className} />;
+  return <img src={src} alt={alt} style={style} className={className} />;
 };
 
 export interface UnifiedDocumentData {
@@ -539,6 +517,33 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
             <span className="md:hidden">Verified</span>
           </div>
 
+          {/* Direct View / Download Primary File URL Buttons */}
+          {validAttachedDocs[0]?.dataUrl && (
+            <div className="flex items-center gap-1.5">
+              <a
+                href={validAttachedDocs[0].dataUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"
+                title="Open primary document in browser"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>View File</span>
+              </a>
+              <a
+                href={validAttachedDocs[0].dataUrl}
+                download={validAttachedDocs[0].name || 'Document.pdf'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-[#222733] hover:bg-[#2C3344] text-gray-100 border border-[#343C4F]"
+                title="Download primary document"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden md:inline">Download</span>
+              </a>
+            </div>
+          )}
+
           {/* Full Screen Toggle (Only needed if NOT already in full screen) */}
           {!isFullScreen && (
             <button
@@ -662,14 +667,14 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
             );
             const isPdf = Boolean(doc.dataUrl) && !isImage && (
               doc.type === 'pdf' ||
-              isIdbPdfUrl(doc.dataUrl) ||
               doc.name.toLowerCase().endsWith('.pdf') ||
               doc.dataUrl.startsWith('data:application/pdf') ||
               doc.dataUrl.includes('application/pdf') ||
               doc.dataUrl.includes('JVBERi') ||
               doc.dataUrl.startsWith('blob:') ||
               doc.dataUrl.toLowerCase().includes('.pdf') ||
-              doc.dataUrl.includes('/uploads/')
+              doc.dataUrl.includes('/uploads/') ||
+              doc.dataUrl.includes('firebasestorage.googleapis.com')
             );
 
             return (
@@ -700,28 +705,29 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                       {doc.size || 'Verified Record'}
                     </span>
                     {doc.dataUrl && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            const href = isIdbPdfUrl(doc.dataUrl)
-                              ? (await resolveIdbPdfBlobUrl(doc.dataUrl)) || doc.dataUrl
-                              : doc.dataUrl;
-                            const a = window.document.createElement('a');
-                            a.href = href;
-                            a.download = doc.name || `Document_${idx + 1}.pdf`;
-                            window.document.body.appendChild(a);
-                            a.click();
-                            window.document.body.removeChild(a);
-                          } catch (err) {
-                            console.warn('Download error:', err);
-                          }
-                        }}
-                        className="p-1.5 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-300 hover:text-white transition-colors cursor-pointer"
-                        title="Download PDF"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                      </button>
+                      <>
+                        <a
+                          href={doc.dataUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 transition-colors"
+                          title="View Document in New Tab"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>View</span>
+                        </a>
+                        <a
+                          href={doc.dataUrl}
+                          download={doc.name || `Document_${idx + 1}.pdf`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-200 hover:text-white font-bold flex items-center gap-1 transition-colors border border-[#343C4F]"
+                          title="Download PDF"
+                        >
+                          <Download className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Download</span>
+                        </a>
+                      </>
                     )}
                   </div>
                 </div>

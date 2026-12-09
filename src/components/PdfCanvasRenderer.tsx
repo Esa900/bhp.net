@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { Loader2, FileText, ShieldCheck } from 'lucide-react';
-import { isIdbPdfUrl, resolveIdbPdfBytes } from '../utils/pdfIndexedDb';
+import { Loader2, FileText, ShieldCheck, ExternalLink, Download } from 'lucide-react';
 
 // Cached dynamic loader for PDF.js Legacy build (compatible across all mobile Chrome/Safari and desktop browsers without Map.prototype.getOrInsertComputed)
 let pdfjsPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
@@ -11,11 +10,10 @@ async function getPdfjs(): Promise<typeof import('pdfjs-dist/legacy/build/pdf.mj
       const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
       try {
         if (typeof window !== 'undefined') {
-          // @ts-expect-error Vite ?url query asset import
           const workerModule = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url');
-          const workerUrl = workerModule.default || workerModule;
+          const workerUrl = typeof workerModule === 'string' ? workerModule : workerModule.default;
           if (pdfjs.GlobalWorkerOptions) {
-            pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+            pdfjs.GlobalWorkerOptions.workerSrc = String(workerUrl);
           }
         }
       } catch (err) {
@@ -42,19 +40,6 @@ async function extractPdfBytes(dataUrl: string): Promise<Uint8Array | null> {
   let normalized = dataUrl.trim();
   if (normalized.startsWith('data:application/octet-stream;base64,JVBERi')) {
     normalized = normalized.replace('data:application/octet-stream', 'data:application/pdf');
-  }
-
-  // 0. Resolve IndexedDB PDF URLs
-  if (isIdbPdfUrl(normalized)) {
-    try {
-      const idbBytes = await resolveIdbPdfBytes(normalized);
-      if (idbBytes && idbBytes.length > 0) {
-        return idbBytes;
-      }
-    } catch (err) {
-      console.warn('IndexedDB PDF resolve failed:', err);
-    }
-    return null;
   }
 
   // 1. Try native fetch API for blob:, http(s) URLs, and relative paths (/uploads/...)
@@ -303,36 +288,61 @@ export const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
         </div>
       )}
 
-      {/* AUTOMATIC DIRECT-OPEN INLINE EMBEDDED VIEWER FALLBACK (ONLY WHEN REAL PDF BLOB/STREAM IS LOADED) */}
-      {!isLoading && useIframeFallback && blobUrl && (
-        <div
-          className="w-full max-w-[900px] min-h-[650px] sm:min-h-[850px] rounded-xl overflow-hidden bg-white border border-[#2B2F38] shadow-2xl transition-transform origin-top"
-          style={{
-            transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
-            transformOrigin: 'top center',
-          }}
-        >
-          <object
-            data={`${blobUrl}#view=FitH&toolbar=0&navpanes=0`}
-            type="application/pdf"
-            className="w-full h-[650px] sm:h-[850px] rounded-xl border-0 bg-white"
+      {/* AUTOMATIC DIRECT-OPEN INLINE EMBEDDED VIEWER FALLBACK (WORKS WITH BOTH BLOB & FIREBASE STORAGE URLs) */}
+      {!isLoading && useIframeFallback && (blobUrl || dataUrl) && (
+        <div className="w-full max-w-[900px] space-y-3">
+          <div
+            className="w-full min-h-[650px] sm:min-h-[850px] rounded-xl overflow-hidden bg-white border border-[#2B2F38] shadow-2xl transition-transform origin-top"
+            style={{
+              transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
+              transformOrigin: 'top center',
+            }}
           >
-            <iframe
-              src={`${blobUrl}#view=FitH&toolbar=0&navpanes=0`}
-              title={docName}
-              className="w-full h-[650px] sm:h-[850px] border-0 bg-white"
-            />
-          </object>
+            <object
+              data={`${blobUrl || dataUrl}#view=FitH&toolbar=0&navpanes=0`}
+              type="application/pdf"
+              className="w-full h-[650px] sm:h-[850px] rounded-xl border-0 bg-white"
+            >
+              <iframe
+                src={`${blobUrl || dataUrl}#view=FitH&toolbar=0&navpanes=0`}
+                title={docName}
+                className="w-full h-[650px] sm:h-[850px] border-0 bg-white"
+              />
+            </object>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-[#12141A] border border-[#272B36] text-xs">
+            <span className="text-gray-300 truncate max-w-md">{docName}</span>
+            <div className="flex items-center gap-2">
+              <a
+                href={blobUrl || dataUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-lg bg-[#FF5500] hover:bg-[#E04B00] text-white font-bold flex items-center gap-1.5 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>View Document</span>
+              </a>
+              <a
+                href={blobUrl || dataUrl}
+                download={docName || 'Document.pdf'}
+                className="px-3.5 py-2 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-100 font-bold flex items-center gap-1.5 transition-colors border border-[#343C4F]"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Download PDF</span>
+              </a>
+            </div>
+          </div>
         </div>
       )}
 
-      {!isLoading && useIframeFallback && !blobUrl && (
+      {!isLoading && useIframeFallback && !blobUrl && !dataUrl && (
         <div className="w-full max-w-[900px] p-8 rounded-xl bg-[#12141A] border border-red-500/30 text-center space-y-2">
           <p className="text-sm font-bold text-red-400">
             Unable to load PDF preview ({docName})
           </p>
           <p className="text-xs text-gray-400">
-            এই পিডিএফ ফাইলটি লোড করা যায়নি। Admin Panel থেকে ফাইলটি পুনরায় আপলোড বা Cloud Sync করে সেভ করুন।
+            This document link is unavailable. Please re-upload from the Admin Panel.
           </p>
         </div>
       )}

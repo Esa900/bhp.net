@@ -1,9 +1,15 @@
 import { AdminPost, AttachedDoc, PostCategory } from '../types';
-import { setLargeItem } from './pdfIndexedDb';
 import { uploadDataUrlDocument } from './fileUpload';
+import {
+  adminPostToFirestoreDoc,
+  deleteAllCountryDocumentsFromFirestore,
+  deleteDocumentFromFirestore,
+  fetchDocumentsByCountryFromFirestore,
+  firestoreDocToAdminPost,
+  saveDocumentRecordToFirestore,
+} from './documentsFirestore';
 
-export const POSTS_STORAGE_KEY = 'bhp_admin_posts_v2';
-export const CATEGORIES_STORAGE_KEY = 'bhp_admin_post_categories_v2';
+export const POSTS_UPDATED_EVENT = 'bhp_posts_updated';
 
 export const DEFAULT_CATEGORIES: PostCategory[] = [
   {
@@ -38,74 +44,7 @@ export const DEFAULT_CATEGORIES: PostCategory[] = [
   },
 ];
 
-export const isDemoPost = (p: Partial<AdminPost>): boolean => {
-  if (!p || !p.id) return false;
-  return (
-    p.id === 'post-doc-1' ||
-    p.id === 'post-doc-2' ||
-    p.id === 'post-user-test' ||
-    p.id === 'post-test-device1' ||
-    p.refNumber === 'BHP-DOC-2026-0089' ||
-    p.refNumber === 'BHP-VISA-2026-4412' ||
-    p.candidateName === 'Mohammad Tanvir Ahmed' ||
-    p.candidateName === 'Kazi Farhan Mahmud'
-  );
-};
-
-export const INITIAL_DEFAULT_POSTS: AdminPost[] = [
-  {
-    id: 'post-doc-egp56',
-    title: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER',
-    refNumber: 'EGP56RU55H',
-    content: 'Application for a Work Permit (D Category). Verified and endorsed by BHP Canada & IRCC.',
-    category: 'Employment Application & Verification',
-    author: 'BHP Operations',
-    date: '2026-03-02',
-    status: 'Published',
-    imageUrl: 'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=1200&q=80',
-    galleryImages: [],
-    attachedDocuments: [
-      {
-        id: 'att-post-egp56-pdf',
-        name: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER.pdf',
-        size: '737 KB',
-        type: 'pdf',
-        dataUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-        sectionTag: 'Work Permit Documents (ওয়ার্ক পারমিট)',
-        isPrimary: true,
-        uploadDate: '2026-03-02',
-      },
-      {
-        id: 'att-post-egp56-offer',
-        name: 'BHP_Official_Offer_Letter_and_Employment_Contract.pdf',
-        size: '450 KB',
-        type: 'pdf',
-        dataUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-        sectionTag: 'Job Confirmation & Offer Letter (অফার লেটার)',
-        isPrimary: false,
-        uploadDate: '2026-03-02',
-      },
-    ],
-    readTime: '4 min read',
-    badges: ['VERIFIED', 'WORK PERMIT', 'D CATEGORY'],
-    candidateName: 'MD IBRAHIM KHALIL MOZUMDER',
-    passportNumber: 'A99014322',
-    nationality: 'Bangladeshi',
-    dateOfBirth: '1990-06-15',
-    jobTitle: 'Commercial Transport & Heavy Mobile Equipment Operator',
-    employerName: 'BHP Canada Operations Ltd',
-    workLocation: 'Calgary, Alberta, Canada',
-    salaryPackage: '$38.50 CAD / hr',
-    visaSubclass: 'Work Permit (D Category)',
-    issueDate: '2026-03-02',
-    expiryDate: '2029-03-01',
-    verificationIdNo: 'VRF-CAN-56RU55',
-  },
-];
-
-/**
- * Retrieve all Admin Posts from LocalStorage (or in-memory cache / initial defaults)
- */
+let postsMemoryCache: AdminPost[] = [];
 let postsMutationEpoch = 0;
 
 export const bumpPostsMutationEpoch = (): number => {
@@ -113,141 +52,67 @@ export const bumpPostsMutationEpoch = (): number => {
   return postsMutationEpoch;
 };
 
+function updateMemoryPostsCache(posts: AdminPost[]) {
+  postsMemoryCache = Array.isArray(posts) ? posts : [];
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(POSTS_UPDATED_EVENT, { detail: postsMemoryCache }));
+  }
+}
+
 export const setAdminPostsCache = (posts: AdminPost[], bumpEpoch = true): void => {
   if (bumpEpoch) {
     postsMutationEpoch += 1;
   }
-  const cleaned = (Array.isArray(posts) ? posts : []).filter((p: AdminPost) => p && !isDemoPost(p));
-  updateLocalPostsCache(cleaned);
+  updateMemoryPostsCache(posts);
 };
-
-/**
- * Fetch latest admin posts from server with SMART TWO-WAY MERGE.
- * Preserves locally created posts and syncs missing posts to and from the server.
- */
-export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
-  if (typeof window === 'undefined') return getStoredAdminPosts();
-
-  const startEpoch = postsMutationEpoch;
-  const local = getStoredAdminPosts();
-
-  const expressRes = await fetch('/api/posts', { cache: 'no-store' })
-    .then(async (res) => (res.ok ? await res.json().catch(() => null) : null))
-    .catch(() => null);
-
-  if (postsMutationEpoch !== startEpoch) {
-    return getStoredAdminPosts();
-  }
-
-  const expressPosts: AdminPost[] | null =
-    expressRes && Array.isArray(expressRes.posts) ? expressRes.posts : null;
-  const deletedIdsSet = new Set<string>(
-    expressRes && Array.isArray(expressRes.deletedIds) ? expressRes.deletedIds : []
-  );
-
-  if (!expressPosts) {
-    return local;
-  }
-
-  const mergedMap = new Map<string, AdminPost>();
-  expressPosts.forEach((p) => {
-    if (!p || !p.id || isDemoPost(p) || deletedIdsSet.has(p.id)) return;
-    const prev = mergedMap.get(p.id);
-    if (!prev || Number(p.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
-      mergedMap.set(p.id, p);
-    }
-  });
-
-  local.forEach((p) => {
-    if (!p || !p.id || isDemoPost(p) || deletedIdsSet.has(p.id)) return;
-    if (!mergedMap.has(p.id)) {
-      mergedMap.set(p.id, p);
-    }
-  });
-
-  const mergedList = Array.from(mergedMap.values());
-  updateLocalPostsCache(mergedList);
-
-  const expressById = new Map(expressPosts.map((p) => [p.id, p]));
-  const postsNeedingExpressPush = mergedList.filter((p) => {
-    const ex = expressById.get(p.id);
-    return !ex || Number(p.updatedAt || 0) > Number(ex.updatedAt || 0);
-  });
-  if (postsNeedingExpressPush.length > 0) {
-    Promise.allSettled(
-      postsNeedingExpressPush.map((post) =>
-        fetch('/api/posts/upsert', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ post }),
-        })
-      )
-    ).catch(() => {});
-  }
-
-  return mergedList;
-};
-
-// Auto-trigger sync on module load in browser
-if (typeof window !== 'undefined') {
-  setTimeout(() => {
-    syncAdminPostsFromServer().catch(() => {});
-  }, 100);
-}
 
 export const getStoredAdminPosts = (): AdminPost[] => {
-  if (typeof window !== 'undefined' && Array.isArray((window as any).__bhp_admin_posts_cache)) {
-    const cached = (window as any).__bhp_admin_posts_cache.filter((p: AdminPost) => !isDemoPost(p));
-    (window as any).__bhp_admin_posts_cache = cached;
-    return cached;
-  }
+  return postsMemoryCache;
+};
 
+export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
+  const startEpoch = postsMutationEpoch;
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(POSTS_STORAGE_KEY) : null;
-    if (raw !== null) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const cleaned = parsed.filter((p: AdminPost) => !isDemoPost(p));
-        if (typeof window !== 'undefined') {
-          (window as any).__bhp_admin_posts_cache = cleaned;
-        }
-        return cleaned;
-      }
+    const rawDocs = await fetchDocumentsByCountryFromFirestore('australia');
+    if (postsMutationEpoch !== startEpoch) {
+      return postsMemoryCache;
     }
+    const mapped = rawDocs.map(firestoreDocToAdminPost);
+    updateMemoryPostsCache(mapped);
+    return mapped;
   } catch (err) {
-    console.error('Failed to read admin posts from localStorage:', err);
+    console.warn('Firestore Australia posts sync notice:', err);
+    return postsMemoryCache;
   }
-
-  // Store and return initial defaults only if no key has ever been set
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(POSTS_STORAGE_KEY, JSON.stringify(INITIAL_DEFAULT_POSTS));
-    }
-    if (typeof window !== 'undefined') {
-      (window as any).__bhp_admin_posts_cache = INITIAL_DEFAULT_POSTS;
-    }
-  } catch (e) {
-    console.error(e);
-  }
-  return INITIAL_DEFAULT_POSTS;
 };
 
 async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
   const cleanPost: AdminPost = { ...post };
+  const refKey = (cleanPost.refNumber || cleanPost.id || '').trim();
 
   if (cleanPost.candidatePhotoUrl && cleanPost.candidatePhotoUrl.startsWith('data:')) {
-    cleanPost.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanPost.candidatePhotoUrl, 'image');
+    cleanPost.candidatePhotoUrl = await uploadDataUrlDocument(
+      'candidate_photo.png',
+      cleanPost.candidatePhotoUrl,
+      'image',
+      refKey
+    );
   }
 
   if (cleanPost.imageUrl && cleanPost.imageUrl.startsWith('data:')) {
-    cleanPost.imageUrl = await uploadDataUrlDocument('post_cover.png', cleanPost.imageUrl, 'image');
+    cleanPost.imageUrl = await uploadDataUrlDocument(
+      'post_cover.png',
+      cleanPost.imageUrl,
+      'image',
+      refKey
+    );
   }
 
   if (Array.isArray(cleanPost.galleryImages) && cleanPost.galleryImages.length > 0) {
     cleanPost.galleryImages = await Promise.all(
       cleanPost.galleryImages.map(async (img, idx) => {
         if (img && img.startsWith('data:')) {
-          return await uploadDataUrlDocument(`gallery_${idx + 1}.png`, img, 'image');
+          return await uploadDataUrlDocument(`gallery_${idx + 1}.png`, img, 'image', refKey);
         }
         return img;
       })
@@ -265,7 +130,12 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
         const nextType: 'pdf' | 'image' | 'other' = isPdf ? 'pdf' : att.type;
 
         if (att.dataUrl && att.dataUrl.startsWith('data:')) {
-          const uploadedUrl = await uploadDataUrlDocument(att.name || 'document.pdf', att.dataUrl, nextType);
+          const uploadedUrl = await uploadDataUrlDocument(
+            att.name || 'document.pdf',
+            att.dataUrl,
+            nextType,
+            refKey
+          );
           return {
             ...att,
             type: nextType,
@@ -286,82 +156,25 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
   return cleanPost;
 }
 
-function updateLocalPostsCache(posts: AdminPost[]) {
-  if (typeof window !== 'undefined') {
-    (window as any).__bhp_admin_posts_cache = posts;
-  }
-  setLargeItem(POSTS_STORAGE_KEY, posts).catch((err) => {
-    console.warn('IndexedDB save warning:', err);
-  });
-  try {
-    localStorage.setItem(POSTS_STORAGE_KEY, JSON.stringify(posts));
-  } catch (err) {
-    console.warn('LocalStorage quota reached; full data preserved safely in IndexedDB and memory cache.');
-  }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('bhp_posts_updated', { detail: posts }));
-    window.dispatchEvent(new Event('storage'));
-  }
-}
-
-/**
- * Atomic single-post create/update across devices (never overwrites posts added on another admin device)
- */
 export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
-  const sanitized = {
+  const sanitized: AdminPost = {
     ...(await sanitizeAndUploadPostFiles(post)),
     updatedAt: Date.now(),
   };
-  const current = getStoredAdminPosts();
-  const idx = current.findIndex((p) => p.id === sanitized.id);
-  let nextList =
+
+  await saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(sanitized, uid));
+
+  const idx = postsMemoryCache.findIndex((p) => p.id === sanitized.id);
+  const nextList =
     idx !== -1
-      ? current.map((p, i) => (i === idx ? { ...p, ...sanitized } : p))
-      : [sanitized, ...current];
+      ? postsMemoryCache.map((p, i) => (i === idx ? { ...p, ...sanitized } : p))
+      : [sanitized, ...postsMemoryCache];
 
-  updateLocalPostsCache(nextList);
-
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/api/posts/upsert', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ post: sanitized }),
-      });
-      if (res.ok) {
-        const json = await res.json().catch(() => null);
-        if (json && Array.isArray(json.posts)) {
-          postsMutationEpoch += 1;
-          const expressMap = new Map<string, AdminPost>();
-          nextList.forEach((p) => expressMap.set(p.id, p));
-          json.posts.forEach((p: AdminPost) => {
-            if (!p?.id || isDemoPost(p)) return;
-            const prev = expressMap.get(p.id);
-            if (!prev || Number(p.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
-              expressMap.set(p.id, p);
-            }
-          });
-          nextList = Array.from(expressMap.values());
-          updateLocalPostsCache(nextList);
-        }
-      } else if (res.status !== 404) {
-        const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.error || `Save failed (HTTP ${res.status})`);
-      }
-    } catch (err: any) {
-      if (err?.name !== 'TypeError') {
-        throw err;
-      }
-    }
-  }
-
+  updateMemoryPostsCache(nextList);
   return nextList;
 };
 
-/**
- * Attach a new PDF directly to an Australia post
- */
 export const addAttachedDocToPostAsync = async (params: {
   postId: string;
   refNumber?: string;
@@ -371,7 +184,8 @@ export const addAttachedDocToPostAsync = async (params: {
   doc: AttachedDoc;
 }): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
-  const { postId, refNumber, candidateName, passportNumber, fullPost, doc: rawNewDoc } = params;
+  const { postId, refNumber, fullPost, doc: rawNewDoc } = params;
+  const refKey = (refNumber || fullPost?.refNumber || postId).trim();
 
   let sanitizedNewDoc: AttachedDoc = { ...rawNewDoc };
   const resolvedAttType =
@@ -380,282 +194,117 @@ export const addAttachedDocToPostAsync = async (params: {
     const uploadedUrl = await uploadDataUrlDocument(
       sanitizedNewDoc.name || 'document.pdf',
       sanitizedNewDoc.dataUrl,
-      resolvedAttType
+      resolvedAttType,
+      refKey
     );
     sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: uploadedUrl };
   }
 
   const cleanFullPost = fullPost ? await sanitizeAndUploadPostFiles(fullPost) : undefined;
+  const basePost =
+    postsMemoryCache.find((p) => p.id === postId) ||
+    cleanFullPost;
 
-  const current = getStoredAdminPosts();
-  let targetIdx = current.findIndex((p) => p.id === postId);
-  if (targetIdx === -1 && cleanFullPost) {
-    current.unshift(cleanFullPost);
-    targetIdx = 0;
+  if (!basePost) {
+    throw new Error('Target Australia record was not found.');
   }
 
-  let updatedPost: AdminPost | null = null;
-  let nextList = [...current];
-  if (targetIdx !== -1) {
-    const existing = await sanitizeAndUploadPostFiles(current[targetIdx]);
-    const existingAttached = Array.isArray(existing.attachedDocuments) ? [...existing.attachedDocuments] : [];
-    if (sanitizedNewDoc.isPrimary) {
-      existingAttached.forEach((d) => {
-        d.isPrimary = false;
-      });
-    }
-    const filtered = existingAttached.filter((d) => d.id !== sanitizedNewDoc.id);
-    const orderedAttached = sanitizedNewDoc.isPrimary
-      ? [sanitizedNewDoc, ...filtered]
-      : [...filtered, sanitizedNewDoc];
-    updatedPost = {
-      ...existing,
-      attachedDocuments: orderedAttached,
-      updatedAt: Date.now(),
-    };
-    nextList = current.map((p, i) => (i === targetIdx ? updatedPost! : p));
-    updateLocalPostsCache(nextList);
-  }
-
-  try {
-    const addRes = await fetch('/api/posts/add-attached-doc', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        postId,
-        refNumber,
-        candidateName,
-        passportNumber,
-        fullPost: updatedPost || cleanFullPost,
-        doc: sanitizedNewDoc,
-      }),
+  const existingAttached = Array.isArray(basePost.attachedDocuments) ? [...basePost.attachedDocuments] : [];
+  if (sanitizedNewDoc.isPrimary) {
+    existingAttached.forEach((d) => {
+      d.isPrimary = false;
     });
-    const addJson = await addRes.json().catch(() => ({}));
-    if (addRes.ok && Array.isArray(addJson.posts)) {
-      postsMutationEpoch += 1;
-      nextList = addJson.posts;
-      updateLocalPostsCache(nextList);
-    } else if (!addRes.ok && addRes.status !== 404) {
-      throw new Error(addJson?.error || `Database save failed (HTTP ${addRes.status})`);
-    }
-  } catch (err: any) {
-    if (err?.name !== 'TypeError') {
-      throw err;
-    }
   }
+  const filtered = existingAttached.filter((d) => d.id !== sanitizedNewDoc.id);
+  const orderedAttached = sanitizedNewDoc.isPrimary
+    ? [sanitizedNewDoc, ...filtered]
+    : [...filtered, sanitizedNewDoc];
 
-  return nextList;
+  const updatedPost: AdminPost = {
+    ...basePost,
+    attachedDocuments: orderedAttached,
+    updatedAt: Date.now(),
+  };
+
+  return await upsertStoredAdminPostAsync(updatedPost);
 };
 
-/**
- * Save Admin Posts to Memory, IndexedDB, LocalStorage and merge-sync to Server
- */
 export const saveStoredAdminPostsAsync = async (posts: AdminPost[]): Promise<boolean> => {
   postsMutationEpoch += 1;
-  const sanitizedPosts = await Promise.all(posts.map(sanitizeAndUploadPostFiles));
-  updateLocalPostsCache(sanitizedPosts);
-
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/api/posts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sanitizedPosts),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json.posts)) {
-          postsMutationEpoch += 1;
-          updateLocalPostsCache(json.posts);
-        }
-      }
-      return res.ok;
-    } catch (err) {
-      console.warn('Failed to push admin posts to server persistence API:', err);
-      return false;
-    }
-  }
+  await Promise.all(posts.map((p) => upsertStoredAdminPostAsync(p)));
   return true;
 };
 
-/**
- * Synchronous wrapper for backwards compatibility
- */
 export const saveStoredAdminPosts = (posts: AdminPost[]): void => {
   saveStoredAdminPostsAsync(posts).catch((err) => {
-    console.warn('Background server push error:', err);
+    console.warn('Firestore save admin posts error:', err);
   });
 };
 
-/**
- * Delete a single Admin Post on both local device and server safely
- */
 export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
-  const current = getStoredAdminPosts();
-  const filtered = current.filter((p) => p.id !== id);
-  updateLocalPostsCache(filtered);
-
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch(`/api/posts/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json.posts)) {
-          postsMutationEpoch += 1;
-          updateLocalPostsCache(json.posts);
-          return json.posts;
-        }
-      }
-    } catch (err) {
-      console.warn('Server delete post error:', err);
-    }
-  }
+  await deleteDocumentFromFirestore(id);
+  const filtered = postsMemoryCache.filter((p) => p.id !== id);
+  updateMemoryPostsCache(filtered);
   return filtered;
 };
 
-/**
- * Delete all stored Admin Posts completely (both locally and on server)
- */
 export const deleteAllStoredAdminPostsAsync = async (): Promise<void> => {
   postsMutationEpoch += 1;
-  updateLocalPostsCache([]);
-  if (typeof window !== 'undefined') {
-    try {
-      await fetch('/api/posts/delete-all', { method: 'POST' });
-    } catch (err) {
-      console.warn('Server delete all posts error:', err);
-    }
-  }
+  await deleteAllCountryDocumentsFromFirestore('australia');
+  updateMemoryPostsCache([]);
 };
 
 export const deleteAllStoredAdminPosts = (): void => {
   deleteAllStoredAdminPostsAsync().catch((err) => {
-    console.warn('Background delete all posts error:', err);
+    console.warn('Firestore delete all posts error:', err);
   });
 };
 
-/**
- * Find an Admin Post matching user's query (by Reference Number, ID, Passport, Candidate Name, or Title)
- */
 export const findAdminPostByQuery = (
   rawQuery: string,
-  postsPool?: AdminPost[],
-  _categoryTarget?: string
+  postsPool?: AdminPost[]
 ): AdminPost | null => {
   if (!rawQuery || !rawQuery.trim()) return null;
-  const allPosts = postsPool || getStoredAdminPosts();
-
+  const allPosts = postsPool || postsMemoryCache;
   const queryTrimmed = rawQuery.trim().toLowerCase();
   const cleanQuery = queryTrimmed.replace(/[-\s_./#:]/g, '');
-
   if (!cleanQuery) return null;
 
-  // 1. Direct Reference Number, Verification ID, or Passport match across ALL posts (Highest Priority)
   const exactRefMatch = allPosts.find((p) => {
-    const pRef = (p.refNumber || '').toLowerCase().replace(/[-\s_./]/g, '');
-    const pId = (p.id || '').toLowerCase().replace(/[-\s_./]/g, '');
-    const pVrf = (p.verificationIdNo || '').toLowerCase().replace(/[-\s_./]/g, '');
-    const pPass = (p.passportNumber || '').toLowerCase().replace(/[-\s_./]/g, '');
-    return (
-      pRef === cleanQuery ||
-      pId === cleanQuery ||
-      pVrf === cleanQuery ||
-      pPass === cleanQuery
-    );
+    const keys = [p.refNumber, p.id, p.verificationIdNo, p.passportNumber];
+    return keys.some((k) => (k || '').toLowerCase().replace(/[-\s_./#:]/g, '') === cleanQuery);
   });
   if (exactRefMatch) return exactRefMatch;
 
-  // 2. Partial Reference Number, Passport, ID or Digits match
-  const digitsQuery = cleanQuery.replace(/\D/g, '');
-  const partialRefMatch = allPosts.find((p) => {
-    const pRef = (p.refNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
-    const pId = (p.id || '').toLowerCase().replace(/[-\s_./#:]/g, '');
-    const pVrf = (p.verificationIdNo || '').toLowerCase().replace(/[-\s_./#:]/g, '');
-    const pPass = (p.passportNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
-    
-    // Check direct substring
-    if (
-      (pRef && (pRef.includes(cleanQuery) || cleanQuery.includes(pRef))) ||
-      (pId && (pId.includes(cleanQuery) || cleanQuery.includes(pId))) ||
-      (pVrf && (pVrf.includes(cleanQuery) || cleanQuery.includes(pVrf))) ||
-      (pPass && (pPass.includes(cleanQuery) || cleanQuery.includes(pPass)))
-    ) {
-      return true;
-    }
-
-    // Check pure numeric match (e.g. user enters "928410" for "REF-AU-928410")
-    if (digitsQuery && digitsQuery.length >= 3) {
-      const refDigits = pRef.replace(/\D/g, '');
-      const vrfDigits = pVrf.replace(/\D/g, '');
-      const passDigits = pPass.replace(/\D/g, '');
-      const idDigits = pId.replace(/\D/g, '');
-      if (
-        (refDigits && (refDigits === digitsQuery || refDigits.includes(digitsQuery) || digitsQuery.includes(refDigits))) ||
-        (vrfDigits && (vrfDigits === digitsQuery || vrfDigits.includes(digitsQuery) || digitsQuery.includes(vrfDigits))) ||
-        (passDigits && (passDigits === digitsQuery || passDigits.includes(digitsQuery))) ||
-        (idDigits && (idDigits === digitsQuery || idDigits.includes(digitsQuery)))
-      ) {
-        return true;
-      }
-    }
-
-    return false;
-  });
-  if (partialRefMatch) return partialRefMatch;
-
-  // 3. Candidate Name match
-  const candidateMatch = allPosts.find((p) => {
-    if (!p.candidateName) return false;
-    const cleanCandName = p.candidateName.toLowerCase().replace(/[-\s_./]/g, '');
-    return (
-      p.candidateName.toLowerCase().includes(queryTrimmed) ||
-      cleanCandName.includes(cleanQuery)
-    );
-  });
-  if (candidateMatch) return candidateMatch;
-
-  // 4. Match within attached document names or title
-  const docOrTitleMatch = allPosts.find((p) => {
-    const titleLower = p.title.toLowerCase();
-    const hasDocNameMatch = p.attachedDocuments?.some((doc) =>
-      doc.name.toLowerCase().replace(/[-\s_./]/g, '').includes(cleanQuery)
-    );
-    return titleLower.includes(queryTrimmed) || hasDocNameMatch;
-  });
-
-  return docOrTitleMatch || null;
+  return (
+    allPosts.find((p) => {
+      const candidate = (p.candidateName || '').toLowerCase();
+      const title = (p.title || '').toLowerCase();
+      return (
+        candidate.includes(queryTrimmed) ||
+        title.includes(queryTrimmed) ||
+        [p.refNumber, p.verificationIdNo, p.passportNumber].some((k) =>
+          (k || '').toLowerCase().replace(/[-\s_./#:]/g, '').includes(cleanQuery)
+        )
+      );
+    }) || null
+  );
 };
 
-/**
- * Add a new Admin Post
- */
 export const addStoredAdminPost = (post: AdminPost): void => {
   upsertStoredAdminPostAsync(post).catch(console.error);
 };
 
-/**
- * Update an existing Admin Post
- */
 export const updateStoredAdminPost = (id: string, updates: Partial<AdminPost>): boolean => {
-  const current = getStoredAdminPosts();
-  const index = current.findIndex((p) => p.id === id);
-  if (index === -1) return false;
-
-  const updated = { ...current[index], ...updates };
-  upsertStoredAdminPostAsync(updated).catch(console.error);
+  const existing = postsMemoryCache.find((p) => p.id === id);
+  if (!existing) return false;
+  upsertStoredAdminPostAsync({ ...existing, ...updates }).catch(console.error);
   return true;
 };
 
-/**
- * Delete an Admin Post
- */
 export const deleteStoredAdminPost = (id: string): boolean => {
-  const current = getStoredAdminPosts();
-  const exists = current.some((p) => p.id === id);
+  const exists = postsMemoryCache.some((p) => p.id === id);
   deleteStoredAdminPostAsync(id).catch(console.error);
   return exists;
 };
-

@@ -57,9 +57,10 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
   const [matchedAdminPost, setMatchedAdminPost] = useState<AdminPost | null>(null);
   const [matchedProfile, setMatchedProfile] = useState<ApplicantProfile | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [copiedRef, setCopiedRef] = useState(false);
 
-  // Available admin posts from localStorage
+  // Synced admin posts in memory from Firestore
   const [adminPosts, setAdminPosts] = useState<AdminPost[]>([]);
 
   // PDF & Document Preview Modal State with Zoom
@@ -223,6 +224,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
 
     setIsSearching(true);
     setHasSearched(true);
+    setSearchError(null);
     if (isNewTerm) {
       setMatchedUniversalDoc(null);
       setMatchedAdminPost(null);
@@ -230,7 +232,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
     }
 
     try {
-      // 1. Prioritize live server search so documents/posts uploaded from other devices are instantly found worldwide
+      // 1. Live Firestore query: where("reference_no", "==", searchTerm) without login
       const result = await searchUniversalDocumentAsync(
         searchTerm,
         preserveSerialOrder ? undefined : (activeItem.mainTitle || activeItem.id),
@@ -247,7 +249,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
         return;
       }
 
-      // 2. Fallback to memory and local storage if offline
+      // 2. Fallback to in-memory synced records
       const immediate = searchUniversalDocument(searchTerm);
       if (seq !== searchSeqRef.current) return;
       if (immediate) {
@@ -276,8 +278,11 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
         setMatchedUniversalDoc(canadaRecordToUnifiedDoc(directCa));
         return;
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('Search execution error:', err);
+      if (seq === searchSeqRef.current) {
+        setSearchError(err?.message || 'Unable to query Firestore database. Please try again.');
+      }
     } finally {
       if (seq === searchSeqRef.current) {
         setIsSearching(false);
@@ -437,9 +442,16 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
             )}
 
             {/* =========================================================================
-                RESULT VIEW: NOT FOUND
+                RESULT VIEW: ERROR OR NOT FOUND
                ========================================================================= */}
-            {hasSearched && !matchedUniversalDoc && (
+            {searchError && (
+              <div className="bg-red-950/50 border border-red-500/40 rounded-xl p-4 text-center space-y-1.5">
+                <AlertTriangle className="w-6 h-6 text-red-400 mx-auto" />
+                <p className="text-xs text-red-200 font-semibold">{searchError}</p>
+              </div>
+            )}
+
+            {hasSearched && !isSearching && !searchError && !matchedUniversalDoc && (
               <div className="bg-[#1F1915] border border-[#4A2B18] rounded-xl p-5 text-center space-y-3">
                 <AlertCircle className="w-8 h-8 text-[#FF8E4D] mx-auto" />
                 <div>
@@ -450,25 +462,6 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
                     No official record or document was found matching "{query}". Please check that your reference number or ID was typed correctly.
                   </p>
                 </div>
-                {adminPosts.length > 0 && (
-                  <div className="pt-2 flex flex-col items-center gap-2">
-                    <span className="text-[11px] text-gray-400 font-semibold">
-                      Or select an active reference:
-                    </span>
-                    <div className="flex flex-wrap justify-center gap-2">
-                      {adminPosts.slice(0, 3).map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => handleApplySample(p.refNumber)}
-                          className="px-3 py-1.5 bg-[#2B231D] hover:bg-[#382C22] border border-[#593922] text-[#FF8E4D] rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer"
-                        >
-                          {p.refNumber}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </div>

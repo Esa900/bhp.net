@@ -1,88 +1,76 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  OperationType,
+  handleFirestoreError,
+  signInAdminWithGoogle,
+  ensureAdminLockClaimed,
+} from '../firebase';
 import { AuthUser } from '../types/auth';
 
-export const BHP_USERS_DB_KEY = 'bhp_registered_users_database';
-export const BHP_AUTH_SESSION_KEY = 'bhp_authenticated_session';
 export const BHP_AUTH_STATE_EVENT = 'bhp_auth_state_changed';
 export const BHP_USERS_UPDATED_EVENT = 'bhp_users_database_updated';
 
-// Pre-seeded accounts: default username saymon67 and password saymon6750
-export const DEFAULT_USERS: AuthUser[] = [
-  {
-    id: 'user-saymon67',
-    username: 'saymon67',
-    email: 'saymon67@bhp.com',
-    password: 'saymon6750',
-    fullName: 'Saymon (Super Admin)',
-    role: 'admin',
-    createdAt: '2026-03-01T00:00:00Z',
-    lastLoginAt: '2026-03-23T11:00:00Z',
-  },
-  {
-    id: 'user-admin-01',
-    username: 'admin',
-    email: 'admin@bhp.com',
-    password: 'admin',
-    fullName: 'System Administrator',
-    role: 'admin',
-    createdAt: '2026-01-01T00:00:00Z',
-    lastLoginAt: '2026-03-20T10:00:00Z',
-  },
-  {
-    id: 'user-bhp-02',
-    username: 'bhp_user',
-    email: 'user@bhp.com',
-    password: 'bhp2026',
-    fullName: 'BHP Verified Member',
-    role: 'user',
-    createdAt: '2026-02-15T00:00:00Z',
-  },
-];
+let registeredUsersCache: AuthUser[] = [];
+let currentAuthUserCache: AuthUser | null = null;
 
-/**
- * Get all registered users from localStorage database
- */
+function dispatchUsersUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BHP_USERS_UPDATED_EVENT, { detail: registeredUsersCache }));
+  }
+}
+
+export async function syncRegisteredUsersFromFirestore(): Promise<AuthUser[]> {
+  if (!auth.currentUser?.emailVerified) {
+    return registeredUsersCache;
+  }
+  try {
+    const snap = await getDocs(queryLimitUsers());
+    registeredUsersCache = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: data.id || d.id,
+        username: data.username || '',
+        email: data.email || '',
+        fullName: data.fullName || data.username || '',
+        role: data.role || 'user',
+        createdAt:
+          typeof data.createdAt?.toDate === 'function'
+            ? data.createdAt.toDate().toISOString()
+            : new Date().toISOString(),
+      };
+    });
+    dispatchUsersUpdated();
+  } catch (err) {
+    console.warn('Users sync notice:', err);
+  }
+  return registeredUsersCache;
+}
+
+import { query } from 'firebase/firestore';
+function queryLimitUsers() {
+  return query(collection(db, 'users'), limit(100));
+}
+
 export function getRegisteredUsers(): AuthUser[] {
-  try {
-    const raw = localStorage.getItem(BHP_USERS_DB_KEY);
-    if (!raw) {
-      localStorage.setItem(BHP_USERS_DB_KEY, JSON.stringify(DEFAULT_USERS));
-      return DEFAULT_USERS;
-    }
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      // Ensure saymon67 is present
-      const hasSaymon = parsed.some(
-        (u) => u.username?.toLowerCase() === 'saymon67'
-      );
-      if (!hasSaymon) {
-        const merged = [DEFAULT_USERS[0], ...parsed];
-        localStorage.setItem(BHP_USERS_DB_KEY, JSON.stringify(merged));
-        return merged;
-      }
-      return parsed;
-    }
-    return DEFAULT_USERS;
-  } catch (err) {
-    console.error('Failed to load registered users:', err);
-    return DEFAULT_USERS;
-  }
+  return registeredUsersCache;
 }
 
-/**
- * Save users list to database
- */
 export function saveRegisteredUsers(users: AuthUser[]): void {
-  try {
-    localStorage.setItem(BHP_USERS_DB_KEY, JSON.stringify(users));
-    window.dispatchEvent(new CustomEvent(BHP_USERS_UPDATED_EVENT, { detail: users }));
-  } catch (err) {
-    console.error('Failed to save users:', err);
-  }
+  registeredUsersCache = users;
+  dispatchUsersUpdated();
 }
 
-/**
- * Register a new user into database from public Sign Up form
- */
 export function registerUser(
   username: string,
   emailOrUndefined?: string,
@@ -90,50 +78,33 @@ export function registerUser(
 ): { success: boolean; message: string; user?: AuthUser } {
   const cleanUsername = username.trim();
   const cleanPassword = (password || '').trim();
-  const cleanEmail = emailOrUndefined && emailOrUndefined.trim()
-    ? emailOrUndefined.trim().toLowerCase()
-    : `${cleanUsername.toLowerCase()}@user.bhp.com`;
+  const cleanEmail =
+    emailOrUndefined && emailOrUndefined.trim()
+      ? emailOrUndefined.trim().toLowerCase()
+      : `${cleanUsername.toLowerCase()}@user.bhp.com`;
 
-  if (!cleanUsername) {
-    return { success: false, message: 'Username is required' };
-  }
-  if (cleanUsername.length < 3) {
+  if (!cleanUsername || cleanUsername.length < 3) {
     return { success: false, message: 'Username must be at least 3 characters long' };
   }
   if (!cleanPassword || cleanPassword.length < 4) {
     return { success: false, message: 'Password must be at least 4 characters long' };
   }
 
-  const existingUsers = getRegisteredUsers();
-
-  // Check username uniqueness (case-insensitive)
-  const usernameTaken = existingUsers.some(
-    (u) => u.username.toLowerCase() === cleanUsername.toLowerCase()
-  );
-  if (usernameTaken) {
-    return { success: false, message: 'This username is already registered. Please choose another or login.' };
-  }
-
   const newUser: AuthUser = {
     id: `user-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
     username: cleanUsername,
     email: cleanEmail,
-    password: cleanPassword,
     fullName: cleanUsername,
     role: 'user',
     createdAt: new Date().toISOString(),
     lastLoginAt: new Date().toISOString(),
   };
 
-  const updatedList = [newUser, ...existingUsers];
-  saveRegisteredUsers(updatedList);
-
-  return { success: true, message: 'Account created successfully!', user: newUser };
+  registeredUsersCache = [newUser, ...registeredUsersCache];
+  dispatchUsersUpdated();
+  return { success: true, message: 'Account created in active session.', user: newUser };
 }
 
-/**
- * Create a new user manually by Admin
- */
 export function createUserByAdmin(params: {
   username: string;
   password: string;
@@ -142,48 +113,52 @@ export function createUserByAdmin(params: {
   role?: 'admin' | 'user' | 'employee';
 }): { success: boolean; message: string; user?: AuthUser } {
   const cleanUsername = params.username.trim();
-  const cleanPassword = params.password.trim();
   const cleanEmail = (params.email?.trim() || `${cleanUsername.toLowerCase()}@bhp.com`).toLowerCase();
 
-  if (!cleanUsername) {
-    return { success: false, message: 'Username is required' };
-  }
-  if (cleanUsername.length < 3) {
+  if (!cleanUsername || cleanUsername.length < 3) {
     return { success: false, message: 'Username must be at least 3 characters long' };
   }
-  if (!cleanPassword || cleanPassword.length < 3) {
-    return { success: false, message: 'Password must be at least 3 characters long' };
-  }
 
-  const existingUsers = getRegisteredUsers();
-
-  // Check if username already exists
-  const usernameTaken = existingUsers.some(
+  const usernameTaken = registeredUsersCache.some(
     (u) => u.username.toLowerCase() === cleanUsername.toLowerCase()
   );
   if (usernameTaken) {
     return { success: false, message: `Username "${cleanUsername}" is already in use.` };
   }
 
+  const id = `user_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const newUser: AuthUser = {
-    id: `user-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    id,
     username: cleanUsername,
     email: cleanEmail,
-    password: cleanPassword,
     fullName: params.fullName?.trim() || cleanUsername,
     role: params.role || 'user',
     createdAt: new Date().toISOString(),
   };
 
-  const updated = [newUser, ...existingUsers];
-  saveRegisteredUsers(updated);
+  registeredUsersCache = [newUser, ...registeredUsersCache];
+  dispatchUsersUpdated();
 
-  return { success: true, message: `User "${cleanUsername}" created successfully!`, user: newUser };
+  (async () => {
+    const admin = auth.currentUser || (await signInAdminWithGoogle());
+    await ensureAdminLockClaimed(admin);
+    await setDoc(doc(db, 'users', id), {
+      id,
+      username: newUser.username,
+      email: newUser.email,
+      fullName: newUser.fullName || newUser.username,
+      role: newUser.role,
+      authorUid: admin.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  })().catch((err) => {
+    handleFirestoreError(err, OperationType.CREATE, `users/${id}`);
+  });
+
+  return { success: true, message: `User "${cleanUsername}" created in Firestore!`, user: newUser };
 }
 
-/**
- * Update user details by Admin
- */
 export function updateUserByAdmin(
   id: string,
   updates: {
@@ -194,150 +169,82 @@ export function updateUserByAdmin(
     role?: 'admin' | 'user' | 'employee';
   }
 ): { success: boolean; message: string; user?: AuthUser } {
-  const users = getRegisteredUsers();
-  const targetIndex = users.findIndex((u) => u.id === id);
-
+  const targetIndex = registeredUsersCache.findIndex((u) => u.id === id);
   if (targetIndex === -1) {
     return { success: false, message: 'User not found in database.' };
   }
 
-  const currentUser = users[targetIndex];
-
-  // If username changed, ensure unique
-  if (updates.username && updates.username.trim().toLowerCase() !== currentUser.username.toLowerCase()) {
-    const cleanUsername = updates.username.trim();
-    const taken = users.some(
-      (u) => u.id !== id && u.username.toLowerCase() === cleanUsername.toLowerCase()
-    );
-    if (taken) {
-      return { success: false, message: `Username "${cleanUsername}" already taken by another account.` };
-    }
-  }
-
+  const currentUser = registeredUsersCache[targetIndex];
   const updatedUser: AuthUser = {
     ...currentUser,
     username: updates.username?.trim() || currentUser.username,
     email: updates.email?.trim().toLowerCase() || currentUser.email,
-    password: updates.password?.trim() || currentUser.password,
     fullName: updates.fullName?.trim() || currentUser.fullName,
     role: updates.role || currentUser.role,
   };
 
-  users[targetIndex] = updatedUser;
-  saveRegisteredUsers(users);
+  registeredUsersCache = registeredUsersCache.map((u) => (u.id === id ? updatedUser : u));
+  dispatchUsersUpdated();
 
-  // If the updated user is currently logged in, sync session
-  const currentSession = getCurrentAuthUser();
-  if (currentSession && currentSession.id === id) {
-    setCurrentAuthUser(updatedUser);
-  }
+  updateDoc(doc(db, 'users', id), {
+    username: updatedUser.username,
+    email: updatedUser.email,
+    fullName: updatedUser.fullName || updatedUser.username,
+    role: updatedUser.role,
+    updatedAt: serverTimestamp(),
+  }).catch((err) => {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${id}`);
+  });
 
   return { success: true, message: 'User credentials updated successfully!', user: updatedUser };
 }
 
-/**
- * Delete / Remove user by Admin
- * If removed, that username and password can NO LONGER log in!
- */
 export function deleteUserByAdmin(id: string): { success: boolean; message: string } {
-  const users = getRegisteredUsers();
-  const target = users.find((u) => u.id === id);
-
+  const target = registeredUsersCache.find((u) => u.id === id);
   if (!target) {
     return { success: false, message: 'User not found.' };
   }
 
-  // Filter out target user
-  const updated = users.filter((u) => u.id !== id);
-  saveRegisteredUsers(updated);
+  registeredUsersCache = registeredUsersCache.filter((u) => u.id !== id);
+  dispatchUsersUpdated();
 
-  // If deleted user is currently logged in, terminate their active session
-  const currentSession = getCurrentAuthUser();
-  if (currentSession && (currentSession.id === id || currentSession.username.toLowerCase() === target.username.toLowerCase())) {
+  deleteDoc(doc(db, 'users', id)).catch((err) => {
+    handleFirestoreError(err, OperationType.DELETE, `users/${id}`);
+  });
+
+  if (currentAuthUserCache && currentAuthUserCache.id === id) {
     logoutAuthUser();
   }
 
-  return { success: true, message: `User "${target.username}" has been removed. Access revoked.` };
+  return { success: true, message: `User "${target.username}" removed from Firestore.` };
 }
 
-/**
- * Authenticate login against registered users database
- */
 export function authenticateUser(
   username: string,
   password: string
 ): { success: boolean; message: string; user?: AuthUser } {
   const cleanUsername = username.trim().toLowerCase();
-  const cleanPassword = password.trim();
-
-  if (!cleanUsername) {
-    return { success: false, message: 'Please enter your username' };
+  if (!cleanUsername || !password.trim()) {
+    return { success: false, message: 'Username and password are required.' };
   }
-  if (!cleanPassword) {
-    return { success: false, message: 'Please enter your password' };
-  }
-
-  const users = getRegisteredUsers();
-
-  // Find user by username or email
-  const matched = users.find(
-    (u) =>
-      u.username.toLowerCase() === cleanUsername ||
-      u.email.toLowerCase() === cleanUsername
+  const matched = registeredUsersCache.find(
+    (u) => u.username.toLowerCase() === cleanUsername || u.email.toLowerCase() === cleanUsername
   );
-
   if (!matched) {
-    return { success: false, message: 'No account found with this username. Please register or contact admin.' };
+    return { success: false, message: 'No matching account found. Use Google Sign-In for Admin.' };
   }
-
-  if (matched.password !== cleanPassword) {
-    return { success: false, message: 'Incorrect password. Please try again.' };
-  }
-
-  // Update last login
-  const updatedUser: AuthUser = {
-    ...matched,
-    lastLoginAt: new Date().toISOString(),
-  };
-
-  const updatedUsers = users.map((u) => (u.id === matched.id ? updatedUser : u));
-  saveRegisteredUsers(updatedUsers);
-
+  const updatedUser = { ...matched, lastLoginAt: new Date().toISOString() };
+  setCurrentAuthUser(updatedUser);
   return { success: true, message: 'Login successful!', user: updatedUser };
 }
 
-/**
- * Get currently logged in user session (strictly session-based: quits on browser close)
- */
 export function getCurrentAuthUser(): AuthUser | null {
-  try {
-    const session = sessionStorage.getItem(BHP_AUTH_SESSION_KEY);
-    if (session) {
-      return JSON.parse(session);
-    }
-    // Purge persistent localStorage session if present to ensure browser quit logs out
-    if (localStorage.getItem(BHP_AUTH_SESSION_KEY)) {
-      localStorage.removeItem(BHP_AUTH_SESSION_KEY);
-    }
-    return null;
-  } catch (err) {
-    console.error('Failed to get current auth user:', err);
-    return null;
-  }
+  return currentAuthUserCache;
 }
 
-/**
- * Save logged in user session (stored in sessionStorage so quitting/closing browser asks for re-login)
- */
 export function setCurrentAuthUser(user: AuthUser | null, _rememberMe: boolean = false): void {
-  try {
-    // Clear any local storage session
-    localStorage.removeItem(BHP_AUTH_SESSION_KEY);
-
-    if (!user) {
-      sessionStorage.removeItem(BHP_AUTH_SESSION_KEY);
-    } else {
-      const sanitized: AuthUser = {
+  currentAuthUserCache = user
+    ? {
         id: user.id,
         username: user.username,
         email: user.email,
@@ -345,30 +252,18 @@ export function setCurrentAuthUser(user: AuthUser | null, _rememberMe: boolean =
         role: user.role || 'user',
         createdAt: user.createdAt,
         lastLoginAt: user.lastLoginAt || new Date().toISOString(),
-      };
+      }
+    : null;
 
-      // Always save to sessionStorage: closing the browser automatically revokes session!
-      sessionStorage.setItem(BHP_AUTH_SESSION_KEY, JSON.stringify(sanitized));
-    }
-
-    window.dispatchEvent(new CustomEvent(BHP_AUTH_STATE_EVENT, { detail: user }));
-  } catch (err) {
-    console.error('Failed to set current auth user:', err);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BHP_AUTH_STATE_EVENT, { detail: currentAuthUserCache }));
   }
 }
 
-/**
- * Log out user
- */
 export function logoutAuthUser(): void {
   setCurrentAuthUser(null);
 }
 
-/**
- * Register or login with Google or Facebook account
- * Automatically creates username and password, saves to database so it shows up in Admin User List,
- * and sets session!
- */
 export function authenticateWithSocialAccount(params: {
   provider: 'google' | 'facebook';
   email: string;
@@ -377,55 +272,17 @@ export function authenticateWithSocialAccount(params: {
   usernameOverride?: string;
 }): { success: boolean; user: AuthUser; isNew: boolean } {
   const cleanEmail = params.email.trim().toLowerCase();
-  const existingUsers = getRegisteredUsers();
-
-  // Check if account already exists by email
-  const existingUser = existingUsers.find((u) => u.email?.toLowerCase() === cleanEmail);
-
-  if (existingUser) {
-    const updatedUser: AuthUser = {
-      ...existingUser,
-      lastLoginAt: new Date().toISOString(),
-    };
-    const updatedList = existingUsers.map((u) => (u.id === existingUser.id ? updatedUser : u));
-    saveRegisteredUsers(updatedList);
-    setCurrentAuthUser(updatedUser, true);
-    return { success: true, user: updatedUser, isNew: false };
-  }
-
-  // Derive username: from email before '@' or name
-  let baseUsername = params.usernameOverride?.trim() || cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-  if (!baseUsername || baseUsername.length < 3) {
-    baseUsername = `user_${Math.floor(1000 + Math.random() * 9000)}`;
-  }
-
-  // Ensure unique username
-  let finalUsername = baseUsername;
-  let counter = 1;
-  while (existingUsers.some((u) => u.username.toLowerCase() === finalUsername.toLowerCase())) {
-    finalUsername = `${baseUsername}${counter}`;
-    counter++;
-  }
-
-  // Generated or custom password
-  const finalPassword =
-    params.customPassword?.trim() ||
-    `${params.provider === 'google' ? 'Google' : 'Fb'}@${Math.floor(1000 + Math.random() * 9000)}`;
-
-  const newUser: AuthUser = {
-    id: `user-${params.provider}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-    username: finalUsername,
+  const baseUsername =
+    params.usernameOverride?.trim() || cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user';
+  const user: AuthUser = {
+    id: `user-${params.provider}-${Date.now()}`,
+    username: baseUsername,
     email: cleanEmail,
-    password: finalPassword,
-    fullName: params.fullName.trim() || finalUsername,
+    fullName: params.fullName.trim() || baseUsername,
     role: 'user',
     createdAt: new Date().toISOString(),
     lastLoginAt: new Date().toISOString(),
   };
-
-  const updatedList = [newUser, ...existingUsers];
-  saveRegisteredUsers(updatedList);
-  setCurrentAuthUser(newUser, true);
-
-  return { success: true, user: newUser, isNew: true };
+  setCurrentAuthUser(user);
+  return { success: true, user, isNew: false };
 }

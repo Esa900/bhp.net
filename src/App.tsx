@@ -44,7 +44,6 @@ import { CanadaMenuItemConfig } from './types/canada';
 import { CANADA_MENU_CONFIGS, syncCanadaDocumentsFromServer, syncCanadaMenuConfigsFromServer } from './utils/canadaStorage';
 import { AuthUser } from './types/auth';
 import { getCurrentAuthUser, BHP_AUTH_STATE_EVENT } from './utils/authStorage';
-import { AuthSecurityGate } from './components/auth/AuthSecurityGate';
 import { setupSecurityProtection } from './utils/securityProtection';
 import { syncAdminPostsFromServer } from './utils/postsStorage';
 import { syncJobCircularsFromServer } from './utils/jobCircularStorage';
@@ -553,22 +552,6 @@ export function App() {
       window.removeEventListener('hashchange', handleRouteChange);
     };
   }, []);
-
-  // When visiting /admin directly, direct admin login screen appears immediately without requiring website customer login
-  if (isAdminRoute) {
-    return (
-      <LanguageProvider>
-        <AdminDataProvider>
-          <MainWebsiteContent currentUser={currentUser} />
-        </AdminDataProvider>
-      </LanguageProvider>
-    );
-  }
-
-  // Protect website: anyone searching/opening website must login or register first
-  if (!currentUser) {
-    return <AuthSecurityGate onAuthenticated={(user) => setCurrentUser(user)} />;
-  }
 
   return (
     <LanguageProvider>

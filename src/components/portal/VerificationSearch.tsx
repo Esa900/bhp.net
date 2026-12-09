@@ -19,7 +19,6 @@ import {
   BadgeCheck,
 } from 'lucide-react';
 import { ApplicantProfile, DocumentType } from '../../types/portal';
-import { SAMPLE_PROFILES } from '../../data/portalData';
 import { DOCUMENT_MENU_ITEMS, DocumentMenuItem } from '../../data/menuNavigationItems';
 import { getStoredMenuItems, MENU_ITEMS_UPDATED_EVENT } from '../../utils/menuItemsStorage';
 
@@ -94,17 +93,18 @@ export const VerificationSearch: React.FC<VerificationSearchProps> = ({
     }
   };
 
-  const [designatedInput, setDesignatedInput] = useState(() =>
-    getProfileValueOfField(currentProfile, activeItem.fieldKey)
-  );
+  const [designatedInput, setDesignatedInput] = useState('');
   const [searchFeedback, setSearchFeedback] = useState<string | null>(null);
 
-  // When active item or current profile changes, sync designated input
+  // Sync designated input if a verified profile is loaded after search
   useEffect(() => {
-    const val = getProfileValueOfField(currentProfile, activeItem.fieldKey);
-    setDesignatedInput(val);
+    if (currentProfile && currentProfile.id !== 'unverified-empty') {
+      const val = getProfileValueOfField(currentProfile, activeItem.fieldKey);
+      if (val && val !== '—') {
+        setDesignatedInput(val);
+      }
+    }
     setSearchFeedback(null);
-    // Focus the designated input
     if (inputRef.current) {
       inputRef.current.focus();
     }
@@ -118,14 +118,6 @@ export const VerificationSearch: React.FC<VerificationSearchProps> = ({
     }
     setSearchFeedback(null);
     onSearch(designatedInput.trim(), activeItem.fieldKey, activeItem);
-  };
-
-  const handleQuickSampleClick = (profile: ApplicantProfile) => {
-    const val = getProfileValueOfField(profile, activeItem.fieldKey);
-    setDesignatedInput(val);
-    setSearchFeedback(null);
-    onSelectProfile(profile);
-    onSearch(val, activeItem.fieldKey, activeItem);
   };
 
   return (
@@ -212,51 +204,6 @@ export const VerificationSearch: React.FC<VerificationSearchProps> = ({
             <span className="inline-block mt-1 text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-semibold">
               {activeItem.badge}
             </span>
-          </div>
-        </div>
-
-        {/* Quick Test Verified Profiles for THIS designated field */}
-        <div className="mb-6 p-4 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
-          <div className="text-xs font-bold text-gray-600 uppercase tracking-wider mb-2.5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#C88A24]" />
-              <span>Test with Verified Records (Click to populate "{activeItem.fieldLabel}"):</span>
-            </div>
-            <span className="text-[11px] text-gray-500 font-normal">3 Verified Profiles Loaded</span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-            {SAMPLE_PROFILES.map((sample) => {
-              const sampleVal = getProfileValueOfField(sample, activeItem.fieldKey);
-              const isSelected = sample.id === currentProfile.id;
-              return (
-                <button
-                  key={sample.id}
-                  type="button"
-                  onClick={() => handleQuickSampleClick(sample)}
-                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-[#EBF5FB] border-[#002B49] shadow-sm ring-1 ring-[#002B49]'
-                      : 'bg-white border-gray-200 hover:border-gray-400 hover:bg-gray-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-sm text-gray-900">{sample.fullName}</span>
-                    <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${
-                        isSelected ? 'bg-[#002B49] text-white' : 'bg-gray-100 text-gray-600'
-                      }`}
-                    >
-                      {sample.nationality}
-                    </span>
-                  </div>
-                  <div className="text-xs text-gray-500 line-clamp-1">{sample.nominatedOccupation}</div>
-                  <div className="mt-2 pt-2 border-t border-gray-100 flex items-center justify-between text-[11px]">
-                    <span className="text-gray-500">{activeItem.fieldLabel}:</span>
-                    <span className="text-[#002B49] font-mono font-bold">{sampleVal}</span>
-                  </div>
-                </button>
-              );
-            })}
           </div>
         </div>
 

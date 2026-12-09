@@ -1,4 +1,13 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { User } from 'firebase/auth';
+import {
+  auth,
+  db,
+  signOutFirebaseAdmin,
+  subscribeAdminAuth,
+  ensureAdminLockClaimed,
+} from '../firebase';
 import { CommodityItem, NewsItem, ReportItem, EventItem, StockMarketData } from '../types';
 import { COMMODITIES, NEWS_ARTICLES, REPORTS, UPCOMING_EVENTS, STOCK_DATA } from '../data';
 import { PositiveListOccupation } from '../types/portal';
@@ -80,43 +89,37 @@ export interface StockApiConfig {
 export type AdminRole = 'Super Admin' | 'Editor' | 'HR Manager';
 
 interface AdminDataContextType {
-  // Authentication & Security
   isAuthenticated: boolean;
+  firebaseAdminUser: User | null;
   loginAdmin: (password: string) => boolean;
   unlockAdminSession: () => void;
   logoutAdmin: () => void;
   adminPassword: string;
   changeAdminPassword: (oldPass: string, newPass: string) => { success: boolean; message: string };
 
-  // Commodities
   commodities: CommodityItem[];
   addCommodity: (item: CommodityItem) => void;
   updateCommodity: (id: string, updated: Partial<CommodityItem>) => void;
   deleteCommodity: (id: string) => void;
 
-  // News
   news: NewsItem[];
   addNews: (item: NewsItem) => void;
   updateNews: (id: string, updated: Partial<NewsItem>) => void;
   deleteNews: (id: string) => void;
 
-  // Reports
   reports: ReportItem[];
   addReport: (item: ReportItem) => void;
   updateReport: (id: string, updated: Partial<ReportItem>) => void;
   deleteReport: (id: string) => void;
 
-  // Events
   events: EventItem[];
   addEvent: (item: EventItem) => void;
   updateEvent: (id: string, updated: Partial<EventItem>) => void;
   deleteEvent: (id: string) => void;
 
-  // Live Stock Data
   stockData: Record<string, StockMarketData>;
   updateStockPrice: (exchange: string, price: string, changePercent: string) => void;
 
-  // Jobs & Applicants
   jobs: JobPosting[];
   addJob: (job: JobPosting) => void;
   updateJob: (id: string, updated: Partial<JobPosting>) => void;
@@ -127,7 +130,6 @@ interface AdminDataContextType {
   deleteApplicant: (id: string) => void;
   clearAllApplicants: () => void;
 
-  // Inquiries & Subscribers
   inquiries: ContactSubmission[];
   addInquiry: (inquiry: Omit<ContactSubmission, 'id' | 'submittedAt' | 'status'>) => void;
   updateInquiryStatus: (id: string, status: ContactSubmission['status']) => void;
@@ -137,7 +139,6 @@ interface AdminDataContextType {
   addSubscriber: (email: string) => boolean;
   exportSubscribersCsv: () => void;
 
-  // Settings
   siteSettings: SiteSettings;
   updateSiteSettings: (settings: Partial<SiteSettings>) => void;
 
@@ -151,14 +152,12 @@ interface AdminDataContextType {
   adminRole: AdminRole;
   setAdminRole: (role: AdminRole) => void;
 
-  // Positive List for Skilled Work Management
   positiveList: PositiveListOccupation[];
   addPositiveListOccupation: (item: PositiveListOccupation) => void;
   updatePositiveListOccupation: (anzscoCode: string, updated: Partial<PositiveListOccupation>) => void;
   deletePositiveListOccupation: (anzscoCode: string) => void;
   resetPositiveList: () => void;
 
-  // Analytics
   analytics: {
     totalVisitors: number;
     pageViews: number;
@@ -190,35 +189,7 @@ const defaultJobs: JobPosting[] = [
     postedDate: '07 Sep 2026',
     description: 'Optimize autonomous haulage operations and remote monitoring systems at Minera Escondida.',
   },
-  {
-    id: 'job-3',
-    title: 'Environmental & Decarbonisation Advisor',
-    department: 'Sustainability & ESG',
-    location: 'Melbourne, Australia',
-    type: 'Full-time',
-    experience: '4+ years',
-    status: 'Active',
-    postedDate: '02 Sep 2026',
-    description: 'Coordinate Scope 1 and 2 emission abatement projects and biodiversity conservation programs.',
-  },
-  {
-    id: 'job-4',
-    title: 'Mechanical Technician - Potash Projects',
-    department: 'Engineering',
-    location: 'Saskatoon, Canada',
-    type: 'Full-time',
-    experience: '2+ years',
-    status: 'Active',
-    postedDate: '28 Aug 2026',
-    description: 'Support shaft sinking and heavy processing installation at the Jansen Potash project.',
-  },
 ];
-
-const defaultApplicants: JobApplicant[] = [];
-
-const defaultInquiries: ContactSubmission[] = [];
-
-const defaultSubscribers: Subscriber[] = [];
 
 const defaultSiteSettings: SiteSettings = {
   brandName: 'BHP Group Limited',
@@ -236,7 +207,8 @@ const defaultSiteSettings: SiteSettings = {
 
 const defaultSeoSettings: SeoSettings = {
   metaTitle: 'BHP — Building What’s Next | Global Natural Resources Leader',
-  metaDescription: 'BHP is a leading global resources company producing iron ore, copper, metallurgical coal, and potash essential for global economic growth and decarbonisation.',
+  metaDescription:
+    'BHP is a leading global resources company producing iron ore, copper, metallurgical coal, and potash essential for global economic growth and decarbonisation.',
   keywords: 'BHP, Mining, Copper, Iron Ore, Potash, Metallurgical Coal, Energy Transition, Decarbonisation, ASX BHP',
   ogImageUrl: 'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=1200&q=80',
 };
@@ -252,167 +224,84 @@ const defaultStockApiConfig: StockApiConfig = {
 
 const AdminDataContext = createContext<AdminDataContextType | undefined>(undefined);
 
+async function saveConfigDoc(configId: string, payload: Record<string, any>, isPublicConfig: boolean) {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  await ensureAdminLockClaimed(user);
+  const docRef = doc(db, 'app_config', configId);
+  try {
+    const snap = await getDoc(docRef);
+    const existing = snap.exists() ? snap.data() : null;
+    await setDoc(docRef, {
+      configId,
+      payload,
+      isPublicConfig,
+      authorUid: existing?.authorUid || user.uid,
+      createdAt: existing?.createdAt || serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn(`Firestore config save skipped (${configId}):`, err);
+  }
+}
+
 export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Commodities
-  const [commodities, setCommodities] = useState<CommodityItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_commodities');
-      return saved ? JSON.parse(saved) : COMMODITIES;
-    } catch {
-      return COMMODITIES;
-    }
-  });
-
-  // News
-  const [news, setNews] = useState<NewsItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_news');
-      return saved ? JSON.parse(saved) : NEWS_ARTICLES;
-    } catch {
-      return NEWS_ARTICLES;
-    }
-  });
-
-  // Reports
-  const [reports, setReports] = useState<ReportItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_reports');
-      return saved ? JSON.parse(saved) : REPORTS;
-    } catch {
-      return REPORTS;
-    }
-  });
-
-  // Events
-  const [events, setEvents] = useState<EventItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_events');
-      return saved ? JSON.parse(saved) : UPCOMING_EVENTS;
-    } catch {
-      return UPCOMING_EVENTS;
-    }
-  });
-
-  // Jobs
-  const [jobs, setJobs] = useState<JobPosting[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_jobs');
-      return saved ? JSON.parse(saved) : defaultJobs;
-    } catch {
-      return defaultJobs;
-    }
-  });
-
-  // Applicants
-  const [applicants, setApplicants] = useState<JobApplicant[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_applicants');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((a: JobApplicant) => !['app-1', 'app-2', 'app-3'].includes(a.id));
-        }
-      }
-      return defaultApplicants;
-    } catch {
-      return defaultApplicants;
-    }
-  });
-
-  // Inquiries
-  const [inquiries, setInquiries] = useState<ContactSubmission[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_inquiries');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((inq: ContactSubmission) => !['inq-1', 'inq-2', 'inq-3'].includes(inq.id));
-        }
-      }
-      return defaultInquiries;
-    } catch {
-      return defaultInquiries;
-    }
-  });
-
-  // Subscribers
-  const [subscribers, setSubscribers] = useState<Subscriber[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_subscribers');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((s: Subscriber) => !['sub-1', 'sub-2', 'sub-3', 'sub-4'].includes(s.id));
-        }
-      }
-      return defaultSubscribers;
-    } catch {
-      return defaultSubscribers;
-    }
-  });
-
-  // Site & SEO Settings
-  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_site_settings');
-      return saved ? JSON.parse(saved) : defaultSiteSettings;
-    } catch {
-      return defaultSiteSettings;
-    }
-  });
-
-  const [seoSettings, setSeoSettings] = useState<SeoSettings>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_seo_settings');
-      return saved ? JSON.parse(saved) : defaultSeoSettings;
-    } catch {
-      return defaultSeoSettings;
-    }
-  });
-
-  const [stockApiConfig, setStockApiConfig] = useState<StockApiConfig>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_stock_config');
-      return saved ? JSON.parse(saved) : defaultStockApiConfig;
-    } catch {
-      return defaultStockApiConfig;
-    }
-  });
-
-  // Positive List for Skilled Work State
-  const [positiveList, setPositiveList] = useState<PositiveListOccupation[]>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_positive_list');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-      return POSITIVE_LIST_DATA;
-    } catch {
-      return POSITIVE_LIST_DATA;
-    }
-  });
+  const [commodities, setCommodities] = useState<CommodityItem[]>(COMMODITIES);
+  const [news, setNews] = useState<NewsItem[]>(NEWS_ARTICLES);
+  const [reports, setReports] = useState<ReportItem[]>(REPORTS);
+  const [events, setEvents] = useState<EventItem[]>(UPCOMING_EVENTS);
+  const [jobs, setJobs] = useState<JobPosting[]>(defaultJobs);
+  const [applicants, setApplicants] = useState<JobApplicant[]>([]);
+  const [inquiries, setInquiries] = useState<ContactSubmission[]>([]);
+  const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(defaultSiteSettings);
+  const [seoSettings, setSeoSettings] = useState<SeoSettings>(defaultSeoSettings);
+  const [stockApiConfig, setStockApiConfig] = useState<StockApiConfig>(defaultStockApiConfig);
+  const [positiveList, setPositiveList] = useState<PositiveListOccupation[]>(POSITIVE_LIST_DATA);
+  const [stockData, setStockData] = useState<Record<string, StockMarketData>>(STOCK_DATA);
 
   const [adminRole, setAdminRole] = useState<AdminRole>('Super Admin');
-  const [adminPassword, setAdminPassword] = useState<string>(() => {
-    const saved = localStorage.getItem('bhp_admin_pwd');
-    if (!saved) {
-      localStorage.setItem('bhp_admin_pwd', 'ESA006##');
-      return 'ESA006##';
-    }
-    return saved;
-  });
+  const [adminPassword, setAdminPassword] = useState<string>('ESA006##');
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [firebaseAdminUser, setFirebaseAdminUser] = useState<User | null>(() => auth.currentUser);
 
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem('bhp_admin_auth') === 'true';
-  });
+  // Sync Firebase Auth state & load persisted app_config documents from Firestore
+  useEffect(() => {
+    const unsub = subscribeAdminAuth((user) => {
+      setFirebaseAdminUser(user);
+      if (user && user.emailVerified) {
+        ensureAdminLockClaimed(user).catch(() => {});
+        setIsAuthenticated(true);
+      }
+    });
+
+    (async () => {
+      try {
+        const [siteSnap, seoSnap, newsSnap] = await Promise.all([
+          getDoc(doc(db, 'app_config', 'site_settings')).catch(() => null),
+          getDoc(doc(db, 'app_config', 'seo_settings')).catch(() => null),
+          getDoc(doc(db, 'app_config', 'news_items')).catch(() => null),
+        ]);
+        if (siteSnap?.exists()) {
+          setSiteSettings({ ...defaultSiteSettings, ...(siteSnap.data().payload || {}) });
+        }
+        if (seoSnap?.exists()) {
+          setSeoSettings({ ...defaultSeoSettings, ...(seoSnap.data().payload || {}) });
+        }
+        if (newsSnap?.exists() && Array.isArray(newsSnap.data().payload?.items)) {
+          setNews(newsSnap.data().payload.items);
+        }
+      } catch (err) {
+        console.warn('Firestore initial config load notice:', err);
+      }
+    })();
+
+    return () => unsub();
+  }, []);
 
   const loginAdmin = (password: string): boolean => {
     if (password === adminPassword) {
       setIsAuthenticated(true);
-      sessionStorage.setItem('bhp_admin_auth', 'true');
       return true;
     }
     return false;
@@ -420,33 +309,12 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const unlockAdminSession = () => {
     setIsAuthenticated(true);
-    sessionStorage.setItem('bhp_admin_auth', 'true');
   };
 
   const logoutAdmin = () => {
     setIsAuthenticated(false);
-    sessionStorage.removeItem('bhp_admin_auth');
+    signOutFirebaseAdmin().catch(() => {});
   };
-
-  // Stock Market Live Data
-  const [stockData, setStockData] = useState<Record<string, StockMarketData>>(() => {
-    try {
-      const saved = localStorage.getItem('bhp_admin_stocks');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return { ...STOCK_DATA, ...parsed };
-        }
-      }
-      return STOCK_DATA;
-    } catch {
-      return STOCK_DATA;
-    }
-  });
-
-  useEffect(() => {
-    localStorage.setItem('bhp_admin_stocks', JSON.stringify(stockData));
-  }, [stockData]);
 
   const updateStockPrice = (exchange: string, price: string, changePercent: string) => {
     setStockData((prev) => {
@@ -466,28 +334,12 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   };
 
-  // Save to LocalStorage on changes
-  useEffect(() => { localStorage.setItem('bhp_admin_commodities', JSON.stringify(commodities)); }, [commodities]);
-  useEffect(() => { localStorage.setItem('bhp_admin_news', JSON.stringify(news)); }, [news]);
-  useEffect(() => { localStorage.setItem('bhp_admin_reports', JSON.stringify(reports)); }, [reports]);
-  useEffect(() => { localStorage.setItem('bhp_admin_events', JSON.stringify(events)); }, [events]);
-  useEffect(() => { localStorage.setItem('bhp_admin_jobs', JSON.stringify(jobs)); }, [jobs]);
-  useEffect(() => { localStorage.setItem('bhp_admin_applicants', JSON.stringify(applicants)); }, [applicants]);
-  useEffect(() => { localStorage.setItem('bhp_admin_inquiries', JSON.stringify(inquiries)); }, [inquiries]);
-  useEffect(() => { localStorage.setItem('bhp_admin_subscribers', JSON.stringify(subscribers)); }, [subscribers]);
-  useEffect(() => { localStorage.setItem('bhp_admin_site_settings', JSON.stringify(siteSettings)); }, [siteSettings]);
-  useEffect(() => { localStorage.setItem('bhp_admin_seo_settings', JSON.stringify(seoSettings)); }, [seoSettings]);
-  useEffect(() => { localStorage.setItem('bhp_admin_stock_config', JSON.stringify(stockApiConfig)); }, [stockApiConfig]);
-  useEffect(() => { localStorage.setItem('bhp_admin_positive_list', JSON.stringify(positiveList)); }, [positiveList]);
-
-  // Positive List Actions
   const addPositiveListOccupation = (item: PositiveListOccupation) => {
     setPositiveList((prev) => {
       const exists = prev.some((o) => o.anzscoCode === item.anzscoCode);
-      if (exists) {
-        return prev.map((o) => (o.anzscoCode === item.anzscoCode ? item : o));
-      }
-      return [item, ...prev];
+      return exists
+        ? prev.map((o) => (o.anzscoCode === item.anzscoCode ? item : o))
+        : [item, ...prev];
     });
   };
 
@@ -503,66 +355,55 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const resetPositiveList = () => {
     setPositiveList(POSITIVE_LIST_DATA);
-    localStorage.setItem('bhp_admin_positive_list', JSON.stringify(POSITIVE_LIST_DATA));
   };
 
-  // Actions: Commodities
-  const addCommodity = (item: CommodityItem) => {
-    setCommodities((prev) => [item, ...prev]);
-  };
-  const updateCommodity = (id: string, updated: Partial<CommodityItem>) => {
+  const addCommodity = (item: CommodityItem) => setCommodities((prev) => [item, ...prev]);
+  const updateCommodity = (id: string, updated: Partial<CommodityItem>) =>
     setCommodities((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated } : c)));
-  };
-  const deleteCommodity = (id: string) => {
+  const deleteCommodity = (id: string) =>
     setCommodities((prev) => prev.filter((c) => c.id !== id));
-  };
 
-  // Actions: News
   const addNews = (item: NewsItem) => {
-    setNews((prev) => [item, ...prev]);
+    setNews((prev) => {
+      const next = [item, ...prev];
+      saveConfigDoc('news_items', { items: next }, true).catch(() => {});
+      return next;
+    });
   };
   const updateNews = (id: string, updated: Partial<NewsItem>) => {
-    setNews((prev) => prev.map((n) => (n.id === id ? { ...n, ...updated } : n)));
+    setNews((prev) => {
+      const next = prev.map((n) => (n.id === id ? { ...n, ...updated } : n));
+      saveConfigDoc('news_items', { items: next }, true).catch(() => {});
+      return next;
+    });
   };
   const deleteNews = (id: string) => {
-    setNews((prev) => prev.filter((n) => n.id !== id));
+    setNews((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      saveConfigDoc('news_items', { items: next }, true).catch(() => {});
+      return next;
+    });
   };
 
-  // Actions: Reports
-  const addReport = (item: ReportItem) => {
-    setReports((prev) => [item, ...prev]);
-  };
-  const updateReport = (id: string, updated: Partial<ReportItem>) => {
+  const addReport = (item: ReportItem) => setReports((prev) => [item, ...prev]);
+  const updateReport = (id: string, updated: Partial<ReportItem>) =>
     setReports((prev) => prev.map((r) => (r.id === id ? { ...r, ...updated } : r)));
-  };
-  const deleteReport = (id: string) => {
+  const deleteReport = (id: string) =>
     setReports((prev) => prev.filter((r) => r.id !== id));
-  };
 
-  // Actions: Events
-  const addEvent = (item: EventItem) => {
-    setEvents((prev) => [item, ...prev]);
-  };
-  const updateEvent = (id: string, updated: Partial<EventItem>) => {
+  const addEvent = (item: EventItem) => setEvents((prev) => [item, ...prev]);
+  const updateEvent = (id: string, updated: Partial<EventItem>) =>
     setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, ...updated } : e)));
-  };
-  const deleteEvent = (id: string) => {
+  const deleteEvent = (id: string) =>
     setEvents((prev) => prev.filter((e) => e.id !== id));
-  };
 
-  // Actions: Jobs & Applicants
-  const addJob = (job: JobPosting) => {
-    setJobs((prev) => [job, ...prev]);
-  };
-  const updateJob = (id: string, updated: Partial<JobPosting>) => {
+  const addJob = (job: JobPosting) => setJobs((prev) => [job, ...prev]);
+  const updateJob = (id: string, updated: Partial<JobPosting>) =>
     setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, ...updated } : j)));
-  };
-  const deleteJob = (id: string) => {
-    setJobs((prev) => prev.filter((j) => j.id !== id));
-  };
-  const updateApplicantStatus = (id: string, status: JobApplicant['status']) => {
+  const deleteJob = (id: string) => setJobs((prev) => prev.filter((j) => j.id !== id));
+
+  const updateApplicantStatus = (id: string, status: JobApplicant['status']) =>
     setApplicants((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
-  };
   const addApplicant = (data: Omit<JobApplicant, 'id' | 'appliedDate' | 'status'>) => {
     const newApplicant: JobApplicant = {
       ...data,
@@ -572,15 +413,10 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
     setApplicants((prev) => [newApplicant, ...prev]);
   };
-  const deleteApplicant = (id: string) => {
+  const deleteApplicant = (id: string) =>
     setApplicants((prev) => prev.filter((a) => a.id !== id));
-  };
-  const clearAllApplicants = () => {
-    setApplicants([]);
-    localStorage.removeItem('bhp_admin_applicants');
-  };
+  const clearAllApplicants = () => setApplicants([]);
 
-  // Actions: Inquiries & Subscribers
   const addInquiry = (data: Omit<ContactSubmission, 'id' | 'submittedAt' | 'status'>) => {
     const newInquiry: ContactSubmission = {
       ...data,
@@ -590,17 +426,14 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
     setInquiries((prev) => [newInquiry, ...prev]);
   };
-  const updateInquiryStatus = (id: string, status: ContactSubmission['status']) => {
+  const updateInquiryStatus = (id: string, status: ContactSubmission['status']) =>
     setInquiries((prev) => prev.map((inq) => (inq.id === id ? { ...inq, status } : inq)));
-  };
-  const deleteInquiry = (id: string) => {
+  const deleteInquiry = (id: string) =>
     setInquiries((prev) => prev.filter((inq) => inq.id !== id));
-  };
 
   const addSubscriber = (email: string): boolean => {
     if (!email || !email.includes('@')) return false;
-    const exists = subscribers.some((s) => s.email.toLowerCase() === email.toLowerCase());
-    if (!exists) {
+    if (!subscribers.some((s) => s.email.toLowerCase() === email.toLowerCase())) {
       const newSub: Subscriber = {
         id: `sub-${Date.now()}`,
         email,
@@ -627,16 +460,24 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     document.body.removeChild(link);
   };
 
-  // Settings
   const updateSiteSettings = (settings: Partial<SiteSettings>) => {
-    setSiteSettings((prev) => ({ ...prev, ...settings }));
+    setSiteSettings((prev) => {
+      const next = { ...prev, ...settings };
+      saveConfigDoc('site_settings', next, true).catch(() => {});
+      return next;
+    });
   };
+
   const updateSeoSettings = (seo: Partial<SeoSettings>) => {
-    setSeoSettings((prev) => ({ ...prev, ...seo }));
+    setSeoSettings((prev) => {
+      const next = { ...prev, ...seo };
+      saveConfigDoc('seo_settings', next, true).catch(() => {});
+      return next;
+    });
   };
-  const updateStockApiConfig = (config: Partial<StockApiConfig>) => {
+
+  const updateStockApiConfig = (config: Partial<StockApiConfig>) =>
     setStockApiConfig((prev) => ({ ...prev, ...config }));
-  };
 
   const testStockApiConnection = async (): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -647,7 +488,7 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           lastSyncTimestamp: new Date().toLocaleTimeString() + ' UTC',
         }));
         resolve(true);
-      }, 900);
+      }, 600);
     });
   };
 
@@ -660,8 +501,7 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
     const cleanPass = newPass.trim();
     setAdminPassword(cleanPass);
-    localStorage.setItem('bhp_admin_pwd', cleanPass);
-    return { success: true, message: 'Admin password updated successfully!' };
+    return { success: true, message: 'Admin password updated for this session.' };
   };
 
   const analytics = {
@@ -675,6 +515,7 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     <AdminDataContext.Provider
       value={{
         isAuthenticated,
+        firebaseAdminUser,
         loginAdmin,
         unlockAdminSession,
         logoutAdmin,

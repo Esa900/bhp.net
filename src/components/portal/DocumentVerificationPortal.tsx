@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { ApplicantProfile, DocumentType } from '../../types/portal';
-import { SAMPLE_PROFILES } from '../../data/portalData';
 import { ImmiHeader } from './ImmiHeader';
 import { VerificationSearch } from './VerificationSearch';
 import { ApplicantOverviewCard } from './ApplicantOverviewCard';
@@ -22,6 +21,39 @@ interface DocumentVerificationPortalProps {
   initialMenuItemId?: string;
 }
 
+const EMPTY_APPLICANT_PROFILE: ApplicantProfile = {
+  id: 'unverified-empty',
+  fullName: 'Search Reference / ID Above',
+  referenceNumber: '—',
+  edNumber: '—',
+  dateOfBirth: '—',
+  nationality: '—',
+  passportCountry: '—',
+  documentNumber: '—',
+  documentIssueDate: '—',
+  documentExpiryDate: '—',
+  visaSubclass: 'Pending Verification',
+  visaStream: 'Enter Reference or ID Number to verify',
+  nominatedOccupation: '—',
+  anzscoCode: '—',
+  sponsorName: 'BHP Global Operations',
+  sponsorAbn: '49 004 028 077',
+  applicationDate: '—',
+  grantDate: '—',
+  visaExpiryDate: '—',
+  visaGrantNumber: '—',
+  hapId: '—',
+  tfnNumber: '—',
+  salaryPackage: '—',
+  workLocation: '—',
+  status: 'PENDING_REVIEW',
+  photoUrl: '',
+  verificationIdNo: '—',
+  transitionIdNo: '—',
+  insuranceNo: '—',
+  immiCardNo: '—',
+};
+
 export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProps> = ({
   onBackToWebsite,
   onOpenAdmin,
@@ -29,7 +61,7 @@ export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProp
 }) => {
   const [activeTab, setActiveTab] = useState<'verification' | 'positive-list' | 'vevo' | 'security'>('verification');
   const [activeMenuItemId, setActiveMenuItemId] = useState<string>(initialMenuItemId);
-  const [currentProfile, setCurrentProfile] = useState<ApplicantProfile>(SAMPLE_PROFILES[0]);
+  const [currentProfile, setCurrentProfile] = useState<ApplicantProfile>(EMPTY_APPLICANT_PROFILE);
   const [selectedDoc, setSelectedDoc] = useState<DocumentType | null>(null);
   const [matchedUniversalDoc, setMatchedUniversalDoc] = useState<UnifiedDocumentData | null>(null);
   const [matchedSectionTag, setMatchedSectionTag] = useState<string>('');
@@ -101,78 +133,14 @@ export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProp
       }
       setMatchedUniversalDoc(null);
       setShowFullPdfViewer(false);
-      const clean = query.trim().toUpperCase().replace(/[\s-]/g, '');
-
-      const found = SAMPLE_PROFILES.find((p) => {
-        // Check primary field
-        switch (fieldKey) {
-          case 'tinOrRef': {
-            const ref = p.referenceNumber.toUpperCase().replace(/[\s-]/g, '');
-            const tfn = p.tfnNumber.toUpperCase().replace(/[\s-]/g, '');
-            return ref.includes(clean) || tfn.includes(clean);
-          }
-          case 'acceptanceRefNo': {
-            const ref = p.referenceNumber.toUpperCase().replace(/[\s-]/g, '');
-            const ed = p.edNumber.toUpperCase().replace(/[\s-]/g, '');
-            const doc = p.documentNumber.toUpperCase().replace(/[\s-]/g, '');
-            return ref.includes(clean) || ed.includes(clean) || doc.includes(clean);
-          }
-          case 'idNumber': {
-            const ed = p.edNumber.toUpperCase().replace(/[\s-]/g, '');
-            const doc = p.documentNumber.toUpperCase().replace(/[\s-]/g, '');
-            return ed.includes(clean) || doc.includes(clean);
-          }
-          case 'verificationIdNo': {
-            const vrf = (p.verificationIdNo || '').toUpperCase().replace(/[\s-]/g, '');
-            return vrf.includes(clean) || p.referenceNumber.toUpperCase().includes(clean);
-          }
-          case 'transitionIdNo': {
-            const trn = (p.transitionIdNo || '').toUpperCase().replace(/[\s-]/g, '');
-            return trn.includes(clean) || p.referenceNumber.toUpperCase().includes(clean);
-          }
-          case 'referenceNo':
-          case 'visaAckRefNo': {
-            const ref = p.referenceNumber.toUpperCase().replace(/[\s-]/g, '');
-            return ref.includes(clean);
-          }
-          case 'visaGrantedIdNo': {
-            const grant = (p.visaGrantNumber || '').toUpperCase().replace(/[\s-]/g, '');
-            const doc = p.documentNumber.toUpperCase().replace(/[\s-]/g, '');
-            return grant.includes(clean) || doc.includes(clean);
-          }
-          case 'insuranceNo': {
-            const ins = (p.insuranceNo || '').toUpperCase().replace(/[\s-]/g, '');
-            return ins.includes(clean);
-          }
-          case 'passengerName': {
-            const name = p.fullName.toUpperCase();
-            return name.includes(query.trim().toUpperCase());
-          }
-          case 'cardNo': {
-            const card = (p.immiCardNo || '').toUpperCase().replace(/[\s-]/g, '');
-            return card.includes(clean);
-          }
-          case 'subclassVisaNo': {
-            const sub = p.visaSubclass.toUpperCase();
-            return sub.includes(query.trim().toUpperCase()) || query.trim() === '482' || query.trim() === '186';
-          }
-          default:
-            return p.referenceNumber.toUpperCase().includes(clean);
-        }
-      });
-
-      if (found) {
-        setCurrentProfile(found);
-        setSearchNotification(
-          `DVS Authenticated: Record verified for ${found.fullName} (${menuItem.fieldLabel}: ${query})`
-        );
-      } else {
-        setSearchNotification(
-          `No matching record found for "${query}". Please verify your Reference Number, Passport, or Verification ID.`
-        );
-      }
-    } catch (err) {
+      setSearchNotification(
+        `No matching record found for "${query}". Please verify your Reference Number, Passport, or Verification ID.`
+      );
+    } catch (err: any) {
       console.warn('Portal search error:', err);
+      setSearchNotification(
+        `Unable to verify record right now: ${err?.message || 'Please check your connection and try again.'}`
+      );
     } finally {
       setIsVerifying(false);
       setTimeout(() => setSearchNotification(null), 6000);

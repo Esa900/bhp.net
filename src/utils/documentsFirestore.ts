@@ -1,0 +1,526 @@
+import {
+  collection,
+  doc,
+  getDocs,
+  setDoc,
+  deleteDoc,
+  query,
+  where,
+  limit,
+  orderBy,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  OperationType,
+  handleFirestoreError,
+  signInAdminWithGoogle,
+  ensureAdminLockClaimed,
+} from '../firebase';
+import { AdminPost, AttachedDoc } from '../types';
+import { CanadaDocumentRecord } from '../types/canada';
+
+export const DOCUMENTS_COLLECTION = 'documents';
+
+export interface FirestoreDocumentPayload {
+  id: string;
+  country: 'australia' | 'canada' | 'general';
+  reference_no: string;
+  client_name: string;
+  file_name: string;
+  file_url: string;
+  is_published: boolean;
+  status: string;
+  title?: string;
+  category?: string;
+  category_type?: string;
+  sub_menu?: string;
+  tin_or_ref?: string;
+  id_number?: string;
+  verification_id_no?: string;
+  transition_id_no?: string;
+  reference_no_alt?: string;
+  passport_number?: string;
+  official_doc_number?: string;
+  lmia_number?: string;
+  nationality?: string;
+  date_of_birth?: string;
+  job_title?: string;
+  employer_name?: string;
+  work_location?: string;
+  salary_package?: string;
+  working_hours?: string;
+  visa_subclass?: string;
+  issue_date?: string;
+  expiry_date?: string;
+  notes?: string;
+  candidate_photo_url?: string;
+  image_url?: string;
+  gallery_images?: string[];
+  attached_documents: AttachedDoc[];
+  badges?: string[];
+  read_time?: string;
+  author?: string;
+  record_date?: string;
+  search_keys: string[];
+  author_uid: string;
+  created_at?: unknown;
+  updated_at?: unknown;
+}
+
+export function sanitizeFirestoreDocId(rawId: string): string {
+  const clean = (rawId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_');
+  return (clean || `doc_${Date.now()}`).slice(0, 128);
+}
+
+export function normalizeSearchToken(val?: string): string {
+  return (val || '').trim().toLowerCase().replace(/[-\s_./#:]/g, '');
+}
+
+function buildSearchKeys(values: Array<string | undefined>): string[] {
+  const keys = new Set<string>();
+  values.forEach((v) => {
+    const trimmed = (v || '').trim();
+    if (!trimmed) return;
+    keys.add(trimmed);
+    keys.add(trimmed.toLowerCase());
+    keys.add(trimmed.toUpperCase());
+    const normalized = normalizeSearchToken(trimmed);
+    if (normalized) keys.add(normalized);
+  });
+  return Array.from(keys).slice(0, 30);
+}
+
+function cleanAttachedDoc(att: AttachedDoc): AttachedDoc {
+  return {
+    id: String(att.id || `att-${Date.now()}`),
+    name: String(att.name || 'document.pdf').slice(0, 300),
+    size: String(att.size || 'PDF Document').slice(0, 64),
+    type: att.type === 'image' || att.type === 'other' ? att.type : 'pdf',
+    dataUrl: String(att.dataUrl || ''),
+    uploadDate: String(att.uploadDate || new Date().toISOString().split('T')[0]).slice(0, 64),
+    ...(att.sectionTag ? { sectionTag: String(att.sectionTag).slice(0, 200) } : {}),
+    ...(att.isPrimary !== undefined ? { isPrimary: Boolean(att.isPrimary) } : {}),
+  };
+}
+
+export function adminPostToFirestoreDoc(
+  post: AdminPost,
+  authorUid: string
+): FirestoreDocumentPayload {
+  const cleanRef = (post.refNumber || post.id || '').trim() || sanitizeFirestoreDocId(post.id);
+  const cleanClientName = (post.candidateName || post.title || 'Verified Client').trim();
+  const attached = Array.isArray(post.attachedDocuments)
+    ? post.attachedDocuments.slice(0, 50).map(cleanAttachedDoc)
+    : [];
+  const primaryAtt = attached.find((a) => a.isPrimary) || attached[0];
+  const fileName = (primaryAtt?.name || '').trim();
+  const fileUrl = (primaryAtt?.dataUrl || '').trim();
+
+  const docObj: FirestoreDocumentPayload = {
+    id: sanitizeFirestoreDocId(post.id),
+    country: 'australia',
+    reference_no: cleanRef.slice(0, 128),
+    client_name: cleanClientName.slice(0, 300),
+    file_name: fileName.slice(0, 300),
+    file_url: fileUrl.slice(0, 200000),
+    is_published: post.status !== 'Draft',
+    status: post.status || 'Published',
+    title: (post.title || '').slice(0, 400),
+    category: (post.category || '').slice(0, 300),
+    author: (post.author || 'BHP Operations').slice(0, 200),
+    record_date: (post.date || new Date().toISOString().split('T')[0]).slice(0, 64),
+    notes: (post.content || '').slice(0, 20000),
+    image_url: (post.imageUrl || '').slice(0, 200000),
+    candidate_photo_url: (post.candidatePhotoUrl || '').slice(0, 200000),
+    gallery_images: Array.isArray(post.galleryImages) ? post.galleryImages.slice(0, 30) : [],
+    attached_documents: attached,
+    read_time: (post.readTime || '3 min read').slice(0, 64),
+    badges: Array.isArray(post.badges) ? post.badges.slice(0, 20) : [],
+    passport_number: (post.passportNumber || '').trim().slice(0, 100),
+    nationality: (post.nationality || '').trim().slice(0, 120),
+    date_of_birth: (post.dateOfBirth || '').trim().slice(0, 64),
+    job_title: (post.jobTitle || '').trim().slice(0, 300),
+    employer_name: (post.employerName || '').trim().slice(0, 300),
+    work_location: (post.workLocation || '').trim().slice(0, 300),
+    salary_package: (post.salaryPackage || '').trim().slice(0, 150),
+    visa_subclass: (post.visaSubclass || '').trim().slice(0, 200),
+    issue_date: (post.issueDate || '').trim().slice(0, 64),
+    expiry_date: (post.expiryDate || '').trim().slice(0, 64),
+    verification_id_no: (post.verificationIdNo || '').trim().slice(0, 128),
+    search_keys: buildSearchKeys([
+      cleanRef,
+      post.verificationIdNo,
+      post.passportNumber,
+      post.id,
+    ]),
+    author_uid: authorUid,
+  };
+
+  return docObj;
+}
+
+export function canadaRecordToFirestoreDoc(
+  rec: CanadaDocumentRecord,
+  authorUid: string
+): FirestoreDocumentPayload {
+  const cleanRef =
+    (rec.referenceNo || rec.tinOrRef || rec.idNumber || rec.id || '').trim() ||
+    sanitizeFirestoreDocId(rec.id);
+  const cleanClientName = (rec.candidateName || rec.mainTitle || 'Verified Client').trim();
+  const attached = Array.isArray(rec.attachedDocuments)
+    ? rec.attachedDocuments.slice(0, 50).map(cleanAttachedDoc)
+    : [];
+  const primaryAtt = attached.find((a) => a.isPrimary) || attached[0];
+  const fileName = (rec.documentFileName || primaryAtt?.name || '').trim();
+  const fileUrl = (rec.documentFileUrl || primaryAtt?.dataUrl || '').trim();
+
+  return {
+    id: sanitizeFirestoreDocId(rec.id),
+    country: 'canada',
+    reference_no: cleanRef.slice(0, 128),
+    client_name: cleanClientName.slice(0, 300),
+    file_name: fileName.slice(0, 300),
+    file_url: fileUrl.slice(0, 200000),
+    is_published: true,
+    status: rec.status || 'Verified',
+    title: (rec.mainTitle || 'Canada Work Permit Documents').slice(0, 400),
+    category: (rec.mainTitle || 'Canada Work Permit Documents').slice(0, 300),
+    category_type: (rec.categoryType || 'work-permit-docs').slice(0, 128),
+    sub_menu: (rec.subMenu || '').slice(0, 400),
+    tin_or_ref: (rec.tinOrRef || cleanRef).trim().slice(0, 128),
+    id_number: (rec.idNumber || '').trim().slice(0, 128),
+    verification_id_no: (rec.verificationIdNo || '').trim().slice(0, 128),
+    transition_id_no: (rec.transitionIdNo || '').trim().slice(0, 128),
+    reference_no_alt: (rec.referenceNo || '').trim().slice(0, 128),
+    passport_number: (rec.passportNumber || '').trim().slice(0, 100),
+    official_doc_number: (rec.officialDocNumber || '').trim().slice(0, 150),
+    lmia_number: (rec.lmiaNumber || '').trim().slice(0, 150),
+    nationality: (rec.nationality || '').trim().slice(0, 120),
+    date_of_birth: (rec.dateOfBirth || '').trim().slice(0, 64),
+    job_title: (rec.jobTitle || '').trim().slice(0, 300),
+    employer_name: (rec.employerName || '').trim().slice(0, 300),
+    work_location: (rec.workLocation || '').trim().slice(0, 300),
+    salary_package: (rec.hourlyWageOrSalary || '').trim().slice(0, 150),
+    working_hours: (rec.workingHours || '').trim().slice(0, 100),
+    issue_date: (rec.issueDate || '').trim().slice(0, 64),
+    expiry_date: (rec.expiryDate || '').trim().slice(0, 64),
+    notes: (rec.notes || '').slice(0, 20000),
+    candidate_photo_url: (rec.candidatePhotoUrl || '').slice(0, 200000),
+    attached_documents: attached,
+    record_date: (rec.createdAt || new Date().toISOString()).slice(0, 64),
+    search_keys: buildSearchKeys([
+      cleanRef,
+      rec.tinOrRef,
+      rec.referenceNo,
+      rec.idNumber,
+      rec.verificationIdNo,
+      rec.transitionIdNo,
+      rec.passportNumber,
+      rec.officialDocNumber,
+      rec.lmiaNumber,
+      rec.id,
+    ]),
+    author_uid: authorUid,
+  };
+}
+
+function toTimestampMillis(val: any): number {
+  if (!val) return Date.now();
+  if (typeof val === 'number') return val;
+  if (typeof val?.toMillis === 'function') return val.toMillis();
+  const parsed = Date.parse(String(val));
+  return Number.isFinite(parsed) ? parsed : Date.now();
+}
+
+export function firestoreDocToAdminPost(raw: Record<string, any>): AdminPost {
+  const attached: AttachedDoc[] = Array.isArray(raw.attached_documents)
+    ? raw.attached_documents
+    : [];
+  if (attached.length === 0 && raw.file_url) {
+    attached.push({
+      id: `att-${raw.id}`,
+      name: raw.file_name || 'Document.pdf',
+      size: 'PDF Document',
+      type: 'pdf',
+      dataUrl: raw.file_url,
+      sectionTag: raw.category || 'Australia Work Permit Documents',
+      isPrimary: true,
+      uploadDate: raw.issue_date || raw.record_date || new Date().toISOString().split('T')[0],
+    });
+  }
+
+  return {
+    id: raw.id,
+    title: raw.title || `${raw.client_name || 'Client'} Document`,
+    refNumber: raw.reference_no || raw.tin_or_ref || raw.id,
+    content: raw.notes || '',
+    category: raw.category || 'Australia Work Permit Documents',
+    author: raw.author || 'BHP Operations',
+    date: raw.record_date || raw.issue_date || new Date().toISOString().split('T')[0],
+    status: raw.status === 'Draft' ? 'Draft' : 'Published',
+    imageUrl: raw.image_url || raw.candidate_photo_url || '',
+    candidatePhotoUrl: raw.candidate_photo_url || '',
+    galleryImages: Array.isArray(raw.gallery_images) ? raw.gallery_images : [],
+    attachedDocuments: attached,
+    readTime: raw.read_time || '3 min read',
+    badges: Array.isArray(raw.badges) ? raw.badges : ['VERIFIED'],
+    candidateName: raw.client_name || '',
+    passportNumber: raw.passport_number || '',
+    nationality: raw.nationality || '',
+    dateOfBirth: raw.date_of_birth || '',
+    jobTitle: raw.job_title || '',
+    employerName: raw.employer_name || '',
+    workLocation: raw.work_location || '',
+    salaryPackage: raw.salary_package || '',
+    visaSubclass: raw.visa_subclass || '',
+    issueDate: raw.issue_date || '',
+    expiryDate: raw.expiry_date || '',
+    verificationIdNo: raw.verification_id_no || '',
+    updatedAt: toTimestampMillis(raw.updated_at),
+  };
+}
+
+export function firestoreDocToCanadaRecord(raw: Record<string, any>): CanadaDocumentRecord {
+  const attached: AttachedDoc[] = Array.isArray(raw.attached_documents)
+    ? raw.attached_documents
+    : [];
+  if (attached.length === 0 && raw.file_url) {
+    attached.push({
+      id: `att-${raw.id}`,
+      name: raw.file_name || 'Canada Document.pdf',
+      size: 'PDF Document',
+      type: 'pdf',
+      dataUrl: raw.file_url,
+      sectionTag: raw.title || 'Work Permit Documents',
+      isPrimary: true,
+      uploadDate: raw.issue_date || raw.record_date || new Date().toISOString().split('T')[0],
+    });
+  }
+
+  const allowedStatus = ['Approved', 'Pending', 'Verified', 'Under Review'].includes(raw.status)
+    ? raw.status
+    : 'Verified';
+
+  return {
+    id: raw.id,
+    categoryType: (raw.category_type || 'work-permit-docs') as CanadaDocumentRecord['categoryType'],
+    mainTitle: raw.title || raw.category || 'Canada Work Permit Documents',
+    subMenu: raw.sub_menu || 'Employment Application Document See',
+    tinOrRef: raw.tin_or_ref || raw.reference_no || '',
+    idNumber: raw.id_number || raw.reference_no || '',
+    verificationIdNo: raw.verification_id_no || '',
+    transitionIdNo: raw.transition_id_no || '',
+    referenceNo: raw.reference_no_alt || raw.reference_no || '',
+    candidateName: raw.client_name || '',
+    candidatePhotoUrl: raw.candidate_photo_url || '',
+    passportNumber: raw.passport_number || '',
+    nationality: raw.nationality || '',
+    dateOfBirth: raw.date_of_birth || '',
+    jobTitle: raw.job_title || '',
+    employerName: raw.employer_name || '',
+    workLocation: raw.work_location || '',
+    hourlyWageOrSalary: raw.salary_package || '',
+    workingHours: raw.working_hours || '40 hrs / week',
+    status: allowedStatus,
+    issueDate: raw.issue_date || '',
+    expiryDate: raw.expiry_date || '',
+    officialDocNumber: raw.official_doc_number || '',
+    lmiaNumber: raw.lmia_number || '',
+    documentFileName: raw.file_name || '',
+    documentFileUrl: raw.file_url || '',
+    notes: raw.notes || '',
+    attachedDocuments: attached,
+    createdAt: raw.record_date || new Date().toISOString(),
+    updatedAt: toTimestampMillis(raw.updated_at),
+  };
+}
+
+async function requireAuthenticatedAdminUid(): Promise<string> {
+  if (!auth.currentUser) {
+    const user = await signInAdminWithGoogle();
+    return user.uid;
+  }
+  await ensureAdminLockClaimed(auth.currentUser);
+  return auth.currentUser.uid;
+}
+
+export async function saveDocumentRecordToFirestore(
+  payloadBuilder: (uid: string) => FirestoreDocumentPayload
+): Promise<FirestoreDocumentPayload> {
+  const uid = await requireAuthenticatedAdminUid();
+  const payload = payloadBuilder(uid);
+  const docRef = doc(db, DOCUMENTS_COLLECTION, payload.id);
+
+  try {
+    // Check if document exists to preserve immutable created_at and author_uid
+    const existingSnap = await getDocs(
+      query(collection(db, DOCUMENTS_COLLECTION), where('id', '==', payload.id), limit(1))
+    );
+    const existingData = existingSnap.docs[0]?.data();
+
+    const writeData: Record<string, unknown> = {
+      ...payload,
+      author_uid: existingData?.author_uid || uid,
+      created_at: existingData?.created_at || serverTimestamp(),
+      updated_at: serverTimestamp(),
+    };
+
+    await setDoc(docRef, writeData);
+    return payload;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `${DOCUMENTS_COLLECTION}/${payload.id}`);
+  }
+}
+
+export async function fetchDocumentsByCountryFromFirestore(
+  country: 'australia' | 'canada' | 'general'
+): Promise<Record<string, any>[]> {
+  try {
+    const isAdminActive = Boolean(auth.currentUser?.emailVerified);
+    const constraints = isAdminActive
+      ? [where('country', '==', country), limit(100)]
+      : [where('country', '==', country), where('is_published', '==', true), limit(100)];
+    const q = query(collection(db, DOCUMENTS_COLLECTION), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data())
+      .sort((a, b) => toTimestampMillis(b.updated_at) - toTimestampMillis(a.updated_at));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, DOCUMENTS_COLLECTION);
+  }
+}
+
+export async function deleteDocumentFromFirestore(docId: string): Promise<void> {
+  await requireAuthenticatedAdminUid();
+  const cleanId = sanitizeFirestoreDocId(docId);
+  try {
+    await deleteDoc(doc(db, DOCUMENTS_COLLECTION, cleanId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `${DOCUMENTS_COLLECTION}/${cleanId}`);
+  }
+}
+
+export async function deleteAllCountryDocumentsFromFirestore(
+  country: 'australia' | 'canada'
+): Promise<void> {
+  await requireAuthenticatedAdminUid();
+  try {
+    const q = query(
+      collection(db, DOCUMENTS_COLLECTION),
+      where('country', '==', country),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return;
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, DOCUMENTS_COLLECTION);
+  }
+}
+
+/**
+ * Primary Client Verification Lookup against Firestore `documents` collection.
+ * Queries without requiring client login:
+ *   where("reference_no", "==", searchInput.trim())
+ * and also checks id_number / verification_id_no / passport_number / search_keys.
+ */
+export async function queryDocumentsByReferenceAsync(
+  searchInput: string
+): Promise<Record<string, any>[]> {
+  const trimmed = (searchInput || '').trim();
+  if (!trimmed) return [];
+
+  const clean = normalizeSearchToken(trimmed);
+  const collectionRef = collection(db, DOCUMENTS_COLLECTION);
+
+  try {
+    // 1. Primary exact query requested: where("reference_no", "==", searchInput.trim())
+    const primaryQuery = query(
+      collectionRef,
+      where('reference_no', '==', trimmed),
+      where('is_published', '==', true),
+      limit(10)
+    );
+    const primarySnap = await getDocs(primaryQuery);
+    if (!primarySnap.empty) {
+      return primarySnap.docs.map((d) => d.data());
+    }
+
+    // 2. Fallback exact queries on ID Number / Verification ID / Passport / Normalized Search Keys
+    const candidateQueries = [
+      query(collectionRef, where('id_number', '==', trimmed), where('is_published', '==', true), limit(10)),
+      query(collectionRef, where('verification_id_no', '==', trimmed), where('is_published', '==', true), limit(10)),
+      query(collectionRef, where('passport_number', '==', trimmed), where('is_published', '==', true), limit(10)),
+      query(
+        collectionRef,
+        where('search_keys', 'array-contains', clean || trimmed.toLowerCase()),
+        where('is_published', '==', true),
+        limit(10)
+      ),
+    ];
+
+    const results = await Promise.all(candidateQueries.map((q) => getDocs(q)));
+    const mergedMap = new Map<string, Record<string, any>>();
+    results.forEach((snap) => {
+      snap.docs.forEach((d) => {
+        if (!mergedMap.has(d.id)) {
+          mergedMap.set(d.id, d.data());
+        }
+      });
+    });
+
+    if (mergedMap.size > 0) {
+      return Array.from(mergedMap.values());
+    }
+
+    // 3. Final fallback across recent published documents (case-insensitive / partial match)
+    const fallbackSnap = await getDocs(
+      query(
+        collectionRef,
+        where('is_published', '==', true),
+        orderBy('created_at', 'desc'),
+        limit(50)
+      )
+    ).catch(async () => {
+      return await getDocs(query(collectionRef, where('is_published', '==', true), limit(50)));
+    });
+
+    const matches = fallbackSnap.docs
+      .map((d) => d.data())
+      .filter((raw) => {
+        const fields = [
+          raw.reference_no,
+          raw.tin_or_ref,
+          raw.id_number,
+          raw.verification_id_no,
+          raw.transition_id_no,
+          raw.reference_no_alt,
+          raw.passport_number,
+          raw.official_doc_number,
+          raw.lmia_number,
+          raw.client_name,
+          raw.id,
+        ];
+        return fields.some((f) => {
+          if (!f) return false;
+          const norm = normalizeSearchToken(String(f));
+          return (
+            norm === clean ||
+            (clean.length >= 4 && norm.includes(clean)) ||
+            String(f).toLowerCase().includes(trimmed.toLowerCase())
+          );
+        });
+      });
+
+    return matches;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, DOCUMENTS_COLLECTION);
+  }
+}

@@ -167,30 +167,35 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   const [quickUploadError, setQuickUploadError] = useState<string | null>(null);
   const [quickUploadStatus, setQuickUploadStatus] = useState<string | null>(null);
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
+  const [isUploadingFiles, setIsUploadingFiles] = useState<boolean>(false);
+  const [formUploadError, setFormUploadError] = useState<string | null>(null);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const file = inputEl.files?.[0];
     if (!file) return;
+    setIsUploadingFiles(true);
+    setFormUploadError(null);
+    const targetRef =
+      docForm.tinOrRef?.trim() ||
+      docForm.referenceNo?.trim() ||
+      docForm.idNumber?.trim() ||
+      editingDocId ||
+      'CA_PHOTO';
     try {
-      const uploaded = await uploadBinaryDocument(file, 'image');
+      const uploaded = await uploadBinaryDocument(file, 'image', targetRef);
       setDocForm((prev) => ({
         ...prev,
         candidatePhotoUrl: uploaded.fileUrl,
       }));
-      showToast(`Candidate photo "${file.name}" uploaded successfully.`);
-    } catch {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setDocForm((prev) => ({
-          ...prev,
-          candidatePhotoUrl: reader.result as string,
-        }));
-        showToast(`Candidate photo "${file.name}" attached.`);
-      };
-      reader.readAsDataURL(file);
+      showToast(`Candidate photo "${file.name}" uploaded to Firebase Storage.`);
+    } catch (err: any) {
+      const msg = err?.message || `Failed to upload "${file.name}" to Firebase Storage.`;
+      setFormUploadError(msg);
+      showToast(`Upload failed: ${msg}`);
     } finally {
+      setIsUploadingFiles(false);
       if (inputEl) inputEl.value = '';
     }
   };
@@ -289,6 +294,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   // -------------------------------------------------------------
   const handleOpenAddPost = () => {
     setEditingDocId(null);
+    setFormUploadError(null);
     const firstCfg = menuConfigs[0] || {
       id: 'work-permit-docs',
       mainTitle: 'Canada Work Permit Documents',
@@ -326,6 +332,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
 
   const handleOpenEditPost = (doc: CanadaDocumentRecord) => {
     setEditingDocId(doc.id);
+    setFormUploadError(null);
 
     // Collect all existing attached documents, preserving backward-compatibility with single documentFileUrl
     const initialAttached: AttachedDoc[] = [];
@@ -457,7 +464,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
     }
   };
 
-  // Multi-PDF and document upload handler (uploads to Cloud Firestore + mirrors to Express if active)
+  // Multi-PDF and document upload handler (uploads to Firebase Storage under documents/{reference_no}_{fileName})
   const handleMultiPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const files = inputEl.files;
@@ -466,15 +473,23 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
     const filesList = Array.from(files) as File[];
     const newDocs: AttachedDoc[] = [];
     const defaultSection = docForm.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)';
+    const targetRef =
+      docForm.tinOrRef?.trim() ||
+      docForm.referenceNo?.trim() ||
+      docForm.idNumber?.trim() ||
+      editingDocId ||
+      'CA_DOC';
     let lastError = '';
 
-    showToast(`Uploading ${filesList.length} PDF file(s)...`);
+    setIsUploadingFiles(true);
+    setFormUploadError(null);
+    showToast(`Uploading ${filesList.length} PDF file(s) to Firebase Storage...`);
 
     try {
       for (const file of filesList) {
         const docType = inferDocumentType(file.name, file.type);
         try {
-          const uploaded = await uploadBinaryDocument(file, docType);
+          const uploaded = await uploadBinaryDocument(file, docType, targetRef);
           const newDoc: AttachedDoc = {
             id: `ca-pdf-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             name: uploaded.fileName || file.name,
@@ -492,10 +507,9 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       }
 
       if (newDocs.length > 0) {
-        // If editing an existing saved client, persist newly uploaded PDFs immediately to central database (Firestore + Express)
         const editingRecord = editingDocId ? documents.find((d) => d.id === editingDocId) : null;
         if (editingDocId && editingRecord) {
-          const targetRef =
+          const persistRef =
             docForm.tinOrRef?.trim() ||
             docForm.referenceNo?.trim() ||
             docForm.idNumber?.trim() ||
@@ -506,7 +520,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
             try {
               latestDocs = await addAttachedDocToCanadaAsync({
                 docId: editingDocId,
-                referenceNo: targetRef,
+                referenceNo: persistRef,
                 candidateName: docForm.candidateName || editingRecord.candidateName,
                 passportNumber: docForm.passportNumber || editingRecord.passportNumber,
                 fullDocument: { ...editingRecord, ...docForm, id: editingDocId },
@@ -526,8 +540,8 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
           const updated = [...prev.attachedDocuments, ...newDocs];
           showToast(
             editingDocId
-              ? `Added & saved ${newDocs.length} PDF(s) to database! Total: ${updated.length} PDFs.`
-              : `Attached ${newDocs.length} PDF(s)! Total: ${updated.length} PDFs (Click Publish/Save to finalize)`
+              ? `Added & saved ${newDocs.length} PDF(s) to Firestore! Total: ${updated.length} PDFs.`
+              : `Uploaded ${newDocs.length} PDF(s)! Total: ${updated.length} PDFs (Click Publish/Save to finalize)`
           );
           return {
             ...prev,
@@ -536,12 +550,19 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
             documentFileUrl: updated[0]?.dataUrl || prev.documentFileUrl,
           };
         });
+        if (lastError) {
+          setFormUploadError(lastError);
+        }
       } else if (lastError) {
+        setFormUploadError(lastError);
         showToast(`Upload failed: ${lastError}`);
       }
     } catch (err: any) {
-      showToast(`Upload failed: ${err?.message || 'Database upload error'}`);
+      const msg = err?.message || 'Firebase upload error';
+      setFormUploadError(msg);
+      showToast(`Upload failed: ${msg}`);
     } finally {
+      setIsUploadingFiles(false);
       if (inputEl) inputEl.value = '';
     }
   };
@@ -638,13 +659,13 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
         let resolvedSize = f.size;
 
         if (f.rawFile) {
-          const uploaded = await uploadBinaryDocument(f.rawFile, f.type);
+          const uploaded = await uploadBinaryDocument(f.rawFile, f.type, targetRef);
           uploadedUrl = uploaded.fileUrl;
           resolvedType = uploaded.type;
           resolvedName = uploaded.fileName || f.name;
           resolvedSize = uploaded.sizeStr || f.size;
         } else if (uploadedUrl && uploadedUrl.startsWith('data:')) {
-          uploadedUrl = await uploadDataUrlDocument(f.name, uploadedUrl, f.type);
+          uploadedUrl = await uploadDataUrlDocument(f.name, uploadedUrl, f.type, targetRef);
         }
 
         if (!uploadedUrl) {
@@ -1364,12 +1385,46 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 <div className="flex flex-col sm:flex-row gap-2">
                   <label
                     htmlFor="ca-doc-upload"
-                    className="flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-[#FF5500] hover:from-red-500 hover:to-[#FF6B1A] text-white rounded-xl text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-2 shadow-md shadow-red-600/20 active:scale-98"
+                    className={`flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-[#FF5500] hover:from-red-500 hover:to-[#FF6B1A] text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-md shadow-red-600/20 ${
+                      isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer active:scale-98'
+                    }`}
                   >
-                    <Plus className="w-4 h-4" />
-                    <span>➕ Add New PDF (নতুন পিডিএফ যোগ করুন)</span>
+                    {isUploadingFiles ? (
+                      <>
+                        <RotateCcw className="w-4 h-4 animate-spin" />
+                        <span>Uploading to Firebase Storage...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-4 h-4" />
+                        <span>➕ Add New PDF (নতুন পিডিএফ যোগ করুন)</span>
+                      </>
+                    )}
                   </label>
                 </div>
+
+                {isUploadingFiles && (
+                  <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-800/50 text-blue-200 text-xs flex items-center gap-2">
+                    <RotateCcw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
+                    <span>Uploading file(s) to Firebase Storage...</span>
+                  </div>
+                )}
+
+                {formUploadError && (
+                  <div className="p-2.5 rounded-lg bg-red-950/40 border border-red-800/60 text-red-300 text-xs flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                      <span>{formUploadError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFormUploadError(null)}
+                      className="text-red-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 <p className="text-[11px] text-gray-400 leading-normal">
                   💡 <strong>Edit অপশন থেকে একাধিক পিডিএফ যুক্ত করুন:</strong> পূর্বে পোস্ট করা ডকুমেন্টে Edit-এ গিয়ে 'Add New PDF' চেপে ৭ বা ৮ টি পর্যন্ত পিডিএফ ফাইল বা স্ক্যান কপি যোগ করতে পারবেন।
@@ -1528,7 +1583,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
               </button>
               <button
                 type="submit"
-                disabled={isSavingPost}
+                disabled={isSavingPost || isUploadingFiles}
                 className="px-6 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white rounded-lg text-xs font-bold cursor-pointer shadow-lg shadow-red-600/30 transition-all flex items-center gap-2"
               >
                 {isSavingPost ? (

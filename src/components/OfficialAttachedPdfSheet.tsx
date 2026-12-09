@@ -1,7 +1,6 @@
 import React from 'react';
 import { ShieldCheck, CheckCircle2, FileText, Check, Award, Lock, ExternalLink, User } from 'lucide-react';
 import { UnifiedDocumentData } from './FullPdfDocumentViewer';
-import { isIdbPdfUrl, resolveIdbPdfBlobUrl } from '../utils/pdfIndexedDb';
 
 interface OfficialAttachedPdfSheetProps {
   document: UnifiedDocumentData;
@@ -23,33 +22,8 @@ export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> =
       ? document.featuredImageUrl
       : document.galleryImages?.find((img) => img && !img.includes('unsplash.com') && img !== '#');
 
-  const [resolvedCandidatePhoto, setResolvedCandidatePhoto] = React.useState<string>(
-    candidatePhoto && !isIdbPdfUrl(candidatePhoto) ? candidatePhoto : ''
-  );
-
-  React.useEffect(() => {
-    let active = true;
-    if (!candidatePhoto) {
-      setResolvedCandidatePhoto('');
-      return;
-    }
-    if (isIdbPdfUrl(candidatePhoto)) {
-      resolveIdbPdfBlobUrl(candidatePhoto)
-        .then((blobUrl) => {
-          if (active && blobUrl) setResolvedCandidatePhoto(blobUrl);
-        })
-        .catch(() => {});
-      return () => {
-        active = false;
-      };
-    }
-    setResolvedCandidatePhoto(candidatePhoto);
-    return () => {
-      active = false;
-    };
-  }, [candidatePhoto]);
-
-  const hasPhoto = Boolean(resolvedCandidatePhoto || candidatePhoto);
+  const resolvedCandidatePhoto = candidatePhoto || '';
+  const hasPhoto = Boolean(resolvedCandidatePhoto);
 
   const nameParts = (document.candidateName || 'Applicant').trim().split(/\s+/);
   const initials =

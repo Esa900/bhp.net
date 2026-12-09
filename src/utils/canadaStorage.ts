@@ -1,10 +1,27 @@
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  auth,
+  db,
+  OperationType,
+  handleFirestoreError,
+  signInAdminWithGoogle,
+  ensureAdminLockClaimed,
+} from '../firebase';
 import { AttachedDoc } from '../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig } from '../types/canada';
-import { setLargeItem } from './pdfIndexedDb';
 import { uploadDataUrlDocument } from './fileUpload';
+import {
+  canadaRecordToFirestoreDoc,
+  deleteAllCountryDocumentsFromFirestore,
+  deleteDocumentFromFirestore,
+  fetchDocumentsByCountryFromFirestore,
+  firestoreDocToCanadaRecord,
+  saveDocumentRecordToFirestore,
+} from './documentsFirestore';
 
-export const CANADA_STORAGE_KEY = 'bhp_canada_documents';
 export const CANADA_DOCUMENTS_UPDATED_EVENT = 'bhp_canada_documents_updated';
+export const CANADA_MENU_CONFIGS_UPDATED_EVENT = 'bhp_canada_menu_configs_updated';
+const CANADA_MENU_DOC_ID = 'canada_menu';
 
 export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
   {
@@ -119,115 +136,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
   },
 ];
 
-export const INITIAL_CANADA_DOCUMENTS: CanadaDocumentRecord[] = [
-  {
-    id: 'ca-doc-egp56',
-    categoryType: 'work-permit-pending',
-    mainTitle: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER',
-    subMenu: 'Work Permit Documents Pending See',
-    tinOrRef: 'EGP56RU55H',
-    referenceNo: 'EGP56RU55H',
-    idNumber: 'EGP56RU55H',
-    verificationIdNo: 'VRF-CAN-56RU55',
-    transitionIdNo: 'VFS-CAN-56RU55',
-    candidateName: 'MD IBRAHIM KHALIL MOZUMDER',
-    passportNumber: 'A99014322',
-    nationality: 'Bangladeshi',
-    dateOfBirth: '1990-06-15',
-    jobTitle: 'Commercial Transport & Heavy Mobile Equipment Operator',
-    employerName: 'BHP Canada Operations Ltd',
-    workLocation: 'Calgary, Alberta, Canada',
-    hourlyWageOrSalary: '$38.50 CAD / hr',
-    workingHours: '40 hrs / week',
-    status: 'Verified',
-    issueDate: '2026-03-02',
-    expiryDate: '2029-03-01',
-    officialDocNumber: 'WP-IRCC-EGP56RU55H',
-    lmiaNumber: 'LMIA-CA-56RU55',
-    documentFileName: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER.pdf',
-    documentFileUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-    notes: 'Application for a Work Permit (D Category). Verified and endorsed by BHP Canada & IRCC.',
-    createdAt: '2026-03-02T10:00:00.000Z',
-    attachedDocuments: [
-      {
-        id: 'att-ca-egp56-pdf',
-        name: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER.pdf',
-        size: '737 KB',
-        type: 'pdf',
-        dataUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-        sectionTag: 'Work Permit Documents (ওয়ার্ক পারমিট)',
-        isPrimary: true,
-        uploadDate: '2026-03-02',
-      },
-      {
-        id: 'att-ca-egp56-offer',
-        name: 'BHP_Official_Offer_Letter_and_Employment_Contract.pdf',
-        size: '450 KB',
-        type: 'pdf',
-        dataUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-        sectionTag: 'Job Confirmation & Offer Letter (অফার লেটার)',
-        isPrimary: false,
-        uploadDate: '2026-03-02',
-      },
-    ],
-  },
-  {
-    id: 'ca-doc-5',
-    categoryType: 'work-permit-pending',
-    mainTitle: 'Work Permit Documents Pending',
-    subMenu: 'Work Permit Documents Pending See',
-    referenceNo: 'WPD-CAN-55102',
-    tinOrRef: 'WPD-CAN-55102',
-    idNumber: 'WPD-CAN-55102',
-    verificationIdNo: 'VRF-CAN-55102',
-    transitionIdNo: 'VFS-CAN-55102',
-    candidateName: 'Kazi Farhan Ahmed',
-    passportNumber: 'B77410299',
-    nationality: 'Bangladeshi',
-    dateOfBirth: '1993-07-28',
-    jobTitle: 'Commercial Transport Driver',
-    employerName: 'Trans-Canada Logistics Group',
-    workLocation: 'Calgary, Alberta, Canada',
-    hourlyWageOrSalary: '$36.50 CAD / hr',
-    workingHours: '44 hrs / week',
-    status: 'Pending',
-    issueDate: '2026-03-02',
-    expiryDate: '2028-03-01',
-    officialDocNumber: 'WP-IRCC-55102',
-    lmiaNumber: 'LMIA-AB-771204',
-    documentFileName: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER.pdf',
-    documentFileUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-    notes: 'Final statutory work permit issuance under processing by IRCC Edmonton processing centre.',
-    createdAt: '2026-03-02T16:20:00.000Z',
-    attachedDocuments: [
-      {
-        id: 'att-ca-wpd55102-pdf',
-        name: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER.pdf',
-        size: '737 KB',
-        type: 'pdf',
-        dataUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-        sectionTag: 'Work Permit Documents (ওয়ার্ক পারমিট)',
-        isPrimary: true,
-        uploadDate: '2026-03-02',
-      },
-    ],
-  },
-];
-
-export const isDemoCanadaDoc = (c: Partial<CanadaDocumentRecord>): boolean => {
-  if (!c || !c.id) return false;
-  return (
-    c.id === 'ca-doc-1' ||
-    c.id === 'ca-doc-2' ||
-    c.id === 'ca-doc-3' ||
-    c.id === 'ca-doc-4' ||
-    c.candidateName === 'Mohammad Rafiqul Islam' ||
-    c.candidateName === 'Tanvir Hossain Chowdhury' ||
-    c.candidateName === 'Shahidul Alam' ||
-    c.candidateName === 'Nusrat Jahan'
-  );
-};
-
+let canadaMemoryCache: CanadaDocumentRecord[] = [];
+let canadaMenuMemoryCache: CanadaMenuItemConfig[] = [...CANADA_MENU_CONFIGS];
 let canadaMutationEpoch = 0;
 
 export function bumpCanadaMutationEpoch(): number {
@@ -235,145 +145,68 @@ export function bumpCanadaMutationEpoch(): number {
   return canadaMutationEpoch;
 }
 
+function updateMemoryCanadaCache(docs: CanadaDocumentRecord[]) {
+  canadaMemoryCache = Array.isArray(docs) ? docs : [];
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(CANADA_DOCUMENTS_UPDATED_EVENT, { detail: canadaMemoryCache })
+    );
+  }
+}
+
 export function setCanadaDocumentsCache(docs: CanadaDocumentRecord[], bumpEpoch = true): void {
   if (bumpEpoch) {
     canadaMutationEpoch += 1;
   }
-  const cleaned = (Array.isArray(docs) ? docs : []).filter((d: CanadaDocumentRecord) => d && !isDemoCanadaDoc(d));
-  updateLocalCanadaCache(cleaned);
-}
-
-/**
- * Fetch latest Canada documents from server with SMART TWO-WAY MERGE.
- * Preserves locally created Canada documents and syncs missing documents to and from the server.
- */
-export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRecord[]> {
-  if (typeof window === 'undefined') return getStoredCanadaDocuments();
-
-  const startEpoch = canadaMutationEpoch;
-  const local = getStoredCanadaDocuments();
-
-  const expressRes = await fetch('/api/canada-documents', { cache: 'no-store' })
-    .then(async (res) => (res.ok ? await res.json().catch(() => null) : null))
-    .catch(() => null);
-
-  if (canadaMutationEpoch !== startEpoch) {
-    return getStoredCanadaDocuments();
-  }
-
-  const expressDocs: CanadaDocumentRecord[] | null =
-    expressRes && Array.isArray(expressRes.documents) ? expressRes.documents : null;
-  const deletedIdsSet = new Set<string>(
-    expressRes && Array.isArray(expressRes.deletedIds) ? expressRes.deletedIds : []
-  );
-
-  if (!expressDocs) {
-    return local;
-  }
-
-  const mergedMap = new Map<string, CanadaDocumentRecord>();
-  expressDocs.forEach((rec) => {
-    if (!rec || !rec.id || isDemoCanadaDoc(rec) || deletedIdsSet.has(rec.id)) return;
-    const prev = mergedMap.get(rec.id);
-    if (!prev || Number(rec.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
-      mergedMap.set(rec.id, rec);
-    }
-  });
-
-  local.forEach((rec) => {
-    if (!rec || !rec.id || isDemoCanadaDoc(rec) || deletedIdsSet.has(rec.id)) return;
-    if (!mergedMap.has(rec.id)) {
-      mergedMap.set(rec.id, rec);
-    }
-  });
-
-  const mergedList = Array.from(mergedMap.values());
-  updateLocalCanadaCache(mergedList);
-
-  const expressById = new Map(expressDocs.map((d) => [d.id, d]));
-  const docsNeedingExpressPush = mergedList.filter((d) => {
-    const ex = expressById.get(d.id);
-    return !ex || Number(d.updatedAt || 0) > Number(ex.updatedAt || 0);
-  });
-  if (docsNeedingExpressPush.length > 0) {
-    Promise.allSettled(
-      docsNeedingExpressPush.map((doc) =>
-        fetch('/api/canada-documents/upsert', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ document: doc }),
-        })
-      )
-    ).catch(() => {});
-  }
-
-  return mergedList;
-}
-
-// Auto-sync on startup
-if (typeof window !== 'undefined') {
-  setTimeout(() => {
-    syncCanadaDocumentsFromServer().catch(() => {});
-    syncCanadaMenuConfigsFromServer().catch(() => {});
-  }, 120);
+  updateMemoryCanadaCache(docs);
 }
 
 export function getStoredCanadaDocuments(): CanadaDocumentRecord[] {
-  if (typeof window !== 'undefined' && Array.isArray((window as any).__bhp_canada_documents_cache)) {
-    const cached = (window as any).__bhp_canada_documents_cache.filter((d: CanadaDocumentRecord) => d && !isDemoCanadaDoc(d));
-    (window as any).__bhp_canada_documents_cache = cached;
-    return cached;
-  }
-
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CANADA_STORAGE_KEY) : null;
-    if (raw !== null) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const cleaned = parsed.filter((d: CanadaDocumentRecord) => d && !isDemoCanadaDoc(d));
-        if (typeof window !== 'undefined') {
-          (window as any).__bhp_canada_documents_cache = cleaned;
-        }
-        return cleaned;
-      }
-    }
-  } catch (err) {
-    console.error('Failed to read Canada documents from localStorage:', err);
-  }
-
-  // Seed default only if key has never been initialized
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CANADA_STORAGE_KEY, JSON.stringify(INITIAL_CANADA_DOCUMENTS));
-    }
-    if (typeof window !== 'undefined') {
-      (window as any).__bhp_canada_documents_cache = INITIAL_CANADA_DOCUMENTS;
-    }
-  } catch (e) {
-    console.error(e);
-  }
-  return INITIAL_CANADA_DOCUMENTS;
+  return canadaMemoryCache;
 }
 
-async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promise<CanadaDocumentRecord> {
-  const cleanDoc: CanadaDocumentRecord = { ...doc };
+export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRecord[]> {
+  const startEpoch = canadaMutationEpoch;
+  try {
+    const rawDocs = await fetchDocumentsByCountryFromFirestore('canada');
+    if (canadaMutationEpoch !== startEpoch) {
+      return canadaMemoryCache;
+    }
+    const mapped = rawDocs.map(firestoreDocToCanadaRecord);
+    updateMemoryCanadaCache(mapped);
+    return mapped;
+  } catch (err) {
+    console.warn('Firestore Canada documents sync notice:', err);
+    return canadaMemoryCache;
+  }
+}
+
+async function sanitizeAndUploadCanadaDocFiles(docRec: CanadaDocumentRecord): Promise<CanadaDocumentRecord> {
+  const cleanDoc: CanadaDocumentRecord = { ...docRec };
+  const refKey = (cleanDoc.referenceNo || cleanDoc.tinOrRef || cleanDoc.idNumber || cleanDoc.id || '').trim();
 
   if (cleanDoc.candidatePhotoUrl && cleanDoc.candidatePhotoUrl.startsWith('data:')) {
-    cleanDoc.candidatePhotoUrl = await uploadDataUrlDocument('candidate_photo.png', cleanDoc.candidatePhotoUrl, 'image');
+    cleanDoc.candidatePhotoUrl = await uploadDataUrlDocument(
+      'candidate_photo.png',
+      cleanDoc.candidatePhotoUrl,
+      'image',
+      refKey
+    );
   }
 
   if (cleanDoc.documentFileUrl && cleanDoc.documentFileUrl.startsWith('data:')) {
     cleanDoc.documentFileUrl = await uploadDataUrlDocument(
       cleanDoc.documentFileName || 'Canada_Document.pdf',
       cleanDoc.documentFileUrl,
-      'pdf'
+      'pdf',
+      refKey
     );
   }
 
   if (cleanDoc.attachedDocuments && cleanDoc.attachedDocuments.length > 0) {
     const cleanAttached = await Promise.all(
       cleanDoc.attachedDocuments.map(async (att) => {
-        const fallbackSection = att.sectionTag || cleanDoc.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)';
+        const fallbackSection = att.sectionTag || cleanDoc.mainTitle || 'Canada Work Permit Documents';
         const isPdf =
           att.type === 'pdf' ||
           att.name.toLowerCase().endsWith('.pdf') ||
@@ -384,7 +217,8 @@ async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promi
           const uploadedUrl = await uploadDataUrlDocument(
             att.name || 'Attached_Document.pdf',
             att.dataUrl,
-            nextType
+            nextType,
+            refKey
           );
           return {
             ...att,
@@ -406,79 +240,27 @@ async function sanitizeAndUploadCanadaDocFiles(doc: CanadaDocumentRecord): Promi
   return cleanDoc;
 }
 
-function updateLocalCanadaCache(docs: CanadaDocumentRecord[]) {
-  if (typeof window !== 'undefined') {
-    (window as any).__bhp_canada_documents_cache = docs;
-  }
-  setLargeItem(CANADA_STORAGE_KEY, docs).catch((err) => {
-    console.warn('IndexedDB save warning for canada docs:', err);
-  });
-  try {
-    localStorage.setItem(CANADA_STORAGE_KEY, JSON.stringify(docs));
-  } catch (err) {
-    console.warn('LocalStorage quota reached for canada docs; preserved in IndexedDB.');
-  }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(CANADA_DOCUMENTS_UPDATED_EVENT, { detail: docs }));
-    window.dispatchEvent(new Event('storage'));
-  }
-}
-
-export async function upsertCanadaDocumentAsync(doc: CanadaDocumentRecord): Promise<CanadaDocumentRecord[]> {
+export async function upsertCanadaDocumentAsync(
+  docRec: CanadaDocumentRecord
+): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
-  const sanitized = {
-    ...(await sanitizeAndUploadCanadaDocFiles(doc)),
+  const sanitized: CanadaDocumentRecord = {
+    ...(await sanitizeAndUploadCanadaDocFiles(docRec)),
     updatedAt: Date.now(),
   };
-  const current = getStoredCanadaDocuments();
-  const idx = current.findIndex((d) => d.id === sanitized.id);
-  let nextList =
+
+  await saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(sanitized, uid));
+
+  const idx = canadaMemoryCache.findIndex((d) => d.id === sanitized.id);
+  const nextList =
     idx !== -1
-      ? current.map((d, i) => (i === idx ? { ...d, ...sanitized } : d))
-      : [sanitized, ...current];
+      ? canadaMemoryCache.map((d, i) => (i === idx ? { ...d, ...sanitized } : d))
+      : [sanitized, ...canadaMemoryCache];
 
-  updateLocalCanadaCache(nextList);
-
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/api/canada-documents/upsert', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ document: sanitized }),
-      });
-      if (res.ok) {
-        const json = await res.json().catch(() => null);
-        if (json && Array.isArray(json.documents)) {
-          canadaMutationEpoch += 1;
-          const expressMap = new Map<string, CanadaDocumentRecord>();
-          nextList.forEach((d) => expressMap.set(d.id, d));
-          json.documents.forEach((d: CanadaDocumentRecord) => {
-            if (!d?.id || isDemoCanadaDoc(d)) return;
-            const prev = expressMap.get(d.id);
-            if (!prev || Number(d.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
-              expressMap.set(d.id, d);
-            }
-          });
-          nextList = Array.from(expressMap.values());
-          updateLocalCanadaCache(nextList);
-        }
-      } else if (res.status !== 404) {
-        const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.error || `Save failed (HTTP ${res.status})`);
-      }
-    } catch (err: any) {
-      if (err?.name !== 'TypeError') {
-        throw err;
-      }
-    }
-  }
-
+  updateMemoryCanadaCache(nextList);
   return nextList;
 }
 
-/**
- * Attach a new PDF directly to a Canada client record
- */
 export async function addAttachedDocToCanadaAsync(params: {
   docId: string;
   referenceNo?: string;
@@ -488,7 +270,8 @@ export async function addAttachedDocToCanadaAsync(params: {
   doc: AttachedDoc;
 }): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
-  const { docId, referenceNo, candidateName, passportNumber, fullDocument, doc: rawNewDoc } = params;
+  const { docId, referenceNo, fullDocument, doc: rawNewDoc } = params;
+  const refKey = (referenceNo || fullDocument?.referenceNo || fullDocument?.tinOrRef || docId).trim();
 
   let sanitizedNewDoc: AttachedDoc = { ...rawNewDoc };
   const resolvedAttType =
@@ -497,132 +280,72 @@ export async function addAttachedDocToCanadaAsync(params: {
     const uploadedUrl = await uploadDataUrlDocument(
       sanitizedNewDoc.name || 'Attached_Document.pdf',
       sanitizedNewDoc.dataUrl,
-      resolvedAttType
+      resolvedAttType,
+      refKey
     );
     sanitizedNewDoc = { ...sanitizedNewDoc, dataUrl: uploadedUrl };
   }
 
   const cleanFullDocument = fullDocument ? await sanitizeAndUploadCanadaDocFiles(fullDocument) : undefined;
+  const baseRecord =
+    canadaMemoryCache.find((d) => d.id === docId) ||
+    cleanFullDocument;
 
-  const current = getStoredCanadaDocuments();
-  let targetIdx = current.findIndex((d) => d.id === docId);
-  if (targetIdx === -1 && cleanFullDocument) {
-    current.unshift(cleanFullDocument);
-    targetIdx = 0;
+  if (!baseRecord) {
+    throw new Error('Target Canada record was not found.');
   }
 
-  let updatedRecord: CanadaDocumentRecord | null = null;
-  let nextList = [...current];
-  if (targetIdx !== -1) {
-    const existing = await sanitizeAndUploadCanadaDocFiles(current[targetIdx]);
-    const existingAttached = Array.isArray(existing.attachedDocuments) ? [...existing.attachedDocuments] : [];
-    if (sanitizedNewDoc.isPrimary) {
-      existingAttached.forEach((d) => {
-        d.isPrimary = false;
-      });
-    }
-    const filtered = existingAttached.filter((d) => d.id !== sanitizedNewDoc.id);
-    const orderedAttached = sanitizedNewDoc.isPrimary
-      ? [sanitizedNewDoc, ...filtered]
-      : [...filtered, sanitizedNewDoc];
-    updatedRecord = {
-      ...existing,
-      attachedDocuments: orderedAttached,
-      documentFileName:
-        sanitizedNewDoc.isPrimary || !existing.documentFileUrl ? sanitizedNewDoc.name : existing.documentFileName,
-      documentFileUrl:
-        sanitizedNewDoc.isPrimary || !existing.documentFileUrl ? sanitizedNewDoc.dataUrl : existing.documentFileUrl,
-      updatedAt: Date.now(),
-    };
-    nextList = current.map((d, i) => (i === targetIdx ? updatedRecord! : d));
-    updateLocalCanadaCache(nextList);
-  }
-
-  try {
-    const addRes = await fetch('/api/canada-documents/add-attached-doc', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        docId,
-        referenceNo,
-        candidateName,
-        passportNumber,
-        fullDocument: updatedRecord || cleanFullDocument,
-        doc: sanitizedNewDoc,
-      }),
+  const existingAttached = Array.isArray(baseRecord.attachedDocuments) ? [...baseRecord.attachedDocuments] : [];
+  if (sanitizedNewDoc.isPrimary) {
+    existingAttached.forEach((d) => {
+      d.isPrimary = false;
     });
-    const addJson = await addRes.json().catch(() => ({}));
-    if (addRes.ok && Array.isArray(addJson.documents)) {
-      canadaMutationEpoch += 1;
-      nextList = addJson.documents;
-      updateLocalCanadaCache(nextList);
-    } else if (!addRes.ok && addRes.status !== 404) {
-      throw new Error(addJson?.error || `Database save failed (HTTP ${addRes.status})`);
-    }
-  } catch (err: any) {
-    if (err?.name !== 'TypeError') {
-      throw err;
-    }
   }
+  const filtered = existingAttached.filter((d) => d.id !== sanitizedNewDoc.id);
+  const orderedAttached = sanitizedNewDoc.isPrimary
+    ? [sanitizedNewDoc, ...filtered]
+    : [...filtered, sanitizedNewDoc];
 
-  return nextList;
+  const updatedRecord: CanadaDocumentRecord = {
+    ...baseRecord,
+    attachedDocuments: orderedAttached,
+    documentFileName:
+      sanitizedNewDoc.isPrimary || !baseRecord.documentFileUrl ? sanitizedNewDoc.name : baseRecord.documentFileName,
+    documentFileUrl:
+      sanitizedNewDoc.isPrimary || !baseRecord.documentFileUrl ? sanitizedNewDoc.dataUrl : baseRecord.documentFileUrl,
+    updatedAt: Date.now(),
+  };
+
+  return await upsertCanadaDocumentAsync(updatedRecord);
 }
 
 export async function saveCanadaDocumentsAsync(docs: CanadaDocumentRecord[]): Promise<boolean> {
   canadaMutationEpoch += 1;
-  const sanitizedDocs = await Promise.all(docs.map(sanitizeAndUploadCanadaDocFiles));
-  updateLocalCanadaCache(sanitizedDocs);
-
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/api/canada-documents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sanitizedDocs),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json.documents)) {
-          canadaMutationEpoch += 1;
-          updateLocalCanadaCache(json.documents);
-        }
-      }
-      return res.ok;
-    } catch (err) {
-      console.warn('Failed to push Canada documents to server API:', err);
-      return false;
-    }
-  }
+  await Promise.all(docs.map((d) => upsertCanadaDocumentAsync(d)));
   return true;
 }
 
 export function saveCanadaDocuments(docs: CanadaDocumentRecord[]): void {
   saveCanadaDocumentsAsync(docs).catch((err) => {
-    console.warn('Background server push error for canada docs:', err);
+    console.warn('Firestore save Canada documents error:', err);
   });
 }
 
 export async function deleteAllCanadaDocumentsAsync(): Promise<void> {
   canadaMutationEpoch += 1;
-  updateLocalCanadaCache([]);
-  if (typeof window !== 'undefined') {
-    try {
-      await fetch('/api/canada-documents/delete-all', { method: 'POST' });
-    } catch (err) {
-      console.warn('Failed to delete all canada docs on server:', err);
-    }
-  }
+  await deleteAllCountryDocumentsFromFirestore('canada');
+  updateMemoryCanadaCache([]);
 }
 
 export function deleteAllCanadaDocuments(): void {
   deleteAllCanadaDocumentsAsync().catch((err) => {
-    console.warn('Background delete all canada docs error:', err);
+    console.warn('Firestore delete all Canada docs error:', err);
   });
 }
 
-export function addCanadaDocument(doc: Omit<CanadaDocumentRecord, 'id' | 'createdAt'>): CanadaDocumentRecord {
+export function addCanadaDocument(docRec: Omit<CanadaDocumentRecord, 'id' | 'createdAt'>): CanadaDocumentRecord {
   const newRecord: CanadaDocumentRecord = {
-    ...doc,
+    ...docRec,
     id: `ca-doc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
     createdAt: new Date().toISOString(),
   };
@@ -631,99 +354,60 @@ export function addCanadaDocument(doc: Omit<CanadaDocumentRecord, 'id' | 'create
 }
 
 export function updateCanadaDocument(id: string, updates: Partial<CanadaDocumentRecord>): CanadaDocumentRecord | null {
-  const current = getStoredCanadaDocuments();
-  const index = current.findIndex((d) => d.id === id);
-  if (index === -1) return null;
-  const updatedRecord = { ...current[index], ...updates };
+  const existing = canadaMemoryCache.find((d) => d.id === id);
+  if (!existing) return null;
+  const updatedRecord = { ...existing, ...updates };
   upsertCanadaDocumentAsync(updatedRecord).catch(console.error);
   return updatedRecord;
 }
 
 export async function deleteCanadaDocumentAsync(id: string): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
-  const current = getStoredCanadaDocuments();
-  const filtered = current.filter((d) => d.id !== id);
-  updateLocalCanadaCache(filtered);
-
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch(`/api/canada-documents/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json.documents)) {
-          canadaMutationEpoch += 1;
-          updateLocalCanadaCache(json.documents);
-          return json.documents;
-        }
-      }
-    } catch (err) {
-      console.warn('Server delete canada doc error:', err);
-    }
-  }
+  await deleteDocumentFromFirestore(id);
+  const filtered = canadaMemoryCache.filter((d) => d.id !== id);
+  updateMemoryCanadaCache(filtered);
   return filtered;
 }
 
 export function deleteCanadaDocument(id: string): boolean {
-  const current = getStoredCanadaDocuments();
-  const exists = current.some((d) => d.id === id);
+  const exists = canadaMemoryCache.some((d) => d.id === id);
   deleteCanadaDocumentAsync(id).catch(console.error);
   return exists;
 }
 
 export function resetCanadaDocuments(): void {
-  saveCanadaDocuments(INITIAL_CANADA_DOCUMENTS);
+  deleteAllCanadaDocuments();
 }
 
-/**
- * Searches across Canada documents using query term matching against any key
- */
 export function searchCanadaDocument(
-  query: string,
+  queryStr: string,
   categoryType?: CanadaMenuItemConfig['id']
 ): CanadaDocumentRecord | null {
-  const clean = query.trim().toLowerCase().replace(/[-\s_./#:]/g, '');
+  const clean = queryStr.trim().toLowerCase().replace(/[-\s_./#:]/g, '');
   if (!clean) return null;
 
-  const docs = getStoredCanadaDocuments();
-
-  // If a category was specified, try matching within that category first
+  const docs = canadaMemoryCache;
   if (categoryType) {
     const catDocs = docs.filter((d) => d.categoryType === categoryType);
     for (const d of catDocs) {
-      if (matchesCanadaRecord(d, clean, query)) {
+      if (matchesCanadaRecord(d, clean, queryStr)) {
         return d;
       }
     }
   }
-
-  // Fallback: search all records
   for (const d of docs) {
-    if (matchesCanadaRecord(d, clean, query)) {
+    if (matchesCanadaRecord(d, clean, queryStr)) {
       return d;
     }
   }
-
   return null;
 }
 
 function matchesCanadaRecord(d: CanadaDocumentRecord, clean: string, rawQuery: string): boolean {
-  const digitsQuery = clean.replace(/\D/g, '');
-
   const matchesField = (val?: string) => {
     if (!val) return false;
     const cleanVal = val.toLowerCase().replace(/[-\s_./#:]/g, '');
-    if (cleanVal.includes(clean) || clean.includes(cleanVal)) {
-      return true;
-    }
-    if (digitsQuery && digitsQuery.length >= 3) {
-      const valDigits = cleanVal.replace(/\D/g, '');
-      if (valDigits && (valDigits === digitsQuery || valDigits.includes(digitsQuery) || digitsQuery.includes(valDigits))) {
-        return true;
-      }
-    }
-    return false;
+    return cleanVal === clean || (clean.length >= 4 && cleanVal.includes(clean));
   };
 
   return (
@@ -736,158 +420,93 @@ function matchesCanadaRecord(d: CanadaDocumentRecord, clean: string, rawQuery: s
     matchesField(d.lmiaNumber) ||
     matchesField(d.passportNumber) ||
     matchesField(d.id) ||
-    matchesField(d.mainTitle) ||
-    matchesField(d.subMenu) ||
-    (Boolean(d.candidateName) && (
-      d.candidateName.toLowerCase().includes(rawQuery.toLowerCase()) ||
-      d.candidateName.toLowerCase().replace(/[-\s_./#:]/g, '').includes(clean)
-    ))
+    Boolean(d.candidateName && d.candidateName.toLowerCase().includes(rawQuery.toLowerCase()))
   );
 }
 
 // ==========================================
-// Canada 3-Line Menu Categories (Right Drawer)
+// Canada 3-Line Menu Categories (Firestore menu_configs/canada_menu)
 // ==========================================
 
-export const CANADA_MENU_CONFIGS_KEY = 'bhp_canada_menu_configs_v2';
-export const CANADA_MENU_CONFIGS_UPDATED_EVENT = 'bhp_canada_menu_configs_updated';
-const CANADA_MENU_PAPER_MERGED_KEY = 'bhp_canada_menu_paper_v1_merged';
-
-function mergeBuiltInCanadaMenusOnce(items: CanadaMenuItemConfig[]): {
-  merged: CanadaMenuItemConfig[];
-  didMerge: boolean;
-} {
-  if (typeof localStorage === 'undefined') {
-    return { merged: items, didMerge: false };
-  }
-  const alreadyMerged = localStorage.getItem(CANADA_MENU_PAPER_MERGED_KEY) === '1';
-  if (alreadyMerged) {
-    return { merged: items, didMerge: false };
-  }
-  const existingIds = new Set(items.map((c) => c.id));
-  const missingDefaults = CANADA_MENU_CONFIGS.filter((def) => !existingIds.has(def.id));
-  localStorage.setItem(CANADA_MENU_PAPER_MERGED_KEY, '1');
-  if (missingDefaults.length === 0) {
-    return { merged: items, didMerge: false };
-  }
-  return { merged: [...items, ...missingDefaults], didMerge: true };
-}
-
 export function getStoredCanadaMenuConfigs(): CanadaMenuItemConfig[] {
-  try {
-    const raw = localStorage.getItem(CANADA_MENU_CONFIGS_KEY);
-    if (!raw) {
-      localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(CANADA_MENU_CONFIGS));
-      localStorage.setItem(CANADA_MENU_PAPER_MERGED_KEY, '1');
-      return CANADA_MENU_CONFIGS;
-    }
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      const { merged, didMerge } = mergeBuiltInCanadaMenusOnce(parsed);
-      if (didMerge) {
-        localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(merged));
-      }
-      return merged;
-    }
-  } catch (err) {
-    console.warn('Failed to parse stored canada menu configs:', err);
-  }
-  return CANADA_MENU_CONFIGS;
+  return canadaMenuMemoryCache;
 }
-
-let canadaMenuMutationEpoch = 0;
-const CANADA_MENU_DIRTY_KEY = 'bhp_canada_menu_configs_dirty_v1';
 
 export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemConfig[]> {
-  if (typeof window === 'undefined') return getStoredCanadaMenuConfigs();
-  const startEpoch = canadaMenuMutationEpoch;
-
   try {
-    const res = await fetch('/api/canada-menu-items', { cache: 'no-store' });
-    if (canadaMenuMutationEpoch !== startEpoch) {
-      return getStoredCanadaMenuConfigs();
-    }
-    if (res.ok) {
-      const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (ct.includes('application/json')) {
-        const data = await res.json();
-        if (data && Array.isArray(data.items) && data.items.length > 0) {
-          const existingIds = new Set((data.items as CanadaMenuItemConfig[]).map((i) => i.id));
-          const missing = CANADA_MENU_CONFIGS.filter((def) => !existingIds.has(def.id));
-          const finalItems =
-            missing.length > 0 && localStorage.getItem(CANADA_MENU_PAPER_MERGED_KEY) !== '1'
-              ? [...data.items, ...missing]
-              : data.items;
-          localStorage.setItem(CANADA_MENU_PAPER_MERGED_KEY, '1');
-          localStorage.removeItem(CANADA_MENU_DIRTY_KEY);
-          const nextJson = JSON.stringify(finalItems);
-          if (localStorage.getItem(CANADA_MENU_CONFIGS_KEY) !== nextJson) {
-            localStorage.setItem(CANADA_MENU_CONFIGS_KEY, nextJson);
-            window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: finalItems }));
-          }
-          return finalItems;
+    const snap = await getDoc(doc(db, 'menu_configs', CANADA_MENU_DOC_ID));
+    if (snap.exists()) {
+      const data = snap.data();
+      if (Array.isArray(data.items) && data.items.length > 0) {
+        const existingIds = new Set((data.items as CanadaMenuItemConfig[]).map((i) => i.id));
+        const missingDefaults = CANADA_MENU_CONFIGS.filter((def) => !existingIds.has(def.id));
+        canadaMenuMemoryCache = missingDefaults.length > 0 ? [...data.items, ...missingDefaults] : data.items;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: canadaMenuMemoryCache })
+          );
         }
+        return canadaMenuMemoryCache;
       }
     }
   } catch (err) {
-    console.warn('Network sync for canada menu items skipped:', err);
+    console.warn('Canada menu configs Firestore sync notice:', err);
   }
+  return canadaMenuMemoryCache;
+}
 
-  return getStoredCanadaMenuConfigs();
+async function persistCanadaMenuConfigsToFirestore(configs: CanadaMenuItemConfig[]): Promise<void> {
+  const user = auth.currentUser || (await signInAdminWithGoogle());
+  await ensureAdminLockClaimed(user);
+
+  const docRef = doc(db, 'menu_configs', CANADA_MENU_DOC_ID);
+  try {
+    const snap = await getDoc(docRef);
+    const existingData = snap.exists() ? snap.data() : null;
+    await setDoc(docRef, {
+      configId: CANADA_MENU_DOC_ID,
+      items: configs.slice(0, 50),
+      isPublicMenu: true,
+      authorUid: existingData?.authorUid || user.uid,
+      createdAt: existingData?.createdAt || serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `menu_configs/${CANADA_MENU_DOC_ID}`);
+  }
 }
 
 export function saveStoredCanadaMenuConfigs(configs: CanadaMenuItemConfig[]): void {
-  canadaMenuMutationEpoch += 1;
-  try {
-    localStorage.setItem(CANADA_MENU_CONFIGS_KEY, JSON.stringify(configs));
-    localStorage.setItem(CANADA_MENU_DIRTY_KEY, '1');
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: configs }));
-      fetch('/api/canada-menu-items', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(configs),
-      })
-        .then((res) => {
-          canadaMenuMutationEpoch += 1;
-          if (res.ok) {
-            localStorage.removeItem(CANADA_MENU_DIRTY_KEY);
-          }
-        })
-        .catch((err) => console.warn('Failed to push canada menu items to server:', err));
-    }
-  } catch (err) {
-    console.error('Failed to save canada menu configs to localStorage:', err);
+  canadaMenuMemoryCache = configs;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: configs }));
   }
+  persistCanadaMenuConfigsToFirestore(configs).catch(console.error);
 }
 
-export function addStoredCanadaMenuConfig(newConfig: Omit<CanadaMenuItemConfig, 'id'> & { id?: string }): CanadaMenuItemConfig {
-  const current = getStoredCanadaMenuConfigs();
+export function addStoredCanadaMenuConfig(
+  newConfig: Omit<CanadaMenuItemConfig, 'id'> & { id?: string }
+): CanadaMenuItemConfig {
   const id = newConfig.id?.trim() || `ca-cat-${Date.now()}`;
   const config: CanadaMenuItemConfig = {
     ...newConfig,
     id,
   };
-  const updated = [...current, config];
-  saveStoredCanadaMenuConfigs(updated);
+  saveStoredCanadaMenuConfigs([...canadaMenuMemoryCache, config]);
   return config;
 }
 
 export function updateStoredCanadaMenuConfig(id: string, updates: Partial<CanadaMenuItemConfig>): boolean {
-  const current = getStoredCanadaMenuConfigs();
-  const idx = current.findIndex((c) => c.id === id);
+  const idx = canadaMenuMemoryCache.findIndex((c) => c.id === id);
   if (idx === -1) return false;
-
-  const updated = current.map((item, i) => (i === idx ? { ...item, ...updates } : item));
+  const updated = canadaMenuMemoryCache.map((item, i) => (i === idx ? { ...item, ...updates } : item));
   saveStoredCanadaMenuConfigs(updated);
   return true;
 }
 
 export function deleteStoredCanadaMenuConfig(id: string): boolean {
-  const current = getStoredCanadaMenuConfigs();
-  const filtered = current.filter((c) => c.id !== id);
-  if (filtered.length === current.length) return false;
-
+  const filtered = canadaMenuMemoryCache.filter((c) => c.id !== id);
+  if (filtered.length === canadaMenuMemoryCache.length) return false;
   saveStoredCanadaMenuConfigs(filtered);
   return true;
 }
@@ -896,4 +515,3 @@ export function resetStoredCanadaMenuConfigs(): CanadaMenuItemConfig[] {
   saveStoredCanadaMenuConfigs(CANADA_MENU_CONFIGS);
   return CANADA_MENU_CONFIGS;
 }
-

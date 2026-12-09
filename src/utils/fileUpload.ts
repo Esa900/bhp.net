@@ -1,14 +1,15 @@
-import { saveBinaryFileToIndexedDb } from './pdfIndexedDb';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { auth, storage, ensureAdminLockClaimed, signInAdminWithGoogle } from '../firebase';
 
 export interface UploadedFileResult {
   fileUrl: string;
   fileName: string;
   type: 'pdf' | 'image' | 'other';
   sizeStr: string;
+  storagePath: string;
 }
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-const MAX_BASE64_FALLBACK_BYTES = 20 * 1024 * 1024;
 
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
@@ -65,71 +66,83 @@ export async function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mimeType: string } | null {
-  try {
-    const commaIdx = dataUrl.indexOf(',');
-    if (commaIdx === -1) return null;
-    const header = dataUrl.slice(0, commaIdx);
-    const mimeMatch = header.match(/^data:([^;]+);/i);
-    const mimeType = mimeMatch?.[1] || 'application/pdf';
-    const base64 = dataUrl.slice(commaIdx + 1).replace(/[\s\r\n]+/g, '');
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return { bytes, mimeType };
-  } catch {
-    return null;
+function dataUrlToUint8Array(dataUrl: string): { bytes: Uint8Array; mimeType: string } {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    throw new Error('Invalid file data URI');
+  }
+  const header = dataUrl.slice(0, commaIdx);
+  const mimeMatch = header.match(/^data:([^;]+);/i);
+  const mimeType = mimeMatch?.[1] || 'application/pdf';
+  const base64 = dataUrl.slice(commaIdx + 1).replace(/[\s\r\n]+/g, '');
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { bytes, mimeType };
+}
+
+function sanitizeStorageSegment(input: string, fallback: string): string {
+  const cleaned = (input || '')
+    .trim()
+    .replace(/[/\\]+/g, '_')
+    .replace(/^\.+/, '')
+    .replace(/[^a-zA-Z0-9._\-() ]+/g, '_')
+    .replace(/\s+/g, '_');
+  return cleaned || fallback;
+}
+
+function buildStorageObjectPath(referenceNo: string | undefined, fileName: string): string {
+  const cleanRef = sanitizeStorageSegment(referenceNo || `DOC_${Date.now()}`, `DOC_${Date.now()}`);
+  const cleanName = sanitizeStorageSegment(fileName || 'document.pdf', 'document.pdf');
+  return `documents/${cleanRef}_${cleanName}`;
+}
+
+async function ensureAdminStorageAuth(): Promise<void> {
+  if (!auth.currentUser) {
+    await signInAdminWithGoogle();
+  } else {
+    await ensureAdminLockClaimed(auth.currentUser);
   }
 }
 
 export async function uploadDataUrlDocument(
   fileName: string,
   dataUrl: string,
-  explicitType?: 'pdf' | 'image' | 'other'
+  explicitType?: 'pdf' | 'image' | 'other',
+  referenceNo?: string
 ): Promise<string> {
-  const docType = explicitType || inferDocumentType(fileName);
+  if (!dataUrl || !dataUrl.startsWith('data:')) {
+    return dataUrl;
+  }
 
-  // Upload directly to Express server storage (with IndexedDB offline fallback)
+  await ensureAdminStorageAuth();
+
+  const docType = explicitType || inferDocumentType(fileName);
+  const { bytes, mimeType } = dataUrlToUint8Array(dataUrl);
+  const resolvedMime =
+    mimeType === 'application/octet-stream' && docType === 'pdf' ? 'application/pdf' : mimeType;
+
+  const storagePath = buildStorageObjectPath(referenceNo, fileName || 'document.pdf');
+  const storageRef = ref(storage, storagePath);
+
   try {
-    const upRes = await fetch('/api/upload-file', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fileName: fileName || 'document.pdf',
-        fileData: dataUrl,
-        type: docType,
-      }),
+    await uploadBytes(storageRef, bytes, {
+      contentType: resolvedMime,
     });
-    const ct = (upRes.headers.get('content-type') || '').toLowerCase();
-    const payload = ct.includes('application/json') ? await upRes.json().catch(() => null) : null;
-    if (upRes.ok && payload?.fileUrl) {
-      return payload.fileUrl;
-    }
-    if (upRes.status === 404) {
-      const decoded = dataUrlToBytes(dataUrl);
-      if (decoded && decoded.bytes.length > 0) {
-        return await saveBinaryFileToIndexedDb(decoded.bytes, fileName || 'document.pdf', decoded.mimeType, docType);
-      }
-      return dataUrl;
-    }
-    throw new Error(payload?.error || `Upload failed (HTTP ${upRes.status})`);
+    return await getDownloadURL(storageRef);
   } catch (err: any) {
-    if (err?.name === 'TypeError') {
-      const decoded = dataUrlToBytes(dataUrl);
-      if (decoded && decoded.bytes.length > 0) {
-        return await saveBinaryFileToIndexedDb(decoded.bytes, fileName || 'document.pdf', decoded.mimeType, docType);
-      }
-      return dataUrl;
-    }
-    throw err;
+    throw new Error(
+      `Firebase Storage upload failed for "${fileName}": ${err?.message || 'Permission denied or network error.'}`
+    );
   }
 }
 
 export async function uploadBinaryDocument(
   file: File,
-  explicitType?: 'pdf' | 'image' | 'other'
+  explicitType?: 'pdf' | 'image' | 'other',
+  referenceNo?: string
 ): Promise<UploadedFileResult> {
   if (!file) {
     throw new Error('No file provided.');
@@ -143,104 +156,35 @@ export async function uploadBinaryDocument(
     );
   }
 
+  await ensureAdminStorageAuth();
+
   const docType = explicitType || inferDocumentType(file.name, file.type);
   const sizeStr = formatFileSize(file.size);
-
-  // Read binary bytes eagerly so mobile file handles cannot expire mid-request
   const buffer = await readFileAsArrayBuffer(file);
   if (!buffer || buffer.byteLength === 0) {
     throw new Error(`Unable to read bytes from "${file.name}".`);
   }
   const bytes = new Uint8Array(buffer);
+  const contentType =
+    file.type ||
+    (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream');
 
-  // 1. Express Server Storage Path
-  let rawStatus = 0;
-  let rawErrorMsg = '';
+  const storagePath = buildStorageObjectPath(referenceNo, file.name);
+  const storageRef = ref(storage, storagePath);
+
   try {
-    const upRes = await fetch(
-      `/api/upload-raw?fileName=${encodeURIComponent(file.name)}&type=${encodeURIComponent(docType)}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': file.type || 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(file.name),
-        },
-        body: buffer,
-      }
-    );
-    rawStatus = upRes.status;
-
-    const ct = (upRes.headers.get('content-type') || '').toLowerCase();
-    const payload = ct.includes('application/json') ? await upRes.json().catch(() => null) : null;
-
-    if (upRes.ok && payload?.fileUrl) {
-      return {
-        fileUrl: payload.fileUrl,
-        fileName: payload.fileName || file.name,
-        type: payload.type || docType,
-        sizeStr,
-      };
-    }
-
-    rawErrorMsg = payload?.error || `Raw upload failed (HTTP ${upRes.status})`;
-  } catch (err: any) {
-    rawErrorMsg = err?.message || 'Network error during raw upload';
-  }
-
-  // 3. Fallback base64 JSON upload to Express if raw route failed
-  let fallbackStatus = 0;
-  if (file.size <= MAX_BASE64_FALLBACK_BYTES) {
-    try {
-      const dataUrl = await readFileAsDataUrl(file);
-      const fallbackRes = await fetch('/api/upload-file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileName: file.name,
-          fileData: dataUrl,
-          type: docType,
-        }),
-      });
-      fallbackStatus = fallbackRes.status;
-      const fallbackCt = (fallbackRes.headers.get('content-type') || '').toLowerCase();
-      const fallbackJson = fallbackCt.includes('application/json')
-        ? await fallbackRes.json().catch(() => null)
-        : null;
-      if (fallbackRes.ok && fallbackJson?.fileUrl) {
-        return {
-          fileUrl: fallbackJson.fileUrl,
-          fileName: fallbackJson.fileName || file.name,
-          type: fallbackJson.type || docType,
-          sizeStr,
-        };
-      }
-      if (fallbackRes.status !== 404 && rawStatus !== 404) {
-        throw new Error(fallbackJson?.error || `Fallback upload failed (HTTP ${fallbackRes.status})`);
-      }
-    } catch (fallbackErr: any) {
-      if (rawStatus !== 404 && fallbackStatus !== 404 && fallbackErr?.name !== 'TypeError') {
-        throw new Error(
-          `Failed to upload "${file.name}": ${fallbackErr?.message || rawErrorMsg}`
-        );
-      }
-    }
-  }
-
-  // 4. Local Browser IndexedDB Fallback when neither Cloud Auth nor Express is active
-  if (rawStatus === 404 || fallbackStatus === 404 || rawStatus === 0) {
-    const idbUrl = await saveBinaryFileToIndexedDb(
-      bytes,
-      file.name,
-      file.type || (docType === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
-      docType
-    );
+    await uploadBytes(storageRef, bytes, { contentType });
+    const downloadUrl = await getDownloadURL(storageRef);
     return {
-      fileUrl: idbUrl,
+      fileUrl: downloadUrl,
       fileName: file.name,
       type: docType,
       sizeStr,
+      storagePath,
     };
+  } catch (err: any) {
+    throw new Error(
+      `Firebase Storage upload failed for "${file.name}": ${err?.message || 'Please check Admin sign-in and Storage rules.'}`
+    );
   }
-
-  throw new Error(`Failed to upload "${file.name}": ${rawErrorMsg || `HTTP ${rawStatus}`}`);
 }

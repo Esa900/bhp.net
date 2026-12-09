@@ -93,27 +93,8 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
 }) => {
   const { news, addNews, updateNews, deleteNews } = useAdminData();
 
-  // Local storage keys
-  const CATEGORIES_STORAGE_KEY = 'bhp_admin_post_categories_v2';
-
-  // Initialize Categories
-  const [categories, setCategories] = useState<PostCategory[]>(() => {
-    try {
-      const saved = localStorage.getItem(CATEGORIES_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : DEFAULT_CATEGORIES;
-    } catch {
-      return DEFAULT_CATEGORIES;
-    }
-  });
-
-  // Save categories on change
-  useEffect(() => {
-    try {
-      localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(categories));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [categories]);
+  // In-memory taxonomy categories initialized from default list
+  const [categories, setCategories] = useState<PostCategory[]>(DEFAULT_CATEGORIES);
 
   // Initialize Posts from centralized storage
   const [posts, setPosts] = useState<AdminPost[]>(() => getStoredAdminPosts());
@@ -176,29 +157,27 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   const pdfFilesInputRef = useRef<HTMLInputElement>(null);
   const candidatePhotoInputRef = useRef<HTMLInputElement>(null);
 
-  // Handle Candidate Photo upload directly to Main Server Storage (with FileReader fallback)
+  // Handle Candidate Photo upload directly to Firebase Storage
   const handleCandidatePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const file = inputEl.files?.[0];
     if (!file) return;
+    setIsUploadingFiles(true);
+    setFormUploadError(null);
+    const targetRef = formData.refNumber?.trim() || editingPostId || 'BHP_PHOTO';
     try {
-      const uploaded = await uploadBinaryDocument(file, 'image');
+      const uploaded = await uploadBinaryDocument(file, 'image', targetRef);
       setFormData((prev) => ({
         ...prev,
         candidatePhotoUrl: uploaded.fileUrl,
       }));
-      showToast(`Candidate photo "${file.name}" uploaded successfully.`);
-    } catch {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setFormData((prev) => ({
-          ...prev,
-          candidatePhotoUrl: reader.result as string,
-        }));
-        showToast(`Candidate photo "${file.name}" attached.`);
-      };
-      reader.readAsDataURL(file);
+      showToast(`Candidate photo "${file.name}" uploaded to Firebase Storage.`);
+    } catch (err: any) {
+      const msg = err?.message || `Failed to upload "${file.name}" to Firebase Storage.`;
+      setFormUploadError(msg);
+      showToast(`Upload failed: ${msg}`);
     } finally {
+      setIsUploadingFiles(false);
       if (inputEl) inputEl.value = '';
     }
   };
@@ -213,6 +192,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   // Open Post Form (Edit Mode)
   const handleOpenEdit = (post: AdminPost) => {
     setEditingPostId(post.id);
+    setFormUploadError(null);
     setFormData({
       title: post.title,
       refNumber: post.refNumber || '',
@@ -239,6 +219,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
 
   const handleResetForm = () => {
     setEditingPostId(null);
+    setFormUploadError(null);
     setFormData({
       title: '',
       refNumber: '',
@@ -275,6 +256,8 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   const [quickUploadError, setQuickUploadError] = useState<string | null>(null);
   const [quickUploadStatus, setQuickUploadStatus] = useState<string | null>(null);
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
+  const [isUploadingFiles, setIsUploadingFiles] = useState<boolean>(false);
+  const [formUploadError, setFormUploadError] = useState<string | null>(null);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleOpenQuickAddPdf = (post: AdminPost) => {
@@ -351,13 +334,13 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
         let resolvedSize = f.size;
 
         if (f.rawFile) {
-          const uploaded = await uploadBinaryDocument(f.rawFile, f.type);
+          const uploaded = await uploadBinaryDocument(f.rawFile, f.type, targetRef);
           uploadedUrl = uploaded.fileUrl;
           resolvedType = uploaded.type;
           resolvedName = uploaded.fileName || f.name;
           resolvedSize = uploaded.sizeStr || f.size;
         } else if (uploadedUrl && uploadedUrl.startsWith('data:')) {
-          uploadedUrl = await uploadDataUrlDocument(f.name, uploadedUrl, f.type);
+          uploadedUrl = await uploadDataUrlDocument(f.name, uploadedUrl, f.type, targetRef);
         }
 
         if (!uploadedUrl) {
@@ -422,39 +405,49 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     showToast(`Generated reference number: ${newRef}`);
   };
 
-  // Handle Multiple Images File Upload
-  const handleImagesUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
+  // Handle Multiple Images File Upload to Firebase Storage
+  const handleImagesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
+    const files = inputEl.files;
     if (!files || files.length === 0) return;
 
-    let loadedCount = 0;
+    const filesList = Array.from(files) as File[];
     const newImgs: string[] = [];
+    const targetRef = formData.refNumber?.trim() || editingPostId || 'BHP_GALLERY';
+    let lastError = '';
 
-    (Array.from(files) as File[]).forEach((file: File) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const result = event.target?.result as string;
-        if (result) {
-          newImgs.push(result);
-        }
-        loadedCount++;
-        if (loadedCount === files.length) {
-          setFormData((prev) => {
-            const updatedGallery = [...prev.galleryImages, ...newImgs];
-            return {
-              ...prev,
-              galleryImages: updatedGallery,
-              imageUrl: prev.imageUrl || updatedGallery[0] || '',
-            };
-          });
-          showToast(`Successfully uploaded ${newImgs.length} image(s)!`);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    setIsUploadingFiles(true);
+    setFormUploadError(null);
 
-    // Reset input
-    e.target.value = '';
+    try {
+      for (const file of filesList) {
+        try {
+          const uploaded = await uploadBinaryDocument(file, 'image', targetRef);
+          newImgs.push(uploaded.fileUrl);
+        } catch (err: any) {
+          lastError = err?.message || `Failed to upload ${file.name}`;
+        }
+      }
+
+      if (newImgs.length > 0) {
+        setFormData((prev) => {
+          const updatedGallery = [...prev.galleryImages, ...newImgs];
+          return {
+            ...prev,
+            galleryImages: updatedGallery,
+            imageUrl: prev.imageUrl || updatedGallery[0] || '',
+          };
+        });
+        showToast(`Uploaded ${newImgs.length} image(s) to Firebase Storage!`);
+      }
+      if (lastError) {
+        setFormUploadError(lastError);
+        showToast(`Upload warning: ${lastError}`);
+      }
+    } finally {
+      setIsUploadingFiles(false);
+      if (inputEl) inputEl.value = '';
+    }
   };
 
   // Add Image by URL
@@ -495,7 +488,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     showToast('Primary cover image updated.');
   };
 
-  // Handle PDF & Document Picture Upload (uses robust binary uploader + auto-persists in edit mode)
+  // Handle PDF & Document Picture Upload (uploads to Firebase Storage under documents/{reference_no}_{fileName})
   const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const files = inputEl.files;
@@ -505,14 +498,17 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     const newDocs: AttachedDoc[] = [];
     let lastError = '';
     const defaultSection = formData.category || 'Employment Application & Verification';
+    const targetRef = formData.refNumber?.trim() || editingPostId || 'BHP_DOC';
 
-    showToast(`Uploading ${filesList.length} PDF file(s)...`);
+    setIsUploadingFiles(true);
+    setFormUploadError(null);
+    showToast(`Uploading ${filesList.length} PDF file(s) to Firebase Storage...`);
 
     try {
       for (const file of filesList) {
         const docType = inferDocumentType(file.name, file.type);
         try {
-          const uploaded = await uploadBinaryDocument(file, docType);
+          const uploaded = await uploadBinaryDocument(file, docType, targetRef);
           newDocs.push({
             id: `doc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             name: uploaded.fileName || file.name,
@@ -531,19 +527,19 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
       if (newDocs.length > 0) {
         const editingRecord = editingPostId ? posts.find((p) => p.id === editingPostId) : null;
         if (editingPostId && editingRecord) {
-          const targetRef = formData.refNumber?.trim() || editingRecord.refNumber || editingPostId;
+          const persistRef = formData.refNumber?.trim() || editingRecord.refNumber || editingPostId;
           let latestPosts: AdminPost[] | null = null;
           for (const nd of newDocs) {
             try {
               latestPosts = await addAttachedDocToPostAsync({
                 postId: editingPostId,
-                refNumber: targetRef,
+                refNumber: persistRef,
                 candidateName: formData.candidateName || editingRecord.candidateName,
                 passportNumber: formData.passportNumber || editingRecord.passportNumber,
                 fullPost: {
                   ...editingRecord,
                   title: formData.title || editingRecord.title,
-                  refNumber: targetRef,
+                  refNumber: persistRef,
                   category: formData.category || editingRecord.category,
                   content: formData.content || editingRecord.content,
                   candidateName: formData.candidateName || editingRecord.candidateName,
@@ -572,15 +568,24 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
             attachedDocuments: [...prev.attachedDocuments, ...tagged],
           };
         });
+        if (lastError) {
+          setFormUploadError(lastError);
+        }
         showToast(
           editingPostId
-            ? `Added & saved ${newDocs.length} PDF(s) to database!`
-            : `Attached ${newDocs.length} PDF / document file(s)! Click Publish Post to finalize.`
+            ? `Added & saved ${newDocs.length} PDF(s) to Firestore!`
+            : `Uploaded ${newDocs.length} PDF / document file(s)! Click Publish Post to save.`
         );
       } else if (lastError) {
+        setFormUploadError(lastError);
         showToast(`Upload failed: ${lastError}`);
       }
+    } catch (err: any) {
+      const msg = err?.message || 'Firebase upload error';
+      setFormUploadError(msg);
+      showToast(`Upload failed: ${msg}`);
     } finally {
+      setIsUploadingFiles(false);
       if (inputEl) inputEl.value = '';
     }
   };
@@ -1298,14 +1303,22 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                   />
                   <label
                     htmlFor="posts-pdf-files-upload"
-                    className="w-full py-3.5 px-4 rounded-xl border-2 border-dashed border-[#5A3838] hover:border-red-500 bg-gradient-to-br from-[#1C1313] to-[#251616] hover:from-[#251818] hover:to-[#301C1C] flex flex-col items-center justify-center gap-1.5 text-center transition-all cursor-pointer group shadow-sm active:scale-98"
+                    className={`w-full py-3.5 px-4 rounded-xl border-2 border-dashed border-[#5A3838] hover:border-red-500 bg-gradient-to-br from-[#1C1313] to-[#251616] hover:from-[#251818] hover:to-[#301C1C] flex flex-col items-center justify-center gap-1.5 text-center transition-all group shadow-sm ${
+                      isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer active:scale-98'
+                    }`}
                   >
                     <div className="flex items-center gap-2">
                       <div className="p-1.5 rounded-full bg-[#351D1D] group-hover:bg-red-500/20 text-red-400 transition-colors">
-                        <Plus className="w-4 h-4" />
+                        {isUploadingFiles ? (
+                          <RotateCcw className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Plus className="w-4 h-4" />
+                        )}
                       </div>
                       <span className="text-xs font-bold text-white group-hover:text-red-400">
-                        ➕ Add New PDF (নতুন পিডিএফ যোগ করুন)
+                        {isUploadingFiles
+                          ? 'Uploading to Firebase Storage...'
+                          : '➕ Add New PDF (নতুন পিডিএফ যোগ করুন)'}
                       </span>
                     </div>
                     <div className="text-[11px] text-gray-400">
@@ -1345,6 +1358,29 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                   </button>
                 </div>
               </div>
+
+              {isUploadingFiles && (
+                <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-800/50 text-blue-200 text-xs flex items-center gap-2">
+                  <RotateCcw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
+                  <span>Uploading file(s) to Firebase Storage...</span>
+                </div>
+              )}
+
+              {formUploadError && (
+                <div className="p-2.5 rounded-lg bg-red-950/40 border border-red-800/60 text-red-300 text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>{formUploadError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormUploadError(null)}
+                    className="text-red-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
               {/* Attached Documents List */}
               {formData.attachedDocuments.length > 0 ? (
@@ -1514,7 +1550,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSavingPost}
+                    disabled={isSavingPost || isUploadingFiles}
                     className="px-5 py-2.5 bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-60 text-white font-bold rounded-lg transition-all shadow-md cursor-pointer flex items-center gap-1.5"
                   >
                     {isSavingPost ? (

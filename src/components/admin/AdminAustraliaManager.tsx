@@ -167,27 +167,23 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     const inputEl = e.currentTarget;
     const file = inputEl.files?.[0];
     if (!file) return;
+    setIsUploadingFiles(true);
+    setFormUploadError(null);
+    const targetRef = postForm.refNumber?.trim() || editingPostId || 'AU_PHOTO';
     try {
-      const uploaded = await uploadBinaryDocument(file, 'image');
+      const uploaded = await uploadBinaryDocument(file, 'image', targetRef);
       setPostForm((prev) => ({
         ...prev,
         candidatePhotoUrl: uploaded.fileUrl,
         imageUrl: uploaded.fileUrl,
       }));
-      showToast(`Candidate photo "${file.name}" uploaded successfully.`);
-    } catch {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = reader.result as string;
-        setPostForm((prev) => ({
-          ...prev,
-          candidatePhotoUrl: dataUrl,
-          imageUrl: dataUrl,
-        }));
-        showToast(`Candidate photo "${file.name}" attached.`);
-      };
-      reader.readAsDataURL(file);
+      showToast(`Candidate photo "${file.name}" uploaded to Firebase Storage.`);
+    } catch (err: any) {
+      const msg = err?.message || `Failed to upload "${file.name}" to Firebase Storage.`;
+      setFormUploadError(msg);
+      showToast(`Upload failed: ${msg}`);
     } finally {
+      setIsUploadingFiles(false);
       if (inputEl) inputEl.value = '';
     }
   };
@@ -208,6 +204,8 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   const [quickUploadError, setQuickUploadError] = useState<string | null>(null);
   const [quickUploadStatus, setQuickUploadStatus] = useState<string | null>(null);
   const [isSavingPost, setIsSavingPost] = useState(false);
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [formUploadError, setFormUploadError] = useState<string | null>(null);
   const quickFileInputRef = useRef<HTMLInputElement>(null);
 
   const handleOpenQuickAddPdf = (post: AdminPost) => {
@@ -280,13 +278,13 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
         let resolvedSize = f.size;
 
         if (f.rawFile) {
-          const uploaded = await uploadBinaryDocument(f.rawFile, f.type);
+          const uploaded = await uploadBinaryDocument(f.rawFile, f.type, targetRef);
           uploadedUrl = uploaded.fileUrl;
           resolvedType = uploaded.type;
           resolvedName = uploaded.fileName || f.name;
           resolvedSize = uploaded.sizeStr || f.size;
         } else if (uploadedUrl && uploadedUrl.startsWith('data:')) {
-          uploadedUrl = await uploadDataUrlDocument(f.name, uploadedUrl, f.type);
+          uploadedUrl = await uploadDataUrlDocument(f.name, uploadedUrl, f.type, targetRef);
         }
 
         if (!uploadedUrl) {
@@ -423,6 +421,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   // -------------------------------------------------------------
   const handleOpenAddPost = () => {
     setEditingPostId(null);
+    setFormUploadError(null);
     setPostForm({
       title: '',
       refNumber: `REF-AU-${Math.floor(100000 + Math.random() * 900000)}`,
@@ -452,6 +451,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
 
   const handleOpenEditPost = (post: AdminPost) => {
     setEditingPostId(post.id);
+    setFormUploadError(null);
     setPostForm({
       title: post.title,
       refNumber: post.refNumber,
@@ -558,7 +558,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     showToast(`Post "${title}" deleted successfully.`);
   };
 
-  // Document attachment handler (uses robust binary uploader + auto-persists in edit mode)
+  // Document attachment handler (uploads to Firebase Storage under documents/{reference_no}_{fileName})
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const files = inputEl.files;
@@ -569,14 +569,17 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     let lastError = '';
     const defaultSection =
       postForm.category || categories[0]?.mainTitle || 'Australia Work Permit Documents';
+    const targetRef = postForm.refNumber?.trim() || editingPostId || 'AU_DOC';
 
-    showToast(`Uploading ${filesList.length} document(s)...`);
+    setIsUploadingFiles(true);
+    setFormUploadError(null);
+    showToast(`Uploading ${filesList.length} document(s) to Firebase Storage...`);
 
     try {
       for (const file of filesList) {
         const docType = inferDocumentType(file.name, file.type);
         try {
-          const uploaded = await uploadBinaryDocument(file, docType);
+          const uploaded = await uploadBinaryDocument(file, docType, targetRef);
           newDocs.push({
             id: `doc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             name: uploaded.fileName || file.name,
@@ -595,13 +598,13 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       if (newDocs.length > 0) {
         const editingRecord = editingPostId ? posts.find((p) => p.id === editingPostId) : null;
         if (editingPostId && editingRecord) {
-          const targetRef = postForm.refNumber?.trim() || editingRecord.refNumber || editingPostId;
+          const persistRef = postForm.refNumber?.trim() || editingRecord.refNumber || editingPostId;
           let latestPosts: AdminPost[] | null = null;
           for (const nd of newDocs) {
             try {
               latestPosts = await addAttachedDocToPostAsync({
                 postId: editingPostId,
-                refNumber: targetRef,
+                refNumber: persistRef,
                 candidateName: postForm.candidateName || editingRecord.candidateName,
                 passportNumber: postForm.passportNumber || editingRecord.passportNumber,
                 fullPost: { ...editingRecord, ...postForm, id: editingPostId },
@@ -627,17 +630,24 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
             attachedDocuments: [...prev.attachedDocuments, ...tagged],
           };
         });
+        if (lastError) {
+          setFormUploadError(lastError);
+        }
         showToast(
           editingPostId
-            ? `Added & saved ${newDocs.length} document(s) to database!`
-            : `Attached ${newDocs.length} document(s)! Click Save Post to publish.`
+            ? `Added & saved ${newDocs.length} document(s) to Firestore!`
+            : `Uploaded ${newDocs.length} document(s)! Click Publish Australia Post to save.`
         );
       } else if (lastError) {
+        setFormUploadError(lastError);
         showToast(`Upload failed: ${lastError}`);
       }
     } catch (err: any) {
-      showToast(`Upload failed: ${err?.message || 'Database upload error'}`);
+      const msg = err?.message || 'Firebase upload error';
+      setFormUploadError(msg);
+      showToast(`Upload failed: ${msg}`);
     } finally {
+      setIsUploadingFiles(false);
       if (inputEl) inputEl.value = '';
     }
   };
@@ -649,34 +659,38 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     }));
   };
 
-  // Gallery image upload
+  // Gallery image upload (Firebase Storage)
   const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     const filesList = Array.from(files) as File[];
-    for (const file of filesList) {
-      try {
-        const uploaded = await uploadBinaryDocument(file, 'image');
-        setPostForm((prev) => ({
-          ...prev,
-          galleryImages: [...prev.galleryImages, uploaded.fileUrl],
-        }));
-      } catch {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') {
-            setPostForm((prev) => ({
-              ...prev,
-              galleryImages: [...prev.galleryImages, reader.result as string],
-            }));
-          }
-        };
-        reader.readAsDataURL(file);
+    const targetRef = postForm.refNumber?.trim() || editingPostId || 'AU_GALLERY';
+    setIsUploadingFiles(true);
+    setFormUploadError(null);
+    let added = 0;
+    try {
+      for (const file of filesList) {
+        try {
+          const uploaded = await uploadBinaryDocument(file, 'image', targetRef);
+          setPostForm((prev) => ({
+            ...prev,
+            galleryImages: [...prev.galleryImages, uploaded.fileUrl],
+          }));
+          added++;
+        } catch (err: any) {
+          const msg = err?.message || `Failed to upload ${file.name}`;
+          setFormUploadError(msg);
+          showToast(`Upload failed: ${msg}`);
+        }
       }
+      if (added > 0) {
+        showToast(`Uploaded ${added} gallery image(s) to Firebase Storage.`);
+      }
+    } finally {
+      setIsUploadingFiles(false);
+      if (galleryInputRef.current) galleryInputRef.current.value = '';
     }
-    if (galleryInputRef.current) galleryInputRef.current.value = '';
-    showToast('Gallery image(s) added.');
   };
 
   const handleRemoveGalleryImage = (idx: number) => {
@@ -1348,12 +1362,46 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
               />
               <label
                 htmlFor="au-doc-upload"
-                className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors flex items-center gap-1.5"
+                className={`px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                  isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                }`}
               >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Upload Files</span>
+                {isUploadingFiles ? (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Uploading...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Files</span>
+                  </>
+                )}
               </label>
             </div>
+
+            {isUploadingFiles && (
+              <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-800/50 text-blue-200 text-xs flex items-center gap-2">
+                <RotateCcw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
+                <span>Uploading file(s) to Firebase Storage...</span>
+              </div>
+            )}
+
+            {formUploadError && (
+              <div className="p-2.5 rounded-lg bg-red-950/40 border border-red-800/60 text-red-300 text-xs flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                  <span>{formUploadError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFormUploadError(null)}
+                  className="text-red-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {postForm.attachedDocuments.length > 0 && (
               <div className="space-y-1.5 pt-2">
@@ -1468,7 +1516,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
               </button>
               <button
                 type="submit"
-                disabled={isSavingPost}
+                disabled={isSavingPost || isUploadingFiles}
                 className="px-6 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white rounded-lg text-xs font-bold cursor-pointer shadow-lg shadow-blue-600/30 transition-all flex items-center gap-2"
               >
                 {isSavingPost ? (
