@@ -73,15 +73,47 @@ export const getStoredAdminPosts = (): AdminPost[] => {
 export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
   const startEpoch = postsMutationEpoch;
   try {
-    const rawDocs = await fetchDocumentsByCountryFromFirestore('australia');
+    const [serverRes, firestoreRaw] = await Promise.all([
+      fetch('/api/posts', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetchDocumentsByCountryFromFirestore('australia').catch(() => []),
+    ]);
+
     if (postsMutationEpoch !== startEpoch) {
       return postsMemoryCache;
     }
-    const mapped = rawDocs.map(firestoreDocToAdminPost);
-    updateMemoryPostsCache(mapped);
-    return mapped;
+
+    const serverPosts: AdminPost[] = Array.isArray(serverRes?.posts) ? serverRes.posts : [];
+    const deletedSet = new Set<string>(
+      Array.isArray(serverRes?.deletedIds) ? serverRes.deletedIds : []
+    );
+    const firestorePosts: AdminPost[] = Array.isArray(firestoreRaw)
+      ? firestoreRaw.map(firestoreDocToAdminPost)
+      : [];
+
+    const mergedMap = new Map<string, AdminPost>();
+    serverPosts.forEach((p) => {
+      if (p && p.id && !deletedSet.has(p.id)) {
+        mergedMap.set(p.id, p);
+      }
+    });
+    firestorePosts.forEach((p) => {
+      if (p && p.id && !deletedSet.has(p.id)) {
+        const existing = mergedMap.get(p.id);
+        if (!existing || (p.updatedAt || 0) > (existing.updatedAt || 0)) {
+          mergedMap.set(p.id, p);
+        }
+      }
+    });
+
+    const combined = Array.from(mergedMap.values()).sort(
+      (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+    );
+    updateMemoryPostsCache(combined);
+    return combined;
   } catch (err) {
-    console.warn('Firestore Australia posts sync notice:', err);
+    console.warn('Australia posts sync notice:', err);
     return postsMemoryCache;
   }
 };
@@ -163,13 +195,30 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
     updatedAt: Date.now(),
   };
 
-  await saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(sanitized, uid));
+  const response = await fetch('/api/posts/upsert', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ post: sanitized }),
+  });
 
-  const idx = postsMemoryCache.findIndex((p) => p.id === sanitized.id);
-  const nextList =
-    idx !== -1
-      ? postsMemoryCache.map((p, i) => (i === idx ? { ...p, ...sanitized } : p))
-      : [sanitized, ...postsMemoryCache];
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || `Failed to save post (${response.status})`);
+  }
+
+  // Best-effort Firestore mirror if Cloud Admin is signed in
+  saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(sanitized, uid)).catch(() => null);
+
+  let nextList: AdminPost[];
+  if (Array.isArray(payload?.posts)) {
+    nextList = payload.posts;
+  } else {
+    const idx = postsMemoryCache.findIndex((p) => p.id === sanitized.id);
+    nextList =
+      idx !== -1
+        ? postsMemoryCache.map((p, i) => (i === idx ? { ...p, ...sanitized } : p))
+        : [sanitized, ...postsMemoryCache];
+  }
 
   updateMemoryPostsCache(nextList);
   return nextList;
@@ -184,7 +233,7 @@ export const addAttachedDocToPostAsync = async (params: {
   doc: AttachedDoc;
 }): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
-  const { postId, refNumber, fullPost, doc: rawNewDoc } = params;
+  const { postId, refNumber, candidateName, passportNumber, fullPost, doc: rawNewDoc } = params;
   const refKey = (refNumber || fullPost?.refNumber || postId).trim();
 
   let sanitizedNewDoc: AttachedDoc = { ...rawNewDoc };
@@ -201,63 +250,89 @@ export const addAttachedDocToPostAsync = async (params: {
   }
 
   const cleanFullPost = fullPost ? await sanitizeAndUploadPostFiles(fullPost) : undefined;
-  const basePost =
-    postsMemoryCache.find((p) => p.id === postId) ||
-    cleanFullPost;
 
-  if (!basePost) {
-    throw new Error('Target Australia record was not found.');
+  const response = await fetch('/api/posts/add-attached-doc', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      postId,
+      refNumber: refKey,
+      candidateName,
+      passportNumber,
+      fullPost: cleanFullPost,
+      attachedDoc: sanitizedNewDoc,
+    }),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || `Failed to attach document (${response.status})`);
   }
 
-  const existingAttached = Array.isArray(basePost.attachedDocuments) ? [...basePost.attachedDocuments] : [];
-  if (sanitizedNewDoc.isPrimary) {
-    existingAttached.forEach((d) => {
-      d.isPrimary = false;
-    });
+  if (Array.isArray(payload?.posts)) {
+    updateMemoryPostsCache(payload.posts);
+    const updatedTarget = payload.posts.find((p: AdminPost) => p.id === postId);
+    if (updatedTarget) {
+      saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(updatedTarget, uid)).catch(() => null);
+    }
+    return payload.posts;
   }
-  const filtered = existingAttached.filter((d) => d.id !== sanitizedNewDoc.id);
-  const orderedAttached = sanitizedNewDoc.isPrimary
-    ? [sanitizedNewDoc, ...filtered]
-    : [...filtered, sanitizedNewDoc];
 
-  const updatedPost: AdminPost = {
-    ...basePost,
-    attachedDocuments: orderedAttached,
-    updatedAt: Date.now(),
-  };
-
-  return await upsertStoredAdminPostAsync(updatedPost);
+  return postsMemoryCache;
 };
 
 export const saveStoredAdminPostsAsync = async (posts: AdminPost[]): Promise<boolean> => {
   postsMutationEpoch += 1;
-  await Promise.all(posts.map((p) => upsertStoredAdminPostAsync(p)));
+  const res = await fetch('/api/posts?replace=true', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ posts }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to save posts (${res.status})`);
+  }
+  updateMemoryPostsCache(posts);
   return true;
 };
 
 export const saveStoredAdminPosts = (posts: AdminPost[]): void => {
   saveStoredAdminPostsAsync(posts).catch((err) => {
-    console.warn('Firestore save admin posts error:', err);
+    console.warn('Save admin posts error:', err);
   });
 };
 
 export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
-  await deleteDocumentFromFirestore(id);
-  const filtered = postsMemoryCache.filter((p) => p.id !== id);
-  updateMemoryPostsCache(filtered);
-  return filtered;
+  const response = await fetch(`/api/posts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || `Failed to delete post (${response.status})`);
+  }
+
+  deleteDocumentFromFirestore(id).catch(() => {});
+
+  const nextList = Array.isArray(payload?.posts)
+    ? payload.posts
+    : postsMemoryCache.filter((p) => p.id !== id);
+  updateMemoryPostsCache(nextList);
+  return nextList;
 };
 
 export const deleteAllStoredAdminPostsAsync = async (): Promise<void> => {
   postsMutationEpoch += 1;
-  await deleteAllCountryDocumentsFromFirestore('australia');
+  const response = await fetch('/api/posts/delete-all', { method: 'POST' });
+  if (!response.ok) {
+    throw new Error(`Failed to delete all posts (${response.status})`);
+  }
+  deleteAllCountryDocumentsFromFirestore('australia').catch(() => {});
   updateMemoryPostsCache([]);
 };
 
 export const deleteAllStoredAdminPosts = (): void => {
   deleteAllStoredAdminPostsAsync().catch((err) => {
-    console.warn('Firestore delete all posts error:', err);
+    console.warn('Delete all posts error:', err);
   });
 };
 

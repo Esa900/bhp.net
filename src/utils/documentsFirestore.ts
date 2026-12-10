@@ -14,9 +14,6 @@ import {
 import {
   auth,
   db,
-  OperationType,
-  handleFirestoreError,
-  signInAdminWithGoogle,
   ensureAdminLockClaimed,
 } from '../firebase';
 import { AdminPost, AttachedDoc } from '../types';
@@ -340,24 +337,25 @@ export function firestoreDocToCanadaRecord(raw: Record<string, any>): CanadaDocu
   };
 }
 
-async function requireAuthenticatedAdminUid(): Promise<string> {
-  if (!auth.currentUser) {
-    const user = await signInAdminWithGoogle();
-    return user.uid;
+async function getAuthenticatedAdminUidIfReady(): Promise<string | null> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    return null;
   }
-  await ensureAdminLockClaimed(auth.currentUser);
+  await ensureAdminLockClaimed(auth.currentUser).catch(() => false);
   return auth.currentUser.uid;
 }
 
 export async function saveDocumentRecordToFirestore(
   payloadBuilder: (uid: string) => FirestoreDocumentPayload
-): Promise<FirestoreDocumentPayload> {
-  const uid = await requireAuthenticatedAdminUid();
+): Promise<FirestoreDocumentPayload | null> {
+  const uid = await getAuthenticatedAdminUidIfReady();
+  if (!uid) {
+    return null;
+  }
   const payload = payloadBuilder(uid);
   const docRef = doc(db, DOCUMENTS_COLLECTION, payload.id);
 
   try {
-    // Check if document exists to preserve immutable created_at and author_uid
     const existingSnap = await getDocs(
       query(collection(db, DOCUMENTS_COLLECTION), where('id', '==', payload.id), limit(1))
     );
@@ -373,7 +371,8 @@ export async function saveDocumentRecordToFirestore(
     await setDoc(docRef, writeData);
     return payload;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `${DOCUMENTS_COLLECTION}/${payload.id}`);
+    console.warn('Firestore mirror save skipped:', err);
+    return null;
   }
 }
 
@@ -391,24 +390,27 @@ export async function fetchDocumentsByCountryFromFirestore(
       .map((d) => d.data())
       .sort((a, b) => toTimestampMillis(b.updated_at) - toTimestampMillis(a.updated_at));
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, DOCUMENTS_COLLECTION);
+    console.warn('Firestore fetch country docs notice:', err);
+    return [];
   }
 }
 
 export async function deleteDocumentFromFirestore(docId: string): Promise<void> {
-  await requireAuthenticatedAdminUid();
+  const uid = await getAuthenticatedAdminUidIfReady();
+  if (!uid) return;
   const cleanId = sanitizeFirestoreDocId(docId);
   try {
     await deleteDoc(doc(db, DOCUMENTS_COLLECTION, cleanId));
   } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `${DOCUMENTS_COLLECTION}/${cleanId}`);
+    console.warn('Firestore delete doc notice:', err);
   }
 }
 
 export async function deleteAllCountryDocumentsFromFirestore(
   country: 'australia' | 'canada'
 ): Promise<void> {
-  await requireAuthenticatedAdminUid();
+  const uid = await getAuthenticatedAdminUidIfReady();
+  if (!uid) return;
   try {
     const q = query(
       collection(db, DOCUMENTS_COLLECTION),
@@ -421,7 +423,7 @@ export async function deleteAllCountryDocumentsFromFirestore(
     snap.docs.forEach((d) => batch.delete(d.ref));
     await batch.commit();
   } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, DOCUMENTS_COLLECTION);
+    console.warn('Firestore delete all country docs notice:', err);
   }
 }
 
@@ -521,6 +523,7 @@ export async function queryDocumentsByReferenceAsync(
 
     return matches;
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, DOCUMENTS_COLLECTION);
+    console.warn('Firestore reference query notice:', err);
+    return [];
   }
 }

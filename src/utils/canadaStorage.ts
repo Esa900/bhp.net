@@ -2,9 +2,6 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   auth,
   db,
-  OperationType,
-  handleFirestoreError,
-  signInAdminWithGoogle,
   ensureAdminLockClaimed,
 } from '../firebase';
 import { AttachedDoc } from '../types';
@@ -168,15 +165,49 @@ export function getStoredCanadaDocuments(): CanadaDocumentRecord[] {
 export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRecord[]> {
   const startEpoch = canadaMutationEpoch;
   try {
-    const rawDocs = await fetchDocumentsByCountryFromFirestore('canada');
+    const [serverRes, firestoreRaw] = await Promise.all([
+      fetch('/api/canada-documents', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetchDocumentsByCountryFromFirestore('canada').catch(() => []),
+    ]);
+
     if (canadaMutationEpoch !== startEpoch) {
       return canadaMemoryCache;
     }
-    const mapped = rawDocs.map(firestoreDocToCanadaRecord);
-    updateMemoryCanadaCache(mapped);
-    return mapped;
+
+    const serverDocs: CanadaDocumentRecord[] = Array.isArray(serverRes?.documents)
+      ? serverRes.documents
+      : [];
+    const deletedSet = new Set<string>(
+      Array.isArray(serverRes?.deletedIds) ? serverRes.deletedIds : []
+    );
+    const firestoreDocs: CanadaDocumentRecord[] = Array.isArray(firestoreRaw)
+      ? firestoreRaw.map(firestoreDocToCanadaRecord)
+      : [];
+
+    const mergedMap = new Map<string, CanadaDocumentRecord>();
+    serverDocs.forEach((d) => {
+      if (d && d.id && !deletedSet.has(d.id)) {
+        mergedMap.set(d.id, d);
+      }
+    });
+    firestoreDocs.forEach((d) => {
+      if (d && d.id && !deletedSet.has(d.id)) {
+        const existing = mergedMap.get(d.id);
+        if (!existing || (d.updatedAt || 0) > (existing.updatedAt || 0)) {
+          mergedMap.set(d.id, d);
+        }
+      }
+    });
+
+    const combined = Array.from(mergedMap.values()).sort(
+      (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+    );
+    updateMemoryCanadaCache(combined);
+    return combined;
   } catch (err) {
-    console.warn('Firestore Canada documents sync notice:', err);
+    console.warn('Canada documents sync notice:', err);
     return canadaMemoryCache;
   }
 }
@@ -249,13 +280,28 @@ export async function upsertCanadaDocumentAsync(
     updatedAt: Date.now(),
   };
 
-  await saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(sanitized, uid));
+  const response = await fetch('/api/canada-documents/upsert', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document: sanitized }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || `Failed to save Canada post (${response.status})`);
+  }
 
-  const idx = canadaMemoryCache.findIndex((d) => d.id === sanitized.id);
-  const nextList =
-    idx !== -1
-      ? canadaMemoryCache.map((d, i) => (i === idx ? { ...d, ...sanitized } : d))
-      : [sanitized, ...canadaMemoryCache];
+  saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(sanitized, uid)).catch(() => null);
+
+  let nextList: CanadaDocumentRecord[];
+  if (Array.isArray(payload?.documents)) {
+    nextList = payload.documents;
+  } else {
+    const idx = canadaMemoryCache.findIndex((d) => d.id === sanitized.id);
+    nextList =
+      idx !== -1
+        ? canadaMemoryCache.map((d, i) => (i === idx ? { ...d, ...sanitized } : d))
+        : [sanitized, ...canadaMemoryCache];
+  }
 
   updateMemoryCanadaCache(nextList);
   return nextList;
@@ -270,7 +316,7 @@ export async function addAttachedDocToCanadaAsync(params: {
   doc: AttachedDoc;
 }): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
-  const { docId, referenceNo, fullDocument, doc: rawNewDoc } = params;
+  const { docId, referenceNo, candidateName, passportNumber, fullDocument, doc: rawNewDoc } = params;
   const refKey = (referenceNo || fullDocument?.referenceNo || fullDocument?.tinOrRef || docId).trim();
 
   let sanitizedNewDoc: AttachedDoc = { ...rawNewDoc };
@@ -287,59 +333,69 @@ export async function addAttachedDocToCanadaAsync(params: {
   }
 
   const cleanFullDocument = fullDocument ? await sanitizeAndUploadCanadaDocFiles(fullDocument) : undefined;
-  const baseRecord =
-    canadaMemoryCache.find((d) => d.id === docId) ||
-    cleanFullDocument;
 
-  if (!baseRecord) {
-    throw new Error('Target Canada record was not found.');
+  const response = await fetch('/api/canada-documents/add-attached-doc', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      docId,
+      referenceNo: refKey,
+      candidateName,
+      passportNumber,
+      fullDocument: cleanFullDocument,
+      attachedDoc: sanitizedNewDoc,
+    }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || `Failed to attach document (${response.status})`);
   }
 
-  const existingAttached = Array.isArray(baseRecord.attachedDocuments) ? [...baseRecord.attachedDocuments] : [];
-  if (sanitizedNewDoc.isPrimary) {
-    existingAttached.forEach((d) => {
-      d.isPrimary = false;
-    });
+  if (Array.isArray(payload?.documents)) {
+    updateMemoryCanadaCache(payload.documents);
+    const updatedTarget = payload.documents.find((d: CanadaDocumentRecord) => d.id === docId);
+    if (updatedTarget) {
+      saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(updatedTarget, uid)).catch(() => null);
+    }
+    return payload.documents;
   }
-  const filtered = existingAttached.filter((d) => d.id !== sanitizedNewDoc.id);
-  const orderedAttached = sanitizedNewDoc.isPrimary
-    ? [sanitizedNewDoc, ...filtered]
-    : [...filtered, sanitizedNewDoc];
 
-  const updatedRecord: CanadaDocumentRecord = {
-    ...baseRecord,
-    attachedDocuments: orderedAttached,
-    documentFileName:
-      sanitizedNewDoc.isPrimary || !baseRecord.documentFileUrl ? sanitizedNewDoc.name : baseRecord.documentFileName,
-    documentFileUrl:
-      sanitizedNewDoc.isPrimary || !baseRecord.documentFileUrl ? sanitizedNewDoc.dataUrl : baseRecord.documentFileUrl,
-    updatedAt: Date.now(),
-  };
-
-  return await upsertCanadaDocumentAsync(updatedRecord);
+  return canadaMemoryCache;
 }
 
 export async function saveCanadaDocumentsAsync(docs: CanadaDocumentRecord[]): Promise<boolean> {
   canadaMutationEpoch += 1;
-  await Promise.all(docs.map((d) => upsertCanadaDocumentAsync(d)));
+  const res = await fetch('/api/canada-documents?replace=true', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ documents: docs }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to save Canada documents (${res.status})`);
+  }
+  updateMemoryCanadaCache(docs);
   return true;
 }
 
 export function saveCanadaDocuments(docs: CanadaDocumentRecord[]): void {
   saveCanadaDocumentsAsync(docs).catch((err) => {
-    console.warn('Firestore save Canada documents error:', err);
+    console.warn('Save Canada documents error:', err);
   });
 }
 
 export async function deleteAllCanadaDocumentsAsync(): Promise<void> {
   canadaMutationEpoch += 1;
-  await deleteAllCountryDocumentsFromFirestore('canada');
+  const res = await fetch('/api/canada-documents/delete-all', { method: 'POST' });
+  if (!res.ok) {
+    throw new Error(`Failed to clear Canada documents (${res.status})`);
+  }
+  deleteAllCountryDocumentsFromFirestore('canada').catch(() => {});
   updateMemoryCanadaCache([]);
 }
 
 export function deleteAllCanadaDocuments(): void {
   deleteAllCanadaDocumentsAsync().catch((err) => {
-    console.warn('Firestore delete all Canada docs error:', err);
+    console.warn('Delete all Canada docs error:', err);
   });
 }
 
@@ -363,10 +419,21 @@ export function updateCanadaDocument(id: string, updates: Partial<CanadaDocument
 
 export async function deleteCanadaDocumentAsync(id: string): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
-  await deleteDocumentFromFirestore(id);
-  const filtered = canadaMemoryCache.filter((d) => d.id !== id);
-  updateMemoryCanadaCache(filtered);
-  return filtered;
+  const res = await fetch(`/api/canada-documents/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.error || `Failed to delete Canada post (${res.status})`);
+  }
+
+  deleteDocumentFromFirestore(id).catch(() => {});
+
+  const nextList = Array.isArray(payload?.documents)
+    ? payload.documents
+    : canadaMemoryCache.filter((d) => d.id !== id);
+  updateMemoryCanadaCache(nextList);
+  return nextList;
 }
 
 export function deleteCanadaDocument(id: string): boolean {
@@ -425,7 +492,7 @@ function matchesCanadaRecord(d: CanadaDocumentRecord, clean: string, rawQuery: s
 }
 
 // ==========================================
-// Canada 3-Line Menu Categories (Firestore menu_configs/canada_menu)
+// Canada 3-Line Menu Categories
 // ==========================================
 
 export function getStoredCanadaMenuConfigs(): CanadaMenuItemConfig[] {
@@ -434,8 +501,24 @@ export function getStoredCanadaMenuConfigs(): CanadaMenuItemConfig[] {
 
 export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemConfig[]> {
   try {
-    const snap = await getDoc(doc(db, 'menu_configs', CANADA_MENU_DOC_ID));
-    if (snap.exists()) {
+    const res = await fetch('/api/canada-menu-items', { cache: 'no-store' });
+    if (res.ok) {
+      const payload = await res.json();
+      if (Array.isArray(payload?.items) && payload.items.length > 0) {
+        const existingIds = new Set((payload.items as CanadaMenuItemConfig[]).map((i) => i.id));
+        const missingDefaults = CANADA_MENU_CONFIGS.filter((def) => !existingIds.has(def.id));
+        canadaMenuMemoryCache = missingDefaults.length > 0 ? [...payload.items, ...missingDefaults] : payload.items;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: canadaMenuMemoryCache })
+          );
+        }
+        return canadaMenuMemoryCache;
+      }
+    }
+
+    const snap = await getDoc(doc(db, 'menu_configs', CANADA_MENU_DOC_ID)).catch(() => null);
+    if (snap && snap.exists()) {
       const data = snap.data();
       if (Array.isArray(data.items) && data.items.length > 0) {
         const existingIds = new Set((data.items as CanadaMenuItemConfig[]).map((i) => i.id));
@@ -450,29 +533,31 @@ export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemC
       }
     }
   } catch (err) {
-    console.warn('Canada menu configs Firestore sync notice:', err);
+    console.warn('Canada menu configs sync notice:', err);
   }
   return canadaMenuMemoryCache;
 }
 
-async function persistCanadaMenuConfigsToFirestore(configs: CanadaMenuItemConfig[]): Promise<void> {
-  const user = auth.currentUser || (await signInAdminWithGoogle());
-  await ensureAdminLockClaimed(user);
+async function persistCanadaMenuConfigs(configs: CanadaMenuItemConfig[]): Promise<void> {
+  await fetch('/api/canada-menu-items', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: configs.slice(0, 50) }),
+  });
 
-  const docRef = doc(db, 'menu_configs', CANADA_MENU_DOC_ID);
-  try {
-    const snap = await getDoc(docRef);
-    const existingData = snap.exists() ? snap.data() : null;
+  if (auth.currentUser?.emailVerified) {
+    await ensureAdminLockClaimed(auth.currentUser).catch(() => false);
+    const docRef = doc(db, 'menu_configs', CANADA_MENU_DOC_ID);
+    const snap = await getDoc(docRef).catch(() => null);
+    const existingData = snap && snap.exists() ? snap.data() : null;
     await setDoc(docRef, {
       configId: CANADA_MENU_DOC_ID,
       items: configs.slice(0, 50),
       isPublicMenu: true,
-      authorUid: existingData?.authorUid || user.uid,
+      authorUid: existingData?.authorUid || auth.currentUser.uid,
       createdAt: existingData?.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `menu_configs/${CANADA_MENU_DOC_ID}`);
+    }).catch(() => {});
   }
 }
 
@@ -481,7 +566,7 @@ export function saveStoredCanadaMenuConfigs(configs: CanadaMenuItemConfig[]): vo
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(CANADA_MENU_CONFIGS_UPDATED_EVENT, { detail: configs }));
   }
-  persistCanadaMenuConfigsToFirestore(configs).catch(console.error);
+  persistCanadaMenuConfigs(configs).catch(console.error);
 }
 
 export function addStoredCanadaMenuConfig(

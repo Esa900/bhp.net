@@ -189,9 +189,9 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
         ...prev,
         candidatePhotoUrl: uploaded.fileUrl,
       }));
-      showToast(`Candidate photo "${file.name}" uploaded to Firebase Storage.`);
+      showToast(`Candidate photo "${file.name}" uploaded successfully.`);
     } catch (err: any) {
-      const msg = err?.message || `Failed to upload "${file.name}" to Firebase Storage.`;
+      const msg = err?.message || `Failed to upload "${file.name}".`;
       setFormUploadError(msg);
       showToast(`Upload failed: ${msg}`);
     } finally {
@@ -451,20 +451,28 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   };
 
   const handleDeletePost = async (id: string, name: string) => {
-    const synced = await deleteCanadaDocumentAsync(id);
-    setDocuments(synced);
-    showToast(`Canada post for "${name}" deleted.`);
+    try {
+      const synced = await deleteCanadaDocumentAsync(id);
+      setDocuments(synced);
+      showToast(`Canada post for "${name}" deleted.`);
+    } catch (err: any) {
+      showToast(`Failed to delete post: ${err?.message || 'Unknown error'}`);
+    }
   };
 
   const handleDeleteAllCanadaPosts = async () => {
     if (window.confirm('Are you sure you want to delete all Canada posts? All items will be permanently removed.')) {
-      await deleteAllCanadaDocumentsAsync();
-      setDocuments([]);
-      showToast('All Canada posts removed successfully.');
+      try {
+        await deleteAllCanadaDocumentsAsync();
+        setDocuments([]);
+        showToast('All Canada posts removed successfully.');
+      } catch (err: any) {
+        showToast(`Failed to remove posts: ${err?.message || 'Unknown error'}`);
+      }
     }
   };
 
-  // Multi-PDF and document upload handler (uploads to Firebase Storage under documents/{reference_no}_{fileName})
+  // Multi-PDF and document upload handler
   const handleMultiPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const files = inputEl.files;
@@ -483,7 +491,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
 
     setIsUploadingFiles(true);
     setFormUploadError(null);
-    showToast(`Uploading ${filesList.length} PDF file(s) to Firebase Storage...`);
+    showToast(`Uploading ${filesList.length} PDF file(s)...`);
 
     try {
       for (const file of filesList) {
@@ -540,7 +548,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
           const updated = [...prev.attachedDocuments, ...newDocs];
           showToast(
             editingDocId
-              ? `Added & saved ${newDocs.length} PDF(s) to Firestore! Total: ${updated.length} PDFs.`
+              ? `Added & saved ${newDocs.length} PDF(s) to database! Total: ${updated.length} PDFs.`
               : `Uploaded ${newDocs.length} PDF(s)! Total: ${updated.length} PDFs (Click Publish/Save to finalize)`
           );
           return {
@@ -558,7 +566,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
         showToast(`Upload failed: ${lastError}`);
       }
     } catch (err: any) {
-      const msg = err?.message || 'Firebase upload error';
+      const msg = err?.message || 'File upload error';
       setFormUploadError(msg);
       showToast(`Upload failed: ${msg}`);
     } finally {
@@ -1392,7 +1400,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                     {isUploadingFiles ? (
                       <>
                         <RotateCcw className="w-4 h-4 animate-spin" />
-                        <span>Uploading to Firebase Storage...</span>
+                        <span>Uploading...</span>
                       </>
                     ) : (
                       <>
@@ -1406,7 +1414,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 {isUploadingFiles && (
                   <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-800/50 text-blue-200 text-xs flex items-center gap-2">
                     <RotateCcw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
-                    <span>Uploading file(s) to Firebase Storage...</span>
+                    <span>Uploading file(s)...</span>
                   </div>
                 )}
 

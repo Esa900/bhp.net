@@ -2,6 +2,7 @@ import {
   UnifiedDocumentData,
   postToUnifiedDoc,
   canadaRecordToUnifiedDoc,
+  profileToUnifiedDoc,
 } from '../components/FullPdfDocumentViewer';
 import {
   firestoreDocToAdminPost,
@@ -10,6 +11,7 @@ import {
 } from './documentsFirestore';
 import { getStoredAdminPosts } from './postsStorage';
 import { getStoredCanadaDocuments } from './canadaStorage';
+import { AttachedDoc } from '../types';
 
 export interface UniversalSearchResult {
   document: UnifiedDocumentData;
@@ -18,7 +20,7 @@ export interface UniversalSearchResult {
 }
 
 /**
- * Synchronous in-memory search (over already-synced Firestore records in memory only; zero localStorage).
+ * Synchronous in-memory search over already-synced records in memory (zero localStorage).
  */
 export function searchUniversalDocument(rawQuery: string): UniversalSearchResult | null {
   if (!rawQuery || !rawQuery.trim()) return null;
@@ -66,6 +68,27 @@ export function searchUniversalDocument(rawQuery: string): UniversalSearchResult
   return mergeMatchedRecordsToResult(matchedPosts, matchedCanada);
 }
 
+function mergeUniqueAttachedDocs(primary: AttachedDoc[] = [], extra: AttachedDoc[] = []): AttachedDoc[] {
+  const result: AttachedDoc[] = [];
+  const seenIds = new Set<string>();
+  const seenKeys = new Set<string>();
+
+  const pushDoc = (att: AttachedDoc) => {
+    if (!att || !att.dataUrl || att.dataUrl === '#') return;
+    const key = `${att.name || ''}_${att.dataUrl || ''}`.toLowerCase();
+    if (att.id && seenIds.has(att.id)) return;
+    if (seenKeys.has(key)) return;
+    if (att.id) seenIds.add(att.id);
+    seenKeys.add(key);
+    result.push(att);
+  };
+
+  primary.forEach(pushDoc);
+  extra.forEach(pushDoc);
+
+  return result;
+}
+
 function mergeMatchedRecordsToResult(
   matchedPosts: ReturnType<typeof getStoredAdminPosts>,
   matchedCanada: ReturnType<typeof getStoredCanadaDocuments>,
@@ -82,36 +105,25 @@ function mergeMatchedRecordsToResult(
     ? canadaRecordToUnifiedDoc(matchedCanada[0])
     : postToUnifiedDoc(matchedPosts[0], 'australia');
 
-  const seenIds = new Set<string>();
-  const seenUrls = new Set<string>();
-  const combinedAttached: any[] = [];
-
-  const pushDoc = (att: any) => {
-    if (!att || !att.dataUrl || att.dataUrl === '#') return;
-    const key = `${att.name || ''}_${att.dataUrl || ''}`.toLowerCase();
-    if (att.id && seenIds.has(att.id)) return;
-    if (seenUrls.has(key)) return;
-    if (att.id) seenIds.add(att.id);
-    seenUrls.add(key);
-    combinedAttached.push(att);
-  };
-
+  const combinedAttached: AttachedDoc[] = [];
   matchedCanada.forEach((c) => {
     const u = canadaRecordToUnifiedDoc(c);
-    (u.attachedDocuments || []).forEach(pushDoc);
+    (u.attachedDocuments || []).forEach((att) => combinedAttached.push(att));
   });
   matchedPosts.forEach((p) => {
     const u = postToUnifiedDoc(p, 'australia');
-    (u.attachedDocuments || []).forEach(pushDoc);
+    (u.attachedDocuments || []).forEach((att) => combinedAttached.push(att));
   });
 
-  const sortedCombined = [
-    ...combinedAttached.filter((d) => d.isPrimary),
-    ...combinedAttached.filter((d) => !d.isPrimary),
-  ];
+  const deduped = mergeUniqueAttachedDocs(combinedAttached, []);
+  const primaryIdx = deduped.findIndex((d) => d.isPrimary === true);
+  if (primaryIdx > 0) {
+    const [primaryDoc] = deduped.splice(primaryIdx, 1);
+    deduped.unshift(primaryDoc);
+  }
 
   baseUnified.attachedDocuments =
-    sortedCombined.length > 0 ? sortedCombined : baseUnified.attachedDocuments;
+    deduped.length > 0 ? deduped : baseUnified.attachedDocuments;
 
   return {
     document: baseUnified,
@@ -121,34 +133,73 @@ function mergeMatchedRecordsToResult(
 }
 
 /**
- * Asynchronous Cloud Firestore Search (works from any device/browser without client login).
- * Queries Firestore `documents` collection using where("reference_no", "==", searchInput.trim()).
+ * Unified Cross-Device Search (queries Express /api/search AND Firestore `documents` in parallel).
+ * Works from any phone, laptop, or browser without requiring client login.
  */
 export async function searchUniversalDocumentAsync(
   rawQuery: string,
-  _targetSection?: string,
+  targetSection?: string,
   preferredSource?: 'australia' | 'canada'
 ): Promise<UniversalSearchResult | null> {
   const trimmed = (rawQuery || '').trim();
   if (!trimmed) return null;
 
-  try {
-    const rawDocs = await queryDocumentsByReferenceAsync(trimmed);
-    if (rawDocs.length > 0) {
-      const canadaRecords = rawDocs
-        .filter((d) => d.country === 'canada')
-        .map(firestoreDocToCanadaRecord);
-      const australiaPosts = rawDocs
-        .filter((d) => d.country !== 'canada')
-        .map(firestoreDocToAdminPost);
+  const params = new URLSearchParams({ q: trimmed });
+  if (targetSection) params.set('section', targetSection);
+  if (preferredSource) params.set('source', preferredSource);
 
-      if (canadaRecords.length > 0 || australiaPosts.length > 0) {
-        return mergeMatchedRecordsToResult(australiaPosts, canadaRecords, preferredSource);
-      }
+  const [serverRes, firestoreDocs] = await Promise.all([
+    fetch(`/api/search?${params.toString()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null),
+    queryDocumentsByReferenceAsync(trimmed).catch(() => []),
+  ]);
+
+  let firestoreResult: UniversalSearchResult | null = null;
+  if (Array.isArray(firestoreDocs) && firestoreDocs.length > 0) {
+    const canadaRecords = firestoreDocs
+      .filter((d) => d.country === 'canada')
+      .map(firestoreDocToCanadaRecord);
+    const australiaPosts = firestoreDocs
+      .filter((d) => d.country !== 'canada')
+      .map(firestoreDocToAdminPost);
+
+    if (canadaRecords.length > 0 || australiaPosts.length > 0) {
+      firestoreResult = mergeMatchedRecordsToResult(australiaPosts, canadaRecords, preferredSource);
     }
-  } catch (err) {
-    console.warn('Firestore client search notice:', err);
-    throw err;
+  }
+
+  if (serverRes?.found && serverRes.record) {
+    const srvSource: 'australia' | 'canada' | 'portal' =
+      serverRes.source === 'canada'
+        ? 'canada'
+        : serverRes.source === 'portal'
+        ? 'portal'
+        : 'australia';
+
+    const unified =
+      srvSource === 'canada'
+        ? canadaRecordToUnifiedDoc(serverRes.record)
+        : srvSource === 'portal'
+        ? profileToUnifiedDoc(serverRes.record)
+        : postToUnifiedDoc(serverRes.record, 'australia');
+
+    if (firestoreResult && srvSource !== 'portal') {
+      unified.attachedDocuments = mergeUniqueAttachedDocs(
+        unified.attachedDocuments || [],
+        firestoreResult.document.attachedDocuments || []
+      );
+    }
+
+    return {
+      document: unified,
+      source: srvSource,
+      rawRecord: serverRes.record,
+    };
+  }
+
+  if (firestoreResult) {
+    return firestoreResult;
   }
 
   return searchUniversalDocument(trimmed);

@@ -171,9 +171,9 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
         ...prev,
         candidatePhotoUrl: uploaded.fileUrl,
       }));
-      showToast(`Candidate photo "${file.name}" uploaded to Firebase Storage.`);
+      showToast(`Candidate photo "${file.name}" uploaded successfully.`);
     } catch (err: any) {
-      const msg = err?.message || `Failed to upload "${file.name}" to Firebase Storage.`;
+      const msg = err?.message || `Failed to upload "${file.name}".`;
       setFormUploadError(msg);
       showToast(`Upload failed: ${msg}`);
     } finally {
@@ -438,7 +438,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
             imageUrl: prev.imageUrl || updatedGallery[0] || '',
           };
         });
-        showToast(`Uploaded ${newImgs.length} image(s) to Firebase Storage!`);
+        showToast(`Uploaded ${newImgs.length} image(s) successfully!`);
       }
       if (lastError) {
         setFormUploadError(lastError);
@@ -488,7 +488,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     showToast('Primary cover image updated.');
   };
 
-  // Handle PDF & Document Picture Upload (uploads to Firebase Storage under documents/{reference_no}_{fileName})
+  // Handle PDF & Document Picture Upload
   const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const files = inputEl.files;
@@ -502,7 +502,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
 
     setIsUploadingFiles(true);
     setFormUploadError(null);
-    showToast(`Uploading ${filesList.length} PDF file(s) to Firebase Storage...`);
+    showToast(`Uploading ${filesList.length} PDF file(s)...`);
 
     try {
       for (const file of filesList) {
@@ -573,7 +573,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
         }
         showToast(
           editingPostId
-            ? `Added & saved ${newDocs.length} PDF(s) to Firestore!`
+            ? `Added & saved ${newDocs.length} PDF(s) to database!`
             : `Uploaded ${newDocs.length} PDF / document file(s)! Click Publish Post to save.`
         );
       } else if (lastError) {
@@ -581,7 +581,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
         showToast(`Upload failed: ${lastError}`);
       }
     } catch (err: any) {
-      const msg = err?.message || 'Firebase upload error';
+      const msg = err?.message || 'File upload error';
       setFormUploadError(msg);
       showToast(`Upload failed: ${msg}`);
     } finally {
@@ -727,19 +727,27 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
 
   // Delete Post
   const handleDeletePost = async (id: string, title: string) => {
-    const synced = await deleteStoredAdminPostAsync(id);
-    setPosts(synced);
-    deleteNews(id);
-    showToast(`Post "${title}" deleted.`);
+    try {
+      const synced = await deleteStoredAdminPostAsync(id);
+      setPosts(synced);
+      deleteNews(id);
+      showToast(`Post "${title}" deleted.`);
+    } catch (err: any) {
+      showToast(`Failed to delete post: ${err?.message || 'Unknown error'}`);
+    }
   };
 
   // Delete All Posts
   const handleDeleteAllPosts = async () => {
     if (window.confirm('Are you sure you want to delete all posts? All items will be permanently removed.')) {
-      await deleteAllStoredAdminPostsAsync();
-      setPosts([]);
-      posts.forEach((p) => deleteNews(p.id));
-      showToast('All posts removed successfully.');
+      try {
+        await deleteAllStoredAdminPostsAsync();
+        setPosts([]);
+        posts.forEach((p) => deleteNews(p.id));
+        showToast('All posts removed successfully.');
+      } catch (err: any) {
+        showToast(`Failed to delete posts: ${err?.message || 'Unknown error'}`);
+      }
     }
   };
 
@@ -1317,7 +1325,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                       </div>
                       <span className="text-xs font-bold text-white group-hover:text-red-400">
                         {isUploadingFiles
-                          ? 'Uploading to Firebase Storage...'
+                          ? 'Uploading...'
                           : '➕ Add New PDF (নতুন পিডিএফ যোগ করুন)'}
                       </span>
                     </div>
@@ -1362,7 +1370,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
               {isUploadingFiles && (
                 <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-800/50 text-blue-200 text-xs flex items-center gap-2">
                   <RotateCcw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
-                  <span>Uploading file(s) to Firebase Storage...</span>
+                  <span>Uploading file(s)...</span>
                 </div>
               )}
 

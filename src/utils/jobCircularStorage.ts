@@ -15,9 +15,6 @@ import {
 import {
   auth,
   db,
-  OperationType,
-  handleFirestoreError,
-  signInAdminWithGoogle,
   ensureAdminLockClaimed,
 } from '../firebase';
 import { JobCategory, JobRequirement, JobApplication } from '../types/jobCircular';
@@ -114,35 +111,60 @@ const broadcastEvent = (eventName: string) => {
 
 export const syncJobCircularsFromServer = async (): Promise<void> => {
   try {
-    const [catSnap, reqSnap] = await Promise.all([
-      getDoc(doc(db, 'app_config', JOB_CATEGORIES_CONFIG_ID)),
-      getDoc(doc(db, 'app_config', JOB_REQUIREMENTS_CONFIG_ID)),
+    const [catRes, reqRes, appRes] = await Promise.all([
+      fetch('/api/job-categories', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/job-requirements', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/job-applications', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
 
-    if (catSnap.exists()) {
-      const data = catSnap.data();
-      if (Array.isArray(data?.payload?.items) && data.payload.items.length > 0) {
-        jobCategoriesCache = data.payload.items;
-        broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+    if (catRes?.initialized && Array.isArray(catRes.categories)) {
+      jobCategoriesCache = catRes.categories;
+      broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+    } else if (Array.isArray(catRes?.categories) && catRes.categories.length > 0) {
+      jobCategoriesCache = catRes.categories;
+      broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+    } else {
+      const catSnap = await getDoc(doc(db, 'app_config', JOB_CATEGORIES_CONFIG_ID)).catch(() => null);
+      if (catSnap?.exists()) {
+        const data = catSnap.data();
+        if (Array.isArray(data?.payload?.items) && data.payload.items.length > 0) {
+          jobCategoriesCache = data.payload.items;
+          broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+        }
       }
     }
 
-    if (reqSnap.exists()) {
-      const data = reqSnap.data();
-      if (Array.isArray(data?.payload?.items) && data.payload.items.length > 0) {
-        jobRequirementsCache = data.payload.items;
-        broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+    if (reqRes?.initialized && Array.isArray(reqRes.requirements)) {
+      jobRequirementsCache = reqRes.requirements;
+      broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+    } else if (Array.isArray(reqRes?.requirements) && reqRes.requirements.length > 0) {
+      jobRequirementsCache = reqRes.requirements;
+      broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+    } else {
+      const reqSnap = await getDoc(doc(db, 'app_config', JOB_REQUIREMENTS_CONFIG_ID)).catch(() => null);
+      if (reqSnap?.exists()) {
+        const data = reqSnap.data();
+        if (Array.isArray(data?.payload?.items) && data.payload.items.length > 0) {
+          jobRequirementsCache = data.payload.items;
+          broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+        }
       }
+    }
+
+    if (Array.isArray(appRes?.applications)) {
+      jobApplicationsCache = appRes.applications;
+      broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
     }
 
     if (auth.currentUser?.emailVerified) {
       const appSnap = await getDocs(
         query(collection(db, 'job_applications'), orderBy('createdAt', 'desc'), limit(100))
       ).catch(() => null);
-      if (appSnap) {
-        jobApplicationsCache = appSnap.docs.map((d) => {
+      if (appSnap && !appSnap.empty) {
+        const existingMap = new Map(jobApplicationsCache.map((a) => [a.id, a]));
+        appSnap.docs.forEach((d) => {
           const data = d.data();
-          return {
+          const item: JobApplication = {
             id: data.id || d.id,
             categoryId: data.categoryId || '',
             categoryName: data.categoryName || '',
@@ -159,32 +181,44 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
             status: data.status || 'Pending',
             appliedAt: data.appliedAt || '',
           };
+          if (!existingMap.has(item.id)) {
+            existingMap.set(item.id, item);
+          }
         });
+        jobApplicationsCache = Array.from(existingMap.values());
         broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
       }
     }
   } catch (err) {
-    console.warn('Firestore job circulars sync notice:', err);
+    console.warn('Job circulars sync notice:', err);
   }
 };
 
 async function persistAppConfigArray(configId: string, items: any[]): Promise<void> {
-  const user = auth.currentUser || (await signInAdminWithGoogle());
-  await ensureAdminLockClaimed(user);
-  const refDoc = doc(db, 'app_config', configId);
-  try {
-    const snap = await getDoc(refDoc);
-    const existing = snap.exists() ? snap.data() : null;
+  const endpoint =
+    configId === JOB_CATEGORIES_CONFIG_ID ? '/api/job-categories' : '/api/job-requirements';
+  const body =
+    configId === JOB_CATEGORIES_CONFIG_ID ? { categories: items } : { requirements: items };
+
+  await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  if (auth.currentUser?.emailVerified) {
+    await ensureAdminLockClaimed(auth.currentUser).catch(() => false);
+    const refDoc = doc(db, 'app_config', configId);
+    const snap = await getDoc(refDoc).catch(() => null);
+    const existing = snap && snap.exists() ? snap.data() : null;
     await setDoc(refDoc, {
       configId,
       payload: { items },
       isPublicConfig: true,
-      authorUid: existing?.authorUid || user.uid,
+      authorUid: existing?.authorUid || auth.currentUser.uid,
       createdAt: existing?.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `app_config/${configId}`);
+    }).catch(() => {});
   }
 }
 
@@ -266,9 +300,18 @@ export const resetJobRequirementsToDefault = (): void => {
 
 export const getStoredJobApplications = (): JobApplication[] => jobApplicationsCache;
 
+function persistApplicationsToServer(apps: JobApplication[]): void {
+  fetch('/api/job-applications', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ applications: apps }),
+  }).catch(console.error);
+}
+
 export const saveJobApplications = (apps: JobApplication[]): void => {
   jobApplicationsCache = apps;
   broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+  persistApplicationsToServer(apps);
 };
 
 export const addJobApplication = (
@@ -291,6 +334,7 @@ export const addJobApplication = (
 
   jobApplicationsCache = [newApp, ...jobApplicationsCache];
   broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+  persistApplicationsToServer(jobApplicationsCache);
 
   setDoc(doc(db, 'job_applications', id), {
     id,
@@ -307,9 +351,7 @@ export const addJobApplication = (
     appliedAt,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  }).catch((err) => {
-    console.warn('Failed to submit job application to Firestore:', err);
-  });
+  }).catch(() => {});
 
   return newApp;
 };
@@ -322,34 +364,37 @@ export const updateJobApplicationStatus = (
     a.id === id ? { ...a, status: newStatus } : a
   );
   broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+  persistApplicationsToServer(jobApplicationsCache);
 
-  updateDoc(doc(db, 'job_applications', id), {
-    status: newStatus,
-    updatedAt: serverTimestamp(),
-  }).catch((err) => {
-    handleFirestoreError(err, OperationType.UPDATE, `job_applications/${id}`);
-  });
+  if (auth.currentUser?.emailVerified) {
+    updateDoc(doc(db, 'job_applications', id), {
+      status: newStatus,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  }
 };
 
 export const deleteJobApplication = (id: string): void => {
   jobApplicationsCache = jobApplicationsCache.filter((a) => a.id !== id);
   broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+  persistApplicationsToServer(jobApplicationsCache);
 
-  deleteDoc(doc(db, 'job_applications', id)).catch((err) => {
-    handleFirestoreError(err, OperationType.DELETE, `job_applications/${id}`);
-  });
+  if (auth.currentUser?.emailVerified) {
+    deleteDoc(doc(db, 'job_applications', id)).catch(() => {});
+  }
 };
 
 export const clearAllJobApplications = (): void => {
   const prev = [...jobApplicationsCache];
   jobApplicationsCache = [];
   broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
+  persistApplicationsToServer([]);
 
-  const batch = writeBatch(db);
-  prev.forEach((a) => {
-    batch.delete(doc(db, 'job_applications', a.id));
-  });
-  batch.commit().catch((err) => {
-    handleFirestoreError(err, OperationType.DELETE, 'job_applications');
-  });
+  if (auth.currentUser?.emailVerified && prev.length > 0) {
+    const batch = writeBatch(db);
+    prev.forEach((a) => {
+      batch.delete(doc(db, 'job_applications', a.id));
+    });
+    batch.commit().catch(() => {});
+  }
 };

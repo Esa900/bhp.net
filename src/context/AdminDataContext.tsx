@@ -225,9 +225,19 @@ const defaultStockApiConfig: StockApiConfig = {
 const AdminDataContext = createContext<AdminDataContextType | undefined>(undefined);
 
 async function saveConfigDoc(configId: string, payload: Record<string, any>, isPublicConfig: boolean) {
+  try {
+    await fetch(`/api/app-config/${encodeURIComponent(configId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payload }),
+    });
+  } catch (err) {
+    console.warn(`Server config save notice (${configId}):`, err);
+  }
+
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return;
-  await ensureAdminLockClaimed(user);
+  await ensureAdminLockClaimed(user).catch(() => false);
   const docRef = doc(db, 'app_config', configId);
   try {
     const snap = await getDoc(docRef);
@@ -241,7 +251,7 @@ async function saveConfigDoc(configId: string, payload: Record<string, any>, isP
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
-    console.warn(`Firestore config save skipped (${configId}):`, err);
+    console.warn(`Firestore config mirror skipped (${configId}):`, err);
   }
 }
 
@@ -265,7 +275,7 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [firebaseAdminUser, setFirebaseAdminUser] = useState<User | null>(() => auth.currentUser);
 
-  // Sync Firebase Auth state & load persisted app_config documents from Firestore
+  // Sync app_config from Express server & Firestore on boot
   useEffect(() => {
     const unsub = subscribeAdminAuth((user) => {
       setFirebaseAdminUser(user);
@@ -277,22 +287,45 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     (async () => {
       try {
-        const [siteSnap, seoSnap, newsSnap] = await Promise.all([
+        const fetchServerConfig = async (key: string) => {
+          const res = await fetch(`/api/app-config/${encodeURIComponent(key)}`, { cache: 'no-store' });
+          if (!res.ok) return null;
+          const data = await res.json();
+          return data?.payload || null;
+        };
+
+        const [
+          srvSite,
+          srvSeo,
+          srvNews,
+          siteSnap,
+          seoSnap,
+          newsSnap,
+        ] = await Promise.all([
+          fetchServerConfig('site_settings').catch(() => null),
+          fetchServerConfig('seo_settings').catch(() => null),
+          fetchServerConfig('news_items').catch(() => null),
           getDoc(doc(db, 'app_config', 'site_settings')).catch(() => null),
           getDoc(doc(db, 'app_config', 'seo_settings')).catch(() => null),
           getDoc(doc(db, 'app_config', 'news_items')).catch(() => null),
         ]);
-        if (siteSnap?.exists()) {
-          setSiteSettings({ ...defaultSiteSettings, ...(siteSnap.data().payload || {}) });
+
+        const sitePayload = srvSite || (siteSnap?.exists() ? siteSnap.data().payload : null);
+        if (sitePayload) {
+          setSiteSettings({ ...defaultSiteSettings, ...sitePayload });
         }
-        if (seoSnap?.exists()) {
-          setSeoSettings({ ...defaultSeoSettings, ...(seoSnap.data().payload || {}) });
+
+        const seoPayload = srvSeo || (seoSnap?.exists() ? seoSnap.data().payload : null);
+        if (seoPayload) {
+          setSeoSettings({ ...defaultSeoSettings, ...seoPayload });
         }
-        if (newsSnap?.exists() && Array.isArray(newsSnap.data().payload?.items)) {
-          setNews(newsSnap.data().payload.items);
+
+        const newsPayload = srvNews || (newsSnap?.exists() ? newsSnap.data().payload : null);
+        if (newsPayload && Array.isArray(newsPayload.items)) {
+          setNews(newsPayload.items);
         }
       } catch (err) {
-        console.warn('Firestore initial config load notice:', err);
+        console.warn('Initial config load notice:', err);
       }
     })();
 

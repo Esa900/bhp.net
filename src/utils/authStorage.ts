@@ -4,6 +4,7 @@ import {
   doc,
   getDocs,
   limit,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -11,9 +12,6 @@ import {
 import {
   auth,
   db,
-  OperationType,
-  handleFirestoreError,
-  signInAdminWithGoogle,
   ensureAdminLockClaimed,
 } from '../firebase';
 import { AuthUser } from '../types/auth';
@@ -30,36 +28,56 @@ function dispatchUsersUpdated() {
   }
 }
 
+function persistUsersToServer(users: AuthUser[]) {
+  fetch('/api/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ users }),
+  }).catch(console.error);
+}
+
 export async function syncRegisteredUsersFromFirestore(): Promise<AuthUser[]> {
-  if (!auth.currentUser?.emailVerified) {
-    return registeredUsersCache;
-  }
   try {
-    const snap = await getDocs(queryLimitUsers());
-    registeredUsersCache = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: data.id || d.id,
-        username: data.username || '',
-        email: data.email || '',
-        fullName: data.fullName || data.username || '',
-        role: data.role || 'user',
-        createdAt:
-          typeof data.createdAt?.toDate === 'function'
-            ? data.createdAt.toDate().toISOString()
-            : new Date().toISOString(),
-      };
-    });
-    dispatchUsersUpdated();
+    const res = await fetch('/api/users', { cache: 'no-store' });
+    if (res.ok) {
+      const payload = await res.json();
+      if (Array.isArray(payload?.users)) {
+        registeredUsersCache = payload.users;
+        dispatchUsersUpdated();
+      }
+    }
+
+    if (auth.currentUser?.emailVerified) {
+      const snap = await getDocs(query(collection(db, 'users'), limit(100))).catch(() => null);
+      if (snap && !snap.empty) {
+        const merged = new Map<string, AuthUser>(
+          registeredUsersCache.map((u) => [u.id, u])
+        );
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          const id = data.id || d.id;
+          if (!merged.has(id)) {
+            merged.set(id, {
+              id,
+              username: data.username || '',
+              email: data.email || '',
+              fullName: data.fullName || data.username || '',
+              role: data.role || 'user',
+              createdAt:
+                typeof data.createdAt?.toDate === 'function'
+                  ? data.createdAt.toDate().toISOString()
+                  : new Date().toISOString(),
+            });
+          }
+        });
+        registeredUsersCache = Array.from(merged.values());
+        dispatchUsersUpdated();
+      }
+    }
   } catch (err) {
     console.warn('Users sync notice:', err);
   }
   return registeredUsersCache;
-}
-
-import { query } from 'firebase/firestore';
-function queryLimitUsers() {
-  return query(collection(db, 'users'), limit(100));
 }
 
 export function getRegisteredUsers(): AuthUser[] {
@@ -69,6 +87,7 @@ export function getRegisteredUsers(): AuthUser[] {
 export function saveRegisteredUsers(users: AuthUser[]): void {
   registeredUsersCache = users;
   dispatchUsersUpdated();
+  persistUsersToServer(users);
 }
 
 export function registerUser(
@@ -95,6 +114,7 @@ export function registerUser(
     username: cleanUsername,
     email: cleanEmail,
     fullName: cleanUsername,
+    password: cleanPassword,
     role: 'user',
     createdAt: new Date().toISOString(),
     lastLoginAt: new Date().toISOString(),
@@ -102,7 +122,8 @@ export function registerUser(
 
   registeredUsersCache = [newUser, ...registeredUsersCache];
   dispatchUsersUpdated();
-  return { success: true, message: 'Account created in active session.', user: newUser };
+  persistUsersToServer(registeredUsersCache);
+  return { success: true, message: 'Account created successfully.', user: newUser };
 }
 
 export function createUserByAdmin(params: {
@@ -132,31 +153,34 @@ export function createUserByAdmin(params: {
     username: cleanUsername,
     email: cleanEmail,
     fullName: params.fullName?.trim() || cleanUsername,
+    password: params.password,
     role: params.role || 'user',
     createdAt: new Date().toISOString(),
   };
 
   registeredUsersCache = [newUser, ...registeredUsersCache];
   dispatchUsersUpdated();
+  persistUsersToServer(registeredUsersCache);
 
-  (async () => {
-    const admin = auth.currentUser || (await signInAdminWithGoogle());
-    await ensureAdminLockClaimed(admin);
-    await setDoc(doc(db, 'users', id), {
-      id,
-      username: newUser.username,
-      email: newUser.email,
-      fullName: newUser.fullName || newUser.username,
-      role: newUser.role,
-      authorUid: admin.uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  })().catch((err) => {
-    handleFirestoreError(err, OperationType.CREATE, `users/${id}`);
-  });
+  if (auth.currentUser?.emailVerified) {
+    const admin = auth.currentUser;
+    ensureAdminLockClaimed(admin)
+      .then(() =>
+        setDoc(doc(db, 'users', id), {
+          id,
+          username: newUser.username,
+          email: newUser.email,
+          fullName: newUser.fullName || newUser.username,
+          role: newUser.role,
+          authorUid: admin.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      )
+      .catch(() => {});
+  }
 
-  return { success: true, message: `User "${cleanUsername}" created in Firestore!`, user: newUser };
+  return { success: true, message: `User "${cleanUsername}" created successfully!`, user: newUser };
 }
 
 export function updateUserByAdmin(
@@ -178,6 +202,7 @@ export function updateUserByAdmin(
   const updatedUser: AuthUser = {
     ...currentUser,
     username: updates.username?.trim() || currentUser.username,
+    password: updates.password?.trim() ? updates.password.trim() : currentUser.password,
     email: updates.email?.trim().toLowerCase() || currentUser.email,
     fullName: updates.fullName?.trim() || currentUser.fullName,
     role: updates.role || currentUser.role,
@@ -185,16 +210,17 @@ export function updateUserByAdmin(
 
   registeredUsersCache = registeredUsersCache.map((u) => (u.id === id ? updatedUser : u));
   dispatchUsersUpdated();
+  persistUsersToServer(registeredUsersCache);
 
-  updateDoc(doc(db, 'users', id), {
-    username: updatedUser.username,
-    email: updatedUser.email,
-    fullName: updatedUser.fullName || updatedUser.username,
-    role: updatedUser.role,
-    updatedAt: serverTimestamp(),
-  }).catch((err) => {
-    handleFirestoreError(err, OperationType.UPDATE, `users/${id}`);
-  });
+  if (auth.currentUser?.emailVerified) {
+    updateDoc(doc(db, 'users', id), {
+      username: updatedUser.username,
+      email: updatedUser.email,
+      fullName: updatedUser.fullName || updatedUser.username,
+      role: updatedUser.role,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  }
 
   return { success: true, message: 'User credentials updated successfully!', user: updatedUser };
 }
@@ -207,16 +233,17 @@ export function deleteUserByAdmin(id: string): { success: boolean; message: stri
 
   registeredUsersCache = registeredUsersCache.filter((u) => u.id !== id);
   dispatchUsersUpdated();
+  persistUsersToServer(registeredUsersCache);
 
-  deleteDoc(doc(db, 'users', id)).catch((err) => {
-    handleFirestoreError(err, OperationType.DELETE, `users/${id}`);
-  });
+  if (auth.currentUser?.emailVerified) {
+    deleteDoc(doc(db, 'users', id)).catch(() => {});
+  }
 
   if (currentAuthUserCache && currentAuthUserCache.id === id) {
     logoutAuthUser();
   }
 
-  return { success: true, message: `User "${target.username}" removed from Firestore.` };
+  return { success: true, message: `User "${target.username}" removed successfully.` };
 }
 
 export function authenticateUser(
@@ -231,7 +258,10 @@ export function authenticateUser(
     (u) => u.username.toLowerCase() === cleanUsername || u.email.toLowerCase() === cleanUsername
   );
   if (!matched) {
-    return { success: false, message: 'No matching account found. Use Google Sign-In for Admin.' };
+    return { success: false, message: 'No matching account found.' };
+  }
+  if (matched.password && matched.password !== password) {
+    return { success: false, message: 'Incorrect password.' };
   }
   const updatedUser = { ...matched, lastLoginAt: new Date().toISOString() };
   setCurrentAuthUser(updatedUser);

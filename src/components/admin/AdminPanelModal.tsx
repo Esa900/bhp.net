@@ -28,7 +28,6 @@ import {
   syncRegisteredUsersFromFirestore,
 } from '../../utils/authStorage';
 import { getStoredJobCategories, JOB_CATEGORIES_UPDATED_EVENT } from '../../utils/jobCircularStorage';
-import { signInAdminWithGoogle } from '../../firebase';
 
 interface AdminPanelModalProps {
   isOpen: boolean;
@@ -40,9 +39,7 @@ type AdminTab = 'user-list' | 'job-circular' | 'australia' | 'canada' | 'setting
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClose }) => {
   const {
     isAuthenticated,
-    firebaseAdminUser,
     loginAdmin,
-    unlockAdminSession,
     logoutAdmin,
     adminRole,
     setAdminRole,
@@ -57,7 +54,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [registeredUsersCount, setRegisteredUsersCount] = useState<number>(() => getRegisteredUsers().length);
   const [jobCategoriesCount, setJobCategoriesCount] = useState<number>(() => getStoredJobCategories().length);
-  const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
 
   // Security Auth Gate States
   const [enteredPassword, setEnteredPassword] = useState('');
@@ -103,34 +99,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   }, [seoSettings]);
 
   useEffect(() => {
-    if (isAuthenticated && firebaseAdminUser) {
+    if (isAuthenticated) {
       syncRegisteredUsersFromFirestore().catch(() => {});
     }
-  }, [isAuthenticated, firebaseAdminUser]);
+  }, [isAuthenticated]);
 
   if (!isOpen) return null;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 5000);
-  };
-
-  const handleFirebaseGoogleSignIn = async () => {
-    if (isGoogleSigningIn) return;
-    setIsGoogleSigningIn(true);
-    setAuthError('');
-    try {
-      const user = await signInAdminWithGoogle();
-      unlockAdminSession();
-      await syncRegisteredUsersFromFirestore().catch(() => {});
-      showToast(`Firebase Cloud Admin connected: ${user.email || 'Authorized'}`);
-    } catch (err: any) {
-      const msg = err?.message || 'Google sign-in failed.';
-      setAuthError(msg);
-      showToast(`Cloud Sign-In failed: ${msg}`);
-    } finally {
-      setIsGoogleSigningIn(false);
-    }
   };
 
   const handleLogin = (e: React.FormEvent) => {
@@ -231,20 +209,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
 
             <button
               type="button"
-              onClick={handleFirebaseGoogleSignIn}
-              disabled={isGoogleSigningIn}
-              className="w-full py-2.5 bg-white hover:bg-gray-100 disabled:opacity-60 text-gray-900 rounded-xl text-xs font-bold shadow transition-all cursor-pointer flex items-center justify-center gap-2 border border-gray-300"
-            >
-              <ShieldCheck className="w-4 h-4 text-blue-600" />
-              <span>
-                {isGoogleSigningIn
-                  ? 'Connecting Firebase Google Admin...'
-                  : 'Sign in with Google (Firebase Cloud Upload)'}
-              </span>
-            </button>
-
-            <button
-              type="button"
               onClick={onClose}
               className="w-full py-2 text-xs text-gray-400 hover:text-white transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5 pt-1"
             >
@@ -277,27 +241,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Firebase Cloud Admin Connection Status / Connect Button */}
-            {firebaseAdminUser ? (
-              <div
-                className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-semibold"
-                title={`Signed in as ${firebaseAdminUser.email || 'Firebase Admin'}`}
-              >
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="truncate max-w-[140px]">Cloud: {firebaseAdminUser.email || 'Connected'}</span>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={handleFirebaseGoogleSignIn}
-                disabled={isGoogleSigningIn}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/50 text-xs font-bold cursor-pointer transition-colors"
-                title="Connect Google Account to enable Firebase Storage & Firestore writes"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                <span>{isGoogleSigningIn ? 'Connecting...' : 'Connect Cloud Admin'}</span>
-              </button>
-            )}
 
             {/* Active Role Selector Badge */}
             <div className="flex items-center gap-1.5 bg-[#23262D] px-2.5 py-1.5 rounded-md border border-[#373B45] text-xs">

@@ -177,9 +177,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
         candidatePhotoUrl: uploaded.fileUrl,
         imageUrl: uploaded.fileUrl,
       }));
-      showToast(`Candidate photo "${file.name}" uploaded to Firebase Storage.`);
+      showToast(`Candidate photo "${file.name}" uploaded successfully.`);
     } catch (err: any) {
-      const msg = err?.message || `Failed to upload "${file.name}" to Firebase Storage.`;
+      const msg = err?.message || `Failed to upload "${file.name}".`;
       setFormUploadError(msg);
       showToast(`Upload failed: ${msg}`);
     } finally {
@@ -553,12 +553,16 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   };
 
   const handleDeletePost = async (id: string, title: string) => {
-    const synced = await deleteStoredAdminPostAsync(id);
-    setPosts(synced);
-    showToast(`Post "${title}" deleted successfully.`);
+    try {
+      const synced = await deleteStoredAdminPostAsync(id);
+      setPosts(synced);
+      showToast(`Post "${title}" deleted successfully.`);
+    } catch (err: any) {
+      showToast(`Failed to delete post: ${err?.message || 'Unknown error'}`);
+    }
   };
 
-  // Document attachment handler (uploads to Firebase Storage under documents/{reference_no}_{fileName})
+  // Document attachment handler
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const files = inputEl.files;
@@ -573,7 +577,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
 
     setIsUploadingFiles(true);
     setFormUploadError(null);
-    showToast(`Uploading ${filesList.length} document(s) to Firebase Storage...`);
+    showToast(`Uploading ${filesList.length} document(s)...`);
 
     try {
       for (const file of filesList) {
@@ -635,7 +639,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
         }
         showToast(
           editingPostId
-            ? `Added & saved ${newDocs.length} document(s) to Firestore!`
+            ? `Added & saved ${newDocs.length} document(s) to database!`
             : `Uploaded ${newDocs.length} document(s)! Click Publish Australia Post to save.`
         );
       } else if (lastError) {
@@ -643,7 +647,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
         showToast(`Upload failed: ${lastError}`);
       }
     } catch (err: any) {
-      const msg = err?.message || 'Firebase upload error';
+      const msg = err?.message || 'File upload error';
       setFormUploadError(msg);
       showToast(`Upload failed: ${msg}`);
     } finally {
@@ -659,7 +663,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     }));
   };
 
-  // Gallery image upload (Firebase Storage)
+  // Gallery image upload
   const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -685,7 +689,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
         }
       }
       if (added > 0) {
-        showToast(`Uploaded ${added} gallery image(s) to Firebase Storage.`);
+        showToast(`Uploaded ${added} gallery image(s) successfully.`);
       }
     } finally {
       setIsUploadingFiles(false);
@@ -1383,7 +1387,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
             {isUploadingFiles && (
               <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-800/50 text-blue-200 text-xs flex items-center gap-2">
                 <RotateCcw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
-                <span>Uploading file(s) to Firebase Storage...</span>
+                <span>Uploading file(s)...</span>
               </div>
             )}
 

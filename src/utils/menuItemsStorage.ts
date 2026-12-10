@@ -2,9 +2,6 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   auth,
   db,
-  OperationType,
-  handleFirestoreError,
-  signInAdminWithGoogle,
   ensureAdminLockClaimed,
 } from '../firebase';
 import { DocumentMenuItem, DOCUMENT_MENU_ITEMS } from '../data/menuNavigationItems';
@@ -32,8 +29,22 @@ export function getStoredMenuItems(): DocumentMenuItem[] {
 
 export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
   try {
-    const snap = await getDoc(doc(db, 'menu_configs', AUSTRALIA_MENU_DOC_ID));
-    if (snap.exists()) {
+    const res = await fetch('/api/menu-items', { cache: 'no-store' });
+    if (res.ok) {
+      const payload = await res.json();
+      if (Array.isArray(payload?.items) && payload.items.length > 0) {
+        menuItemsMemoryCache = ensureJobAcceptancePresent(payload.items);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: menuItemsMemoryCache })
+          );
+        }
+        return menuItemsMemoryCache;
+      }
+    }
+
+    const snap = await getDoc(doc(db, 'menu_configs', AUSTRALIA_MENU_DOC_ID)).catch(() => null);
+    if (snap && snap.exists()) {
       const data = snap.data();
       if (Array.isArray(data.items) && data.items.length > 0) {
         menuItemsMemoryCache = ensureJobAcceptancePresent(data.items);
@@ -46,29 +57,31 @@ export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
       }
     }
   } catch (err) {
-    console.warn('Australia menu items Firestore sync notice:', err);
+    console.warn('Australia menu items sync notice:', err);
   }
   return menuItemsMemoryCache;
 }
 
-async function persistMenuItemsToFirestore(items: DocumentMenuItem[]): Promise<void> {
-  const user = auth.currentUser || (await signInAdminWithGoogle());
-  await ensureAdminLockClaimed(user);
+async function persistMenuItems(items: DocumentMenuItem[]): Promise<void> {
+  await fetch('/api/menu-items', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: items.slice(0, 50) }),
+  });
 
-  const docRef = doc(db, 'menu_configs', AUSTRALIA_MENU_DOC_ID);
-  try {
-    const snap = await getDoc(docRef);
-    const existingData = snap.exists() ? snap.data() : null;
+  if (auth.currentUser?.emailVerified) {
+    await ensureAdminLockClaimed(auth.currentUser).catch(() => false);
+    const docRef = doc(db, 'menu_configs', AUSTRALIA_MENU_DOC_ID);
+    const snap = await getDoc(docRef).catch(() => null);
+    const existingData = snap && snap.exists() ? snap.data() : null;
     await setDoc(docRef, {
       configId: AUSTRALIA_MENU_DOC_ID,
       items: items.slice(0, 50),
       isPublicMenu: true,
-      authorUid: existingData?.authorUid || user.uid,
+      authorUid: existingData?.authorUid || auth.currentUser.uid,
       createdAt: existingData?.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `menu_configs/${AUSTRALIA_MENU_DOC_ID}`);
+    }).catch(() => {});
   }
 }
 
@@ -77,7 +90,7 @@ export function saveStoredMenuItems(items: DocumentMenuItem[]): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(MENU_ITEMS_UPDATED_EVENT, { detail: items }));
   }
-  persistMenuItemsToFirestore(items).catch(console.error);
+  persistMenuItems(items).catch(console.error);
 }
 
 export function addStoredMenuItem(

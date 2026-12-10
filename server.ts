@@ -23,6 +23,8 @@ const CANADA_MENU_ITEMS_FILE = path.join(DATA_DIR, 'canada_menu_items.json');
 const JOB_CATEGORIES_FILE = path.join(DATA_DIR, 'job_categories.json');
 const JOB_REQUIREMENTS_FILE = path.join(DATA_DIR, 'job_requirements.json');
 const JOB_APPLICATIONS_FILE = path.join(DATA_DIR, 'job_applications.json');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const APP_CONFIG_FILE = path.join(DATA_DIR, 'app_config.json');
 const DELETED_IDS_FILE = path.join(DATA_DIR, 'deleted_ids.json');
 
 interface DeletedIdsStore {
@@ -1676,6 +1678,42 @@ async function startServer() {
     }
     const saved = writeJsonFile(JOB_APPLICATIONS_FILE, applications);
     res.json({ success: saved, count: applications.length, applications });
+  });
+
+  // =========================================================================
+  // API: REGISTERED USERS & SITE/SEO SETTINGS
+  // =========================================================================
+  app.get('/api/users', (_req: Request, res: Response) => {
+    const users = readJsonFile<any[]>(USERS_FILE, []);
+    res.json({ success: true, users });
+  });
+
+  app.post('/api/users', (req: Request, res: Response) => {
+    const users = Array.isArray(req.body) ? req.body : req.body?.users;
+    if (!Array.isArray(users)) {
+      res.status(400).json({ error: 'Expected an array of users' });
+      return;
+    }
+    const saved = writeJsonFile(USERS_FILE, users);
+    res.json({ success: saved, count: users.length, users });
+  });
+
+  app.get('/api/app-config/:key', (req: Request, res: Response) => {
+    const allConfig = readJsonFile<Record<string, any>>(APP_CONFIG_FILE, {});
+    const key = String(req.params.key || '').trim();
+    res.json({ success: true, payload: allConfig[key] || null });
+  });
+
+  app.post('/api/app-config/:key', (req: Request, res: Response) => {
+    const key = String(req.params.key || '').trim();
+    if (!key) {
+      res.status(400).json({ error: 'Missing config key' });
+      return;
+    }
+    const allConfig = readJsonFile<Record<string, any>>(APP_CONFIG_FILE, {});
+    allConfig[key] = req.body?.payload || req.body || {};
+    const saved = writeJsonFile(APP_CONFIG_FILE, allConfig);
+    res.json({ success: saved, key, payload: allConfig[key] });
   });
 
   // =========================================================================
