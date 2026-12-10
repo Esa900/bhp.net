@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Loader2, FileText, ShieldCheck, ExternalLink, Download } from 'lucide-react';
+import {
+  isFirestoreBlobUrl,
+  resolveFirestoreBlobToBytes,
+  triggerBrowserFileAction,
+} from '../utils/fileUpload';
 
 // Cached dynamic loader for PDF.js Legacy build (compatible across all mobile Chrome/Safari and desktop browsers without Map.prototype.getOrInsertComputed)
 let pdfjsPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
@@ -40,6 +45,19 @@ async function extractPdfBytes(dataUrl: string): Promise<Uint8Array | null> {
   let normalized = dataUrl.trim();
   if (normalized.startsWith('data:application/octet-stream;base64,JVBERi')) {
     normalized = normalized.replace('data:application/octet-stream', 'data:application/pdf');
+  }
+
+  // 0. Resolve chunked Firestore blobs across devices/browsers
+  if (isFirestoreBlobUrl(normalized)) {
+    try {
+      const resolved = await resolveFirestoreBlobToBytes(normalized);
+      if (resolved?.bytes?.length) {
+        return resolved.bytes;
+      }
+    } catch (err) {
+      console.warn('Firestore blob PDF decode failed:', err);
+    }
+    return null;
   }
 
   // 1. Try native fetch API for blob:, http(s) URLs, and relative paths (/uploads/...)
@@ -314,23 +332,24 @@ export const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-[#12141A] border border-[#272B36] text-xs">
             <span className="text-gray-300 truncate max-w-md">{docName}</span>
             <div className="flex items-center gap-2">
-              <a
-                href={blobUrl || dataUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3.5 py-2 rounded-lg bg-[#FF5500] hover:bg-[#E04B00] text-white font-bold flex items-center gap-1.5 transition-colors"
+              <button
+                type="button"
+                onClick={() => triggerBrowserFileAction(blobUrl || dataUrl, docName, 'view')}
+                className="px-3.5 py-2 rounded-lg bg-[#FF5500] hover:bg-[#E04B00] text-white font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>View Document</span>
-              </a>
-              <a
-                href={blobUrl || dataUrl}
-                download={docName || 'Document.pdf'}
-                className="px-3.5 py-2 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-100 font-bold flex items-center gap-1.5 transition-colors border border-[#343C4F]"
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerBrowserFileAction(blobUrl || dataUrl, docName || 'Document.pdf', 'download')
+                }
+                className="px-3.5 py-2 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-100 font-bold flex items-center gap-1.5 transition-colors border border-[#343C4F] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Download PDF</span>
-              </a>
+              </button>
             </div>
           </div>
         </div>

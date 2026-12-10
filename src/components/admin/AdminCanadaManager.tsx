@@ -48,7 +48,14 @@ import {
   syncCanadaMenuConfigsFromServer,
   CANADA_MENU_CONFIGS_UPDATED_EVENT,
 } from '../../utils/canadaStorage';
-import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
+import {
+  uploadBinaryDocument,
+  uploadDataUrlDocument,
+  compressImageFileToDataUrl,
+  triggerBrowserFileAction,
+  inferDocumentType,
+  formatFileSize,
+} from '../../utils/fileUpload';
 import {
   FullPdfDocumentViewer,
   canadaRecordToUnifiedDoc,
@@ -171,29 +178,49 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   const [formUploadError, setFormUploadError] = useState<string | null>(null);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [photoPreviewError, setPhotoPreviewError] = useState<boolean>(false);
+
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const file = inputEl.files?.[0];
     if (!file) return;
     setIsUploadingFiles(true);
     setFormUploadError(null);
+    setPhotoPreviewError(false);
+
     const targetRef =
       docForm.tinOrRef?.trim() ||
       docForm.referenceNo?.trim() ||
       docForm.idNumber?.trim() ||
       editingDocId ||
       'CA_PHOTO';
+
+    let immediatePreview = '';
     try {
+      immediatePreview = await compressImageFileToDataUrl(file);
+      if (immediatePreview) {
+        setDocForm((prev) => ({
+          ...prev,
+          candidatePhotoUrl: immediatePreview,
+        }));
+      }
+
       const uploaded = await uploadBinaryDocument(file, 'image', targetRef);
-      setDocForm((prev) => ({
-        ...prev,
-        candidatePhotoUrl: uploaded.fileUrl,
-      }));
-      showToast(`Candidate photo "${file.name}" uploaded successfully.`);
+      if (uploaded?.fileUrl) {
+        setDocForm((prev) => ({
+          ...prev,
+          candidatePhotoUrl: uploaded.fileUrl,
+        }));
+      }
+      showToast(`Candidate photo "${file.name}" uploaded & saved cleanly.`);
     } catch (err: any) {
-      const msg = err?.message || `Failed to upload "${file.name}".`;
-      setFormUploadError(msg);
-      showToast(`Upload failed: ${msg}`);
+      if (immediatePreview) {
+        showToast(`Photo preview ready (${file.name}). Click Save/Publish to keep it.`);
+      } else {
+        const msg = err?.message || `Failed to upload "${file.name}".`;
+        setFormUploadError(msg);
+        showToast(`Upload failed: ${msg}`);
+      }
     } finally {
       setIsUploadingFiles(false);
       if (inputEl) inputEl.value = '';
@@ -812,7 +839,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   );
 
   return (
-    <div className="space-y-6 max-w-6xl animate-in fade-in duration-200">
+    <div className="space-y-6 max-w-6xl">
       {/* Module Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#1C1E23] p-6 rounded-2xl border border-[#2B2F38] shadow-lg">
         <div className="flex items-start gap-4">
@@ -884,7 +911,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* 1. ALL POSTS TAB */}
       {/* ------------------------------------------------------- */}
       {activeTab === 'all-posts' && (
-        <div className="space-y-4 animate-in fade-in duration-150">
+        <div className="space-y-4">
           {/* Controls Bar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#1C1E23] p-4 rounded-xl border border-[#2B2F38]">
             <div className="relative flex-1">
@@ -1061,7 +1088,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* 2. ADD / EDIT CANADA POST TAB */}
       {/* ------------------------------------------------------- */}
       {activeTab === 'add-post' && (
-        <form onSubmit={handleSavePost} className="bg-[#1C1E23] p-6 rounded-2xl border border-[#2B2F38] space-y-5 animate-in fade-in duration-150">
+        <form onSubmit={handleSavePost} className="bg-[#1C1E23] p-6 rounded-2xl border border-[#2B2F38] space-y-5">
           <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
             <div>
               <h4 className="font-bold text-base text-white">
@@ -1172,10 +1199,12 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 <div className="flex items-center gap-3">
                   {/* Photo Preview Thumbnail */}
                   <div className="w-16 h-20 rounded-lg border-2 border-dashed border-[#444] bg-[#121316] flex items-center justify-center overflow-hidden shrink-0 relative">
-                    {docForm.candidatePhotoUrl ? (
+                    {docForm.candidatePhotoUrl && !photoPreviewError ? (
                       <img
                         src={docForm.candidatePhotoUrl}
                         alt="Candidate Preview"
+                        onError={() => setPhotoPreviewError(true)}
+                        onLoad={() => setPhotoPreviewError(false)}
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -1187,7 +1216,9 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                       Candidate Picture / Photo (প্রার্থীর ছবি)
                     </span>
                     <span className="text-[11px] text-gray-400 block mt-0.5">
-                      এই ছবি বা ফটো সরাসরি অফিসিয়াল PDF সার্টিফিকেটে প্রদর্শিত হবে।
+                      {photoPreviewError
+                        ? 'পুরনো ছবিটি লোড করা যায়নি — অনুগ্রহ করে ছবিটি পুনরায় আপলোড করুন।'
+                        : 'এই ছবি বা ফটো সরাসরি অফিসিয়াল PDF সার্টিফিকেটে প্রদর্শিত হবে।'}
                     </span>
                   </div>
                 </div>
@@ -1212,7 +1243,10 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                   {docForm.candidatePhotoUrl && (
                     <button
                       type="button"
-                      onClick={() => setDocForm({ ...docForm, candidatePhotoUrl: '' })}
+                      onClick={() => {
+                        setPhotoPreviewError(false);
+                        setDocForm({ ...docForm, candidatePhotoUrl: '' });
+                      }}
                       className="px-2.5 py-1.5 bg-[#252830] hover:bg-[#30333C] text-gray-300 hover:text-red-400 rounded-lg text-xs font-medium transition-colors cursor-pointer"
                     >
                       Clear
@@ -1227,9 +1261,12 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 </label>
                 <input
                   type="text"
-                  placeholder="https://images.unsplash.com/... or data:image/..."
+                  placeholder="https://... or data:image/..."
                   value={docForm.candidatePhotoUrl || ''}
-                  onChange={(e) => setDocForm({ ...docForm, candidatePhotoUrl: e.target.value })}
+                  onChange={(e) => {
+                    setPhotoPreviewError(false);
+                    setDocForm({ ...docForm, candidatePhotoUrl: e.target.value });
+                  }}
                   className="w-full bg-[#121316] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
                 />
               </div>
@@ -1534,16 +1571,14 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
                           {doc.dataUrl && doc.dataUrl !== '#' && (
-                            <a
-                              href={doc.dataUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              download={doc.name}
-                              className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#252A36] transition-colors"
-                              title="Download / View"
+                            <button
+                              type="button"
+                              onClick={() => triggerBrowserFileAction(doc.dataUrl, doc.name, 'view')}
+                              className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#252A36] transition-colors cursor-pointer"
+                              title="View / Open PDF"
                             >
                               <File className="w-3.5 h-3.5 text-[#38bdf8]" />
-                            </a>
+                            </button>
                           )}
                           <button
                             type="button"
@@ -1612,7 +1647,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* 3. CATEGORY (ADD / REMOVE) TAB */}
       {/* ------------------------------------------------------- */}
       {activeTab === 'categories' && (
-        <div className="space-y-4 animate-in fade-in duration-150">
+        <div className="space-y-4">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#1C1E23] p-4 rounded-xl border border-[#2B2F38]">
             <div>
               <h4 className="text-sm font-bold text-white flex items-center gap-2">
@@ -1702,7 +1737,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* ------------------------------------------------------- */}
       {isCatModalOpen && (
         <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-lg rounded-2xl p-6 shadow-2xl space-y-4 my-8 animate-in zoom-in-95 duration-150">
+          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-lg rounded-2xl p-6 shadow-2xl space-y-4 my-8">
             <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
               <div className="flex items-center gap-2">
                 <Tag className="w-5 h-5 text-red-400" />
@@ -1814,7 +1849,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* ------------------------------------------------------- */}
       {selectedDocForView && (
         <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 my-8 animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 my-8 relative">
             <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-red-400" />
@@ -1873,7 +1908,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* ------------------------------------------------------- */}
       {quickPdfDoc && (
         <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5 my-4 sm:my-8 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5 my-4 sm:my-8 max-h-[90vh] overflow-y-auto relative">
             <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-lg bg-red-500/20 text-red-400">

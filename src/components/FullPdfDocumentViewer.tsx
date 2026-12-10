@@ -31,16 +31,105 @@ import { CanadaDocumentRecord } from '../types/canada';
 import { ApplicantProfile } from '../types/portal';
 import { PdfCanvasRenderer } from './PdfCanvasRenderer';
 import { OfficialAttachedPdfSheet } from './OfficialAttachedPdfSheet';
+import {
+  isFirestoreBlobUrl,
+  resolveFileUrlForDisplay,
+  triggerBrowserFileAction,
+} from '../utils/fileUpload';
+
 const ResolvedDocImage: React.FC<{
   src: string;
   alt: string;
   style?: React.CSSProperties;
   className?: string;
 }> = ({ src, alt, style, className }) => {
-  if (!src) {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
+    src && !isFirestoreBlobUrl(src) ? src : ''
+  );
+  const [failed, setFailed] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    if (!src) {
+      setResolvedSrc('');
+      return;
+    }
+    if (!isFirestoreBlobUrl(src)) {
+      setResolvedSrc(src);
+      return;
+    }
+    resolveFileUrlForDisplay(src)
+      .then((url) => {
+        if (!active) return;
+        if (url) {
+          setResolvedSrc(url);
+        } else {
+          setFailed(true);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  if (!src || failed) {
     return <div className="py-12 text-xs text-gray-400">No image available</div>;
   }
-  return <img src={src} alt={alt} style={style} className={className} />;
+  if (!resolvedSrc) {
+    return <div className="py-12 text-xs text-gray-400">Loading image...</div>;
+  }
+  return (
+    <img
+      src={resolvedSrc}
+      alt={alt}
+      style={style}
+      className={className}
+      onError={() => setFailed(true)}
+    />
+  );
+};
+
+const ResolvedDocIframe: React.FC<{
+  src: string;
+  title: string;
+  className?: string;
+}> = ({ src, title, className }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
+    src && !isFirestoreBlobUrl(src) ? src : ''
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (!src) {
+      setResolvedSrc('');
+      return;
+    }
+    if (!isFirestoreBlobUrl(src)) {
+      setResolvedSrc(src);
+      return;
+    }
+    resolveFileUrlForDisplay(src)
+      .then((url) => {
+        if (active && url) setResolvedSrc(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  if (!resolvedSrc) {
+    return (
+      <div className="w-full h-[550px] sm:h-[750px] rounded-xl bg-[#101218] border border-[#2B2F38] flex items-center justify-center text-xs text-gray-400">
+        Loading document preview...
+      </div>
+    );
+  }
+  return <iframe src={resolvedSrc} title={title} className={className} />;
 };
 
 export interface UnifiedDocumentData {
@@ -163,7 +252,8 @@ export function canadaRecordToUnifiedDoc(rec: CanadaDocumentRecord): UnifiedDocu
         cleanUrl.startsWith('data:application/pdf') ||
         cleanUrl.includes('application/pdf') ||
         cleanUrl.includes('JVBERi') ||
-        cleanUrl.startsWith('blob:');
+        cleanUrl.startsWith('blob:') ||
+        isFirestoreBlobUrl(cleanUrl);
       attachedDocs.push({
         id: `ca-attached-${rec.id}`,
         name: rec.documentFileName || 'Canada Official Document.pdf',
@@ -414,7 +504,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
     <div
       className={`w-full flex flex-col space-y-6 select-none ${
         isFullScreen
-          ? 'fixed inset-0 z-[100] bg-[#0A0C10]/98 backdrop-blur-md p-2 sm:p-6 overflow-y-auto min-h-screen h-[100dvh] overscroll-contain animate-in fade-in duration-150'
+          ? 'fixed inset-0 z-[100] bg-[#0A0C10]/98 backdrop-blur-md p-2 sm:p-6 overflow-y-auto min-h-screen h-[100dvh] overscroll-contain'
           : ''
       }`}
       onContextMenu={(e) => e.preventDefault()}
@@ -520,27 +610,36 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
           {/* Direct View / Download Primary File URL Buttons */}
           {validAttachedDocs[0]?.dataUrl && (
             <div className="flex items-center gap-1.5">
-              <a
-                href={validAttachedDocs[0].dataUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"
+              <button
+                type="button"
+                onClick={() =>
+                  triggerBrowserFileAction(
+                    validAttachedDocs[0].dataUrl,
+                    validAttachedDocs[0].name || 'Document.pdf',
+                    'view'
+                  )
+                }
+                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm cursor-pointer"
                 title="Open primary document in browser"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>View File</span>
-              </a>
-              <a
-                href={validAttachedDocs[0].dataUrl}
-                download={validAttachedDocs[0].name || 'Document.pdf'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-[#222733] hover:bg-[#2C3344] text-gray-100 border border-[#343C4F]"
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerBrowserFileAction(
+                    validAttachedDocs[0].dataUrl,
+                    validAttachedDocs[0].name || 'Document.pdf',
+                    'download'
+                  )
+                }
+                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-[#222733] hover:bg-[#2C3344] text-gray-100 border border-[#343C4F] cursor-pointer"
                 title="Download primary document"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-400" />
                 <span className="hidden md:inline">Download</span>
-              </a>
+              </button>
             </div>
           )}
 
@@ -672,6 +771,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
               doc.dataUrl.includes('application/pdf') ||
               doc.dataUrl.includes('JVBERi') ||
               doc.dataUrl.startsWith('blob:') ||
+              isFirestoreBlobUrl(doc.dataUrl) ||
               doc.dataUrl.toLowerCase().includes('.pdf') ||
               doc.dataUrl.includes('/uploads/') ||
               doc.dataUrl.includes('firebasestorage.googleapis.com')
@@ -706,27 +806,36 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                     </span>
                     {doc.dataUrl && (
                       <>
-                        <a
-                          href={doc.dataUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 transition-colors"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerBrowserFileAction(
+                              doc.dataUrl,
+                              doc.name || `Document_${idx + 1}.pdf`,
+                              'view'
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 transition-colors cursor-pointer"
                           title="View Document in New Tab"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>View</span>
-                        </a>
-                        <a
-                          href={doc.dataUrl}
-                          download={doc.name || `Document_${idx + 1}.pdf`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-200 hover:text-white font-bold flex items-center gap-1 transition-colors border border-[#343C4F]"
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerBrowserFileAction(
+                              doc.dataUrl,
+                              doc.name || `Document_${idx + 1}.pdf`,
+                              'download'
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-200 hover:text-white font-bold flex items-center gap-1 transition-colors border border-[#343C4F] cursor-pointer"
                           title="Download PDF"
                         >
                           <Download className="w-3.5 h-3.5 text-emerald-400" />
                           <span>Download</span>
-                        </a>
+                        </button>
                       </>
                     )}
                   </div>
@@ -756,7 +865,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                     </div>
                   ) : doc.dataUrl ? (
                     <div className="w-full max-w-[900px] bg-[#14161C] rounded-2xl border-2 border-[#2B2F38] shadow-2xl p-4 sm:p-6 space-y-4">
-                      <iframe
+                      <ResolvedDocIframe
                         src={doc.dataUrl}
                         title={doc.name || `Document ${idx + 1}`}
                         className="w-full h-[550px] sm:h-[750px] rounded-xl bg-white border border-[#2B2F38]"
@@ -764,23 +873,34 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-300">
                         <span className="truncate font-semibold">{doc.name}</span>
                         <div className="flex items-center gap-2">
-                          <a
-                            href={doc.dataUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-lg bg-[#FF5500] hover:bg-[#E04B00] text-white font-bold flex items-center gap-1.5"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerBrowserFileAction(
+                                doc.dataUrl,
+                                doc.name || `Document_${idx + 1}`,
+                                'view'
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-[#FF5500] hover:bg-[#E04B00] text-white font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                             <span>Open Full File</span>
-                          </a>
-                          <a
-                            href={doc.dataUrl}
-                            download={doc.name || `Document_${idx + 1}`}
-                            className="px-3 py-1.5 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-200 font-bold flex items-center gap-1.5"
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerBrowserFileAction(
+                                doc.dataUrl,
+                                doc.name || `Document_${idx + 1}`,
+                                'download'
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-200 font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5 text-emerald-400" />
                             <span>Download</span>
-                          </a>
+                          </button>
                         </div>
                       </div>
                     </div>

@@ -243,12 +243,12 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
   return (
     <div
       id="canada-search-modal-backdrop"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center pt-10 sm:pt-14 px-3 sm:px-6 overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center pt-10 sm:pt-14 px-3 sm:px-6 overflow-y-auto"
       onClick={onClose}
     >
       <div
         id="canada-search-modal-container"
-        className="w-full max-w-4xl bg-[#17181B] rounded-2xl border border-[#2D3036] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 mb-12 relative"
+        className="w-full max-w-4xl bg-[#17181B] rounded-2xl border border-[#2D3036] shadow-2xl overflow-hidden mb-12 relative"
         onClick={(e) => e.stopPropagation()}
       >
         {/* =========================================================================
@@ -362,7 +362,7 @@ export const CanadaDocumentSearchModal: React.FC<CanadaDocumentSearchModalProps>
               SEARCH RESULTS DISPLAY
              ========================================================================= */}
           {hasSearched && !isSearching && (
-            <div className="pt-2 animate-in fade-in duration-200">
+            <div className="pt-2">
               {searchError ? (
                 <div className="p-6 text-center bg-red-950/50 rounded-2xl border border-red-500/40 space-y-2">
                   <AlertTriangle className="w-8 h-8 text-red-400 mx-auto" />

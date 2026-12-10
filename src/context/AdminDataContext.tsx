@@ -289,8 +289,9 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       try {
         const fetchServerConfig = async (key: string) => {
           const res = await fetch(`/api/app-config/${encodeURIComponent(key)}`, { cache: 'no-store' });
-          if (!res.ok) return null;
-          const data = await res.json();
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (!res.ok || !ct.includes('application/json')) return null;
+          const data = await res.json().catch(() => null);
           return data?.payload || null;
         };
 

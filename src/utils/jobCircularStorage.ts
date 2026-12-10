@@ -109,12 +109,23 @@ const broadcastEvent = (eventName: string) => {
   }
 };
 
+async function fetchJsonIfAvailable(url: string): Promise<any> {
+  try {
+    const r = await fetch(url, { cache: 'no-store' });
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    if (!r.ok || !ct.includes('application/json')) return null;
+    return await r.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
 export const syncJobCircularsFromServer = async (): Promise<void> => {
   try {
     const [catRes, reqRes, appRes] = await Promise.all([
-      fetch('/api/job-categories', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/job-requirements', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/job-applications', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetchJsonIfAvailable('/api/job-categories'),
+      fetchJsonIfAvailable('/api/job-requirements'),
+      fetchJsonIfAvailable('/api/job-applications'),
     ]);
 
     if (catRes?.initialized && Array.isArray(catRes.categories)) {
@@ -204,7 +215,7 @@ async function persistAppConfigArray(configId: string, items: any[]): Promise<vo
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }).catch(() => {});
 
   if (auth.currentUser?.emailVerified) {
     await ensureAdminLockClaimed(auth.currentUser).catch(() => false);

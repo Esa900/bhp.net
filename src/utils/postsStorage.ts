@@ -70,12 +70,47 @@ export const getStoredAdminPosts = (): AdminPost[] => {
   return postsMemoryCache;
 };
 
+async function tryPostJsonExpress(url: string, bodyObj: unknown): Promise<{ ok: boolean; isExpressAvailable: boolean; payload: any }> {
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyObj),
+    });
+    const ct = (response.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) {
+      return { ok: false, isExpressAvailable: false, payload: null };
+    }
+    const payload = await response.json().catch(() => ({}));
+    return { ok: response.ok, isExpressAvailable: true, payload };
+  } catch {
+    return { ok: false, isExpressAvailable: false, payload: null };
+  }
+}
+
+async function tryDeleteExpress(url: string): Promise<{ ok: boolean; isExpressAvailable: boolean; payload: any }> {
+  try {
+    const response = await fetch(url, { method: 'DELETE' });
+    const ct = (response.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) {
+      return { ok: false, isExpressAvailable: false, payload: null };
+    }
+    const payload = await response.json().catch(() => ({}));
+    return { ok: response.ok, isExpressAvailable: true, payload };
+  } catch {
+    return { ok: false, isExpressAvailable: false, payload: null };
+  }
+}
+
 export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
   const startEpoch = postsMutationEpoch;
   try {
     const [serverRes, firestoreRaw] = await Promise.all([
       fetch('/api/posts', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
+        .then(async (r) => {
+          const ct = (r.headers.get('content-type') || '').toLowerCase();
+          return r.ok && ct.includes('application/json') ? await r.json() : null;
+        })
         .catch(() => null),
       fetchDocumentsByCountryFromFirestore('australia').catch(() => []),
     ]);
@@ -124,7 +159,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
 
   if (cleanPost.candidatePhotoUrl && cleanPost.candidatePhotoUrl.startsWith('data:')) {
     cleanPost.candidatePhotoUrl = await uploadDataUrlDocument(
-      'candidate_photo.png',
+      'candidate_photo.jpg',
       cleanPost.candidatePhotoUrl,
       'image',
       refKey
@@ -133,7 +168,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
 
   if (cleanPost.imageUrl && cleanPost.imageUrl.startsWith('data:')) {
     cleanPost.imageUrl = await uploadDataUrlDocument(
-      'post_cover.png',
+      'post_cover.jpg',
       cleanPost.imageUrl,
       'image',
       refKey
@@ -144,7 +179,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
     cleanPost.galleryImages = await Promise.all(
       cleanPost.galleryImages.map(async (img, idx) => {
         if (img && img.startsWith('data:')) {
-          return await uploadDataUrlDocument(`gallery_${idx + 1}.png`, img, 'image', refKey);
+          return await uploadDataUrlDocument(`gallery_${idx + 1}.jpg`, img, 'image', refKey);
         }
         return img;
       })
@@ -195,23 +230,29 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
     updatedAt: Date.now(),
   };
 
-  const response = await fetch('/api/posts/upsert', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ post: sanitized }),
-  });
+  const [expressResult, firestoreResult] = await Promise.all([
+    tryPostJsonExpress('/api/posts/upsert', { post: sanitized }),
+    saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(sanitized, uid))
+      .then((res) => ({ ok: Boolean(res), error: null as Error | null }))
+      .catch((err: any) => ({ ok: false, error: err instanceof Error ? err : new Error(String(err)) })),
+  ]);
 
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload?.error || `Failed to save post (${response.status})`);
+  if (expressResult.isExpressAvailable && !expressResult.ok && !firestoreResult.ok) {
+    throw new Error(expressResult.payload?.error || 'Failed to save Australia post.');
   }
 
-  // Best-effort Firestore mirror if Cloud Admin is signed in
-  saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(sanitized, uid)).catch(() => null);
+  if (!expressResult.ok && !firestoreResult.ok) {
+    if (firestoreResult.error) {
+      throw firestoreResult.error;
+    }
+    throw new Error(
+      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় সেভ করুন।'
+    );
+  }
 
   let nextList: AdminPost[];
-  if (Array.isArray(payload?.posts)) {
-    nextList = payload.posts;
+  if (expressResult.ok && Array.isArray(expressResult.payload?.posts)) {
+    nextList = expressResult.payload.posts;
   } else {
     const idx = postsMemoryCache.findIndex((p) => p.id === sanitized.id);
     nextList =
@@ -250,11 +291,21 @@ export const addAttachedDocToPostAsync = async (params: {
   }
 
   const cleanFullPost = fullPost ? await sanitizeAndUploadPostFiles(fullPost) : undefined;
+  const existingTarget = postsMemoryCache.find((p) => p.id === postId) || cleanFullPost;
+  const updatedTargetPost: AdminPost | null = existingTarget
+    ? {
+        ...existingTarget,
+        ...(cleanFullPost || {}),
+        attachedDocuments: [
+          ...(existingTarget.attachedDocuments || []).filter((a) => a.id !== sanitizedNewDoc.id),
+          sanitizedNewDoc,
+        ],
+        updatedAt: Date.now(),
+      }
+    : null;
 
-  const response = await fetch('/api/posts/add-attached-doc', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const [expressResult, firestoreResult] = await Promise.all([
+    tryPostJsonExpress('/api/posts/add-attached-doc', {
       postId,
       refNumber: refKey,
       candidateName,
@@ -262,34 +313,45 @@ export const addAttachedDocToPostAsync = async (params: {
       fullPost: cleanFullPost,
       attachedDoc: sanitizedNewDoc,
     }),
-  });
+    updatedTargetPost
+      ? saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(updatedTargetPost, uid))
+          .then((res) => ({ ok: Boolean(res), error: null as Error | null }))
+          .catch((err: any) => ({ ok: false, error: err instanceof Error ? err : new Error(String(err)) }))
+      : Promise.resolve({ ok: false, error: null as Error | null }),
+  ]);
 
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload?.error || `Failed to attach document (${response.status})`);
-  }
-
-  if (Array.isArray(payload?.posts)) {
-    updateMemoryPostsCache(payload.posts);
-    const updatedTarget = payload.posts.find((p: AdminPost) => p.id === postId);
-    if (updatedTarget) {
-      saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(updatedTarget, uid)).catch(() => null);
+  if (expressResult.ok && Array.isArray(expressResult.payload?.posts)) {
+    const srvTarget = expressResult.payload.posts.find((p: AdminPost) => p.id === postId);
+    if (srvTarget && !firestoreResult.ok) {
+      await saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(srvTarget, uid)).catch(() => null);
     }
-    return payload.posts;
+    updateMemoryPostsCache(expressResult.payload.posts);
+    return expressResult.payload.posts;
   }
 
-  return postsMemoryCache;
+  if (firestoreResult.ok && updatedTargetPost) {
+    const exists = postsMemoryCache.some((p) => p.id === postId);
+    const nextList = exists
+      ? postsMemoryCache.map((p) => (p.id === postId ? updatedTargetPost : p))
+      : [updatedTargetPost, ...postsMemoryCache];
+    updateMemoryPostsCache(nextList);
+    return nextList;
+  }
+
+  if (firestoreResult.error) {
+    throw firestoreResult.error;
+  }
+  throw new Error(
+    expressResult.payload?.error ||
+      'PDF সংযুক্ত করতে পারেনি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+  );
 };
 
 export const saveStoredAdminPostsAsync = async (posts: AdminPost[]): Promise<boolean> => {
   postsMutationEpoch += 1;
-  const res = await fetch('/api/posts?replace=true', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ posts }),
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to save posts (${res.status})`);
+  const expressRes = await tryPostJsonExpress('/api/posts?replace=true', { posts });
+  if (expressRes.isExpressAvailable && !expressRes.ok) {
+    throw new Error(`Failed to save posts (${expressRes.payload?.error || 'Server error'})`);
   }
   updateMemoryPostsCache(posts);
   return true;
@@ -303,18 +365,23 @@ export const saveStoredAdminPosts = (posts: AdminPost[]): void => {
 
 export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
-  const response = await fetch(`/api/posts/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload?.error || `Failed to delete post (${response.status})`);
+  const [expressRes, fsDeleted] = await Promise.all([
+    tryDeleteExpress(`/api/posts/${encodeURIComponent(id)}`),
+    deleteDocumentFromFirestore(id).catch(() => false),
+  ]);
+
+  if (expressRes.isExpressAvailable && !expressRes.ok && !fsDeleted) {
+    throw new Error(expressRes.payload?.error || 'Failed to delete post');
   }
 
-  deleteDocumentFromFirestore(id).catch(() => {});
+  if (!expressRes.ok && !fsDeleted) {
+    throw new Error(
+      'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+    );
+  }
 
-  const nextList = Array.isArray(payload?.posts)
-    ? payload.posts
+  const nextList = expressRes.ok && Array.isArray(expressRes.payload?.posts)
+    ? expressRes.payload.posts
     : postsMemoryCache.filter((p) => p.id !== id);
   updateMemoryPostsCache(nextList);
   return nextList;
@@ -322,11 +389,18 @@ export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[
 
 export const deleteAllStoredAdminPostsAsync = async (): Promise<void> => {
   postsMutationEpoch += 1;
-  const response = await fetch('/api/posts/delete-all', { method: 'POST' });
-  if (!response.ok) {
-    throw new Error(`Failed to delete all posts (${response.status})`);
+  const [expressRes, fsDeleted] = await Promise.all([
+    tryPostJsonExpress('/api/posts/delete-all', {}),
+    deleteAllCountryDocumentsFromFirestore('australia').catch(() => false),
+  ]);
+  if (expressRes.isExpressAvailable && !expressRes.ok && !fsDeleted) {
+    throw new Error('Failed to delete all posts');
   }
-  deleteAllCountryDocumentsFromFirestore('australia').catch(() => {});
+  if (!expressRes.ok && !fsDeleted) {
+    throw new Error(
+      'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+    );
+  }
   updateMemoryPostsCache([]);
 };
 

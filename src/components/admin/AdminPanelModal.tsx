@@ -16,8 +16,11 @@ import {
   ExternalLink,
   AlertCircle,
   FileText,
+  Shield,
+  Loader2,
 } from 'lucide-react';
 import { useAdminData, AdminRole } from '../../context/AdminDataContext';
+import { signInAdminWithGoogle } from '../../firebase';
 import { AdminJobCircularManager } from './AdminJobCircularManager';
 import { AdminUserManager } from './AdminUserManager';
 import { AdminAustraliaManager } from './AdminAustraliaManager';
@@ -39,6 +42,7 @@ type AdminTab = 'user-list' | 'job-circular' | 'australia' | 'canada' | 'setting
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClose }) => {
   const {
     isAuthenticated,
+    firebaseAdminUser,
     loginAdmin,
     logoutAdmin,
     adminRole,
@@ -54,6 +58,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [registeredUsersCount, setRegisteredUsersCount] = useState<number>(() => getRegisteredUsers().length);
   const [jobCategoriesCount, setJobCategoriesCount] = useState<number>(() => getStoredJobCategories().length);
+  const [isVerifyingAccess, setIsVerifyingAccess] = useState(false);
+  const [hasServerBackend, setHasServerBackend] = useState<boolean>(true);
 
   // Security Auth Gate States
   const [enteredPassword, setEnteredPassword] = useState('');
@@ -101,14 +107,58 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   useEffect(() => {
     if (isAuthenticated) {
       syncRegisteredUsersFromFirestore().catch(() => {});
+      fetch('/api/posts', { cache: 'no-store' })
+        .then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          setHasServerBackend(res.ok && ct.includes('application/json'));
+        })
+        .catch(() => setHasServerBackend(false));
     }
   }, [isAuthenticated]);
 
+  // Lock page scroll cleanly while Admin Panel modal is open
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const isCloudSynced = Boolean(firebaseAdminUser && firebaseAdminUser.emailVerified);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 5000);
+    setTimeout(() => setToastMessage(null), 5500);
+  };
+
+  const handleVerifyAdminSession = async () => {
+    if (isVerifyingAccess) return;
+    setIsVerifyingAccess(true);
+    try {
+      const user = await signInAdminWithGoogle();
+      showToast(`Admin session verified (${user.email || 'Admin'}).`);
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked') {
+        showToast('Error: Browser blocked popup. Please allow popups and try again.');
+      } else if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        showToast(`Error: Domain "${host}" is not authorized yet.`);
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast('Verification cancelled.');
+      } else {
+        showToast(`Verification error: ${err?.message || 'Unable to verify session.'}`);
+      }
+    } finally {
+      setIsVerifyingAccess(false);
+    }
   };
 
   const handleLogin = (e: React.FormEvent) => {
@@ -148,8 +198,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   // -------------------------------------------------------------
   if (!isAuthenticated) {
     return (
-      <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
-        <div className="bg-[#18191C] border border-[#2F333D] text-white w-full max-w-md rounded-2xl p-8 shadow-2xl animate-in zoom-in-95 duration-200">
+      <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 overflow-hidden">
+        <div className="bg-[#18191C] border border-[#2F333D] text-white w-full max-w-md rounded-2xl p-8 shadow-2xl">
           <div className="flex flex-col items-center text-center">
             <div className="w-14 h-14 bg-[#F25C05]/15 border border-[#F25C05]/40 rounded-2xl flex items-center justify-center mb-4 text-[#F25C05] shadow-lg shadow-[#F25C05]/10">
               <Lock className="w-7 h-7" />
@@ -224,23 +274,38 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   // MAIN ADMIN INTERFACE
   // -------------------------------------------------------------
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="relative w-full max-w-7xl h-[92vh] bg-[#141517] border border-[#2F3238] text-white rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-1 sm:p-3 overflow-hidden">
+      <div className="relative w-full max-w-[1440px] h-[95dvh] max-h-[95dvh] bg-[#141517] border border-[#2F3238] text-white rounded-xl shadow-2xl flex flex-col overflow-hidden">
         
         {/* Top Navigation Bar */}
-        <div className="px-6 py-4 bg-[#191B1E] border-b border-[#2C2F36] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 bg-[#F25C05] text-white px-2.5 py-1 rounded font-black text-sm tracking-wide">
+        <div className="px-3 sm:px-5 py-2.5 sm:py-3 bg-[#191B1E] border-b border-[#2C2F36] flex items-center justify-between gap-2 flex-wrap shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-1.5 bg-[#F25C05] text-white px-2.5 py-1 rounded font-black text-sm tracking-wide shrink-0">
               <span>BHP</span>
               <span className="text-[10px] font-mono bg-black/30 px-1 rounded uppercase tracking-wider">AP</span>
             </div>
-            <div className="hidden sm:block border-l border-gray-700 pl-3">
-              <h2 className="text-base font-bold text-white">Management & Governance Portal</h2>
-              <p className="text-xs text-gray-400">User accounts, career circulars, and system configurations</p>
+            <div className="hidden lg:block border-l border-gray-700 pl-3 min-w-0">
+              <h2 className="text-sm font-bold text-white truncate">Management & Governance Portal</h2>
+              <p className="text-[11px] text-gray-400 truncate">User accounts, career circulars, and system configurations</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+            {!hasServerBackend && !isCloudSynced && (
+              <button
+                type="button"
+                onClick={handleVerifyAdminSession}
+                disabled={isVerifyingAccess}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors shadow-sm"
+              >
+                {isVerifyingAccess ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Shield className="w-3.5 h-3.5" />
+                )}
+                <span>{isVerifyingAccess ? 'Verifying...' : 'Verify Admin'}</span>
+              </button>
+            )}
 
             {/* Active Role Selector Badge */}
             <div className="flex items-center gap-1.5 bg-[#23262D] px-2.5 py-1.5 rounded-md border border-[#373B45] text-xs">
@@ -391,10 +456,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
         </div>
 
         {/* Body Container with Sidebar and Content */}
-        <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 min-h-0 flex overflow-hidden">
           
           {/* Left Navigation Sidebar - Desktop only */}
-          <aside className="hidden md:flex w-60 sm:w-68 bg-[#181A1D] border-r border-[#282A2F] flex-col justify-between shrink-0 p-3 overflow-y-auto">
+          <aside className="hidden md:flex w-60 lg:w-64 bg-[#181A1D] border-r border-[#282A2F] flex-col justify-between shrink-0 min-h-0 p-3 overflow-y-auto">
             <nav className="space-y-2">
               <div className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">
                 Admin Modules
@@ -502,20 +567,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                 </div>
               </button>
             </nav>
-
-            <div className="p-3.5 bg-[#131416] rounded-xl border border-[#26282E] text-[11px] text-gray-400 space-y-1 mt-4">
-              <div className="font-bold text-gray-200 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse inline-block" />
-                Live Client Sync
-              </div>
-              <p className="text-[10px] leading-relaxed text-gray-400">
-                Any modifications made to users, circulars, or SEO settings reflect in real-time across the client application.
-              </p>
-            </div>
           </aside>
 
           {/* Main Work Area */}
-          <main className="flex-1 bg-[#141517] overflow-y-auto p-4 sm:p-8">
+          <main className="flex-1 min-h-0 bg-[#141517] overflow-y-auto overscroll-contain p-4 sm:p-7">
             
             {/* 1. USER LIST MODULE */}
             {activeTab === 'user-list' && (
@@ -539,7 +594,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
 
             {/* 5. SETTINGS & SEO MODULE */}
             {activeTab === 'settings' && (
-              <div className="space-y-8 max-w-6xl animate-in fade-in duration-200">
+              <div className="space-y-8 max-w-6xl">
                 <div>
                   <h3 className="text-xl sm:text-2xl font-extrabold text-white">
                     Settings & SEO Management (সেটিংস ও সার্চ ইঞ্জিন অপটিমাইজেশন)
@@ -835,7 +890,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
         {/* Change Password Dialog Modal */}
         {showChangePasswordModal && (
           <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4">
-            <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-md rounded-xl p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-md rounded-xl p-6 shadow-2xl space-y-4">
               <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
                 <div className="flex items-center gap-2">
                   <Key className="w-5 h-5 text-[#F25C05]" />

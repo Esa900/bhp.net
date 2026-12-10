@@ -409,6 +409,78 @@
         }
       },
       "required": ["id", "username", "email", "role", "authorUid", "createdAt", "updatedAt"]
+    },
+    "DocumentBlobMeta": {
+      "title": "DocumentBlobMeta",
+      "description": "Metadata header for chunked binary/PDF document files stored in Firestore when Storage bucket is unavailable.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "contentType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "chunkCount": {
+          "type": "integer"
+        },
+        "totalSize": {
+          "type": "integer"
+        },
+        "referenceNo": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "isPublicBlob": {
+          "type": "boolean"
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "fileName", "contentType", "chunkCount", "totalSize", "isPublicBlob", "authorUid", "createdAt"]
+    },
+    "DocumentBlobChunk": {
+      "title": "DocumentBlobChunk",
+      "description": "Base64 data chunk belonging to a parent DocumentBlobMeta record.",
+      "type": "object",
+      "properties": {
+        "blobId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["blobId", "chunkIndex", "data", "authorUid", "createdAt"]
     }
   },
   "firestore": {
@@ -429,6 +501,18 @@
         "$ref": "#/entities/DocumentRecord"
       },
       "description": "Unified client verification records (Australia, Canada, General) with Storage file_url."
+    },
+    "/document_blobs/{blobId}": {
+      "schema": {
+        "$ref": "#/entities/DocumentBlobMeta"
+      },
+      "description": "Metadata records for chunked PDF/document blobs stored in Firestore."
+    },
+    "/document_blobs/{blobId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/DocumentBlobChunk"
+      },
+      "description": "Ordered base64 chunks for a parent document blob."
     },
     "/menu_configs/{configId}": {
       "schema": {

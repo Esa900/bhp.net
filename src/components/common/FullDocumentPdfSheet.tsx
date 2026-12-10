@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   ShieldCheck,
   Check,
@@ -23,6 +23,46 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { PdfCanvasRenderer } from '../PdfCanvasRenderer';
+import {
+  isFirestoreBlobUrl,
+  resolveFileUrlForDisplay,
+  triggerBrowserFileAction,
+} from '../../utils/fileUpload';
+
+const SheetResolvedImage: React.FC<{
+  src: string;
+  alt: string;
+  className?: string;
+}> = ({ src, alt, className }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
+    src && !isFirestoreBlobUrl(src) ? src : ''
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (!src) {
+      setResolvedSrc('');
+      return;
+    }
+    if (!isFirestoreBlobUrl(src)) {
+      setResolvedSrc(src);
+      return;
+    }
+    resolveFileUrlForDisplay(src)
+      .then((url) => {
+        if (active && url) setResolvedSrc(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  if (!resolvedSrc) {
+    return <div className="py-12 text-xs text-gray-400">Loading image...</div>;
+  }
+  return <img src={resolvedSrc} alt={alt} className={className} />;
+};
 
 export interface UnifiedDocumentData {
   country: 'australia' | 'canada';
@@ -84,7 +124,7 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
   const isAustralia = data.country === 'australia';
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-200">
+    <div className="space-y-4">
       {/* =========================================================================
           TOP ACTION & CONTROL TOOLBAR (Print, Download, Zoom, Copy, Tabs)
          ========================================================================= */}
@@ -490,28 +530,35 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <a
-                    href={currentAttachedDoc.dataUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3.5 py-1.5 bg-[#252830] hover:bg-[#323640] text-gray-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerBrowserFileAction(
+                        currentAttachedDoc.dataUrl,
+                        currentAttachedDoc.name || 'Document.pdf',
+                        'view'
+                      )
+                    }
+                    className="px-3.5 py-1.5 bg-[#252830] hover:bg-[#323640] text-gray-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                     title="Open in new window"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Open in New Tab</span>
-                  </a>
+                  </button>
                 </div>
               </div>
 
               {/* Embedded Document View */}
               <div className="w-full min-h-[600px] bg-[#121316] rounded-xl border border-[#26282E] overflow-hidden flex items-center justify-center">
                 {currentAttachedDoc.dataUrl.startsWith('data:image/') || currentAttachedDoc.type === 'image' ? (
-                  <img
+                  <SheetResolvedImage
                     src={currentAttachedDoc.dataUrl}
                     alt={currentAttachedDoc.name}
                     className="max-w-full max-h-[85vh] object-contain mx-auto rounded"
                   />
-                ) : currentAttachedDoc.dataUrl.startsWith('data:application/pdf') || currentAttachedDoc.type === 'pdf' ? (
+                ) : currentAttachedDoc.dataUrl.startsWith('data:application/pdf') ||
+                  isFirestoreBlobUrl(currentAttachedDoc.dataUrl) ||
+                  currentAttachedDoc.type === 'pdf' ? (
                   <div className="w-full">
                     <PdfCanvasRenderer
                       dataUrl={currentAttachedDoc.dataUrl}
@@ -524,15 +571,20 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
                     <p className="text-sm text-gray-300 font-medium">
                       This file can be viewed or opened directly in a new tab.
                     </p>
-                    <a
-                      href={currentAttachedDoc.dataUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerBrowserFileAction(
+                          currentAttachedDoc.dataUrl,
+                          currentAttachedDoc.name || 'Document.pdf',
+                          'view'
+                        )
+                      }
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold cursor-pointer"
                     >
                       <ExternalLink className="w-4 h-4" />
                       <span>Open {currentAttachedDoc.name} in New Tab</span>
-                    </a>
+                    </button>
                   </div>
                 )}
               </div>

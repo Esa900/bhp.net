@@ -750,21 +750,25 @@ function normalizeAttachedType(att: any, url: string): 'pdf' | 'image' | 'other'
   return att?.type || 'other';
 }
 
+function isCompactInlineImage(url: string): boolean {
+  return typeof url === 'string' && url.startsWith('data:image/') && url.length <= 185_000;
+}
+
 function processBase64InDoc(doc: any) {
   if (!doc) return doc;
   const copy = { ...doc };
-  if (copy.documentFileUrl && copy.documentFileUrl.startsWith('data:')) {
+  if (copy.documentFileUrl && copy.documentFileUrl.startsWith('data:') && !isCompactInlineImage(copy.documentFileUrl)) {
     copy.documentFileUrl = saveBase64ToFile(copy.documentFileUrl, copy.documentFileName || 'document.pdf');
   }
-  if (copy.candidatePhotoUrl && copy.candidatePhotoUrl.startsWith('data:')) {
+  if (copy.candidatePhotoUrl && copy.candidatePhotoUrl.startsWith('data:') && !isCompactInlineImage(copy.candidatePhotoUrl)) {
     copy.candidatePhotoUrl = saveBase64ToFile(copy.candidatePhotoUrl, 'candidate_photo.png');
   }
-  if (copy.imageUrl && copy.imageUrl.startsWith('data:')) {
+  if (copy.imageUrl && copy.imageUrl.startsWith('data:') && !isCompactInlineImage(copy.imageUrl)) {
     copy.imageUrl = saveBase64ToFile(copy.imageUrl, 'primary_image.png');
   }
   if (Array.isArray(copy.galleryImages)) {
     copy.galleryImages = copy.galleryImages.map((img: string, idx: number) =>
-      img && img.startsWith('data:') ? saveBase64ToFile(img, `gallery_${idx + 1}.png`) : img
+      img && img.startsWith('data:') && !isCompactInlineImage(img) ? saveBase64ToFile(img, `gallery_${idx + 1}.png`) : img
     );
   }
   const fallbackSectionTag = copy.category || copy.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)';
@@ -772,7 +776,7 @@ function processBase64InDoc(doc: any) {
     copy.attachedDocuments = copy.attachedDocuments.map((att: any, idx: number) => {
       if (!att) return att;
       let nextUrl = att.dataUrl || '';
-      if (nextUrl.startsWith('data:')) {
+      if (nextUrl.startsWith('data:') && !isCompactInlineImage(nextUrl)) {
         nextUrl = saveBase64ToFile(nextUrl, att.name || 'attached_doc.pdf');
       }
       const normalizedType = normalizeAttachedType(att, nextUrl);

@@ -38,9 +38,10 @@ function persistUsersToServer(users: AuthUser[]) {
 
 export async function syncRegisteredUsersFromFirestore(): Promise<AuthUser[]> {
   try {
-    const res = await fetch('/api/users', { cache: 'no-store' });
-    if (res.ok) {
-      const payload = await res.json();
+    const res = await fetch('/api/users', { cache: 'no-store' }).catch(() => null);
+    const ct = res ? (res.headers.get('content-type') || '').toLowerCase() : '';
+    if (res && res.ok && ct.includes('application/json')) {
+      const payload = await res.json().catch(() => null);
       if (Array.isArray(payload?.users)) {
         registeredUsersCache = payload.users;
         dispatchUsersUpdated();

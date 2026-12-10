@@ -162,12 +162,47 @@ export function getStoredCanadaDocuments(): CanadaDocumentRecord[] {
   return canadaMemoryCache;
 }
 
+async function tryPostJsonExpressCa(url: string, bodyObj: unknown): Promise<{ ok: boolean; isExpressAvailable: boolean; payload: any }> {
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyObj),
+    });
+    const ct = (response.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) {
+      return { ok: false, isExpressAvailable: false, payload: null };
+    }
+    const payload = await response.json().catch(() => ({}));
+    return { ok: response.ok, isExpressAvailable: true, payload };
+  } catch {
+    return { ok: false, isExpressAvailable: false, payload: null };
+  }
+}
+
+async function tryDeleteExpressCa(url: string): Promise<{ ok: boolean; isExpressAvailable: boolean; payload: any }> {
+  try {
+    const response = await fetch(url, { method: 'DELETE' });
+    const ct = (response.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) {
+      return { ok: false, isExpressAvailable: false, payload: null };
+    }
+    const payload = await response.json().catch(() => ({}));
+    return { ok: response.ok, isExpressAvailable: true, payload };
+  } catch {
+    return { ok: false, isExpressAvailable: false, payload: null };
+  }
+}
+
 export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRecord[]> {
   const startEpoch = canadaMutationEpoch;
   try {
     const [serverRes, firestoreRaw] = await Promise.all([
       fetch('/api/canada-documents', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
+        .then(async (r) => {
+          const ct = (r.headers.get('content-type') || '').toLowerCase();
+          return r.ok && ct.includes('application/json') ? await r.json() : null;
+        })
         .catch(() => null),
       fetchDocumentsByCountryFromFirestore('canada').catch(() => []),
     ]);
@@ -218,7 +253,7 @@ async function sanitizeAndUploadCanadaDocFiles(docRec: CanadaDocumentRecord): Pr
 
   if (cleanDoc.candidatePhotoUrl && cleanDoc.candidatePhotoUrl.startsWith('data:')) {
     cleanDoc.candidatePhotoUrl = await uploadDataUrlDocument(
-      'candidate_photo.png',
+      'candidate_photo.jpg',
       cleanDoc.candidatePhotoUrl,
       'image',
       refKey
@@ -280,21 +315,29 @@ export async function upsertCanadaDocumentAsync(
     updatedAt: Date.now(),
   };
 
-  const response = await fetch('/api/canada-documents/upsert', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ document: sanitized }),
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload?.error || `Failed to save Canada post (${response.status})`);
+  const [expressResult, firestoreResult] = await Promise.all([
+    tryPostJsonExpressCa('/api/canada-documents/upsert', { document: sanitized }),
+    saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(sanitized, uid))
+      .then((res) => ({ ok: Boolean(res), error: null as Error | null }))
+      .catch((err: any) => ({ ok: false, error: err instanceof Error ? err : new Error(String(err)) })),
+  ]);
+
+  if (expressResult.isExpressAvailable && !expressResult.ok && !firestoreResult.ok) {
+    throw new Error(expressResult.payload?.error || 'Failed to save Canada post.');
   }
 
-  saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(sanitized, uid)).catch(() => null);
+  if (!expressResult.ok && !firestoreResult.ok) {
+    if (firestoreResult.error) {
+      throw firestoreResult.error;
+    }
+    throw new Error(
+      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় সেভ করুন।'
+    );
+  }
 
   let nextList: CanadaDocumentRecord[];
-  if (Array.isArray(payload?.documents)) {
-    nextList = payload.documents;
+  if (expressResult.ok && Array.isArray(expressResult.payload?.documents)) {
+    nextList = expressResult.payload.documents;
   } else {
     const idx = canadaMemoryCache.findIndex((d) => d.id === sanitized.id);
     nextList =
@@ -333,11 +376,23 @@ export async function addAttachedDocToCanadaAsync(params: {
   }
 
   const cleanFullDocument = fullDocument ? await sanitizeAndUploadCanadaDocFiles(fullDocument) : undefined;
+  const existingTarget = canadaMemoryCache.find((d) => d.id === docId) || cleanFullDocument;
+  const updatedTargetDoc: CanadaDocumentRecord | null = existingTarget
+    ? {
+        ...existingTarget,
+        ...(cleanFullDocument || {}),
+        documentFileName: existingTarget.documentFileName || sanitizedNewDoc.name,
+        documentFileUrl: existingTarget.documentFileUrl || sanitizedNewDoc.dataUrl,
+        attachedDocuments: [
+          ...(existingTarget.attachedDocuments || []).filter((a) => a.id !== sanitizedNewDoc.id),
+          sanitizedNewDoc,
+        ],
+        updatedAt: Date.now(),
+      }
+    : null;
 
-  const response = await fetch('/api/canada-documents/add-attached-doc', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const [expressResult, firestoreResult] = await Promise.all([
+    tryPostJsonExpressCa('/api/canada-documents/add-attached-doc', {
       docId,
       referenceNo: refKey,
       candidateName,
@@ -345,33 +400,45 @@ export async function addAttachedDocToCanadaAsync(params: {
       fullDocument: cleanFullDocument,
       attachedDoc: sanitizedNewDoc,
     }),
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(payload?.error || `Failed to attach document (${response.status})`);
-  }
+    updatedTargetDoc
+      ? saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(updatedTargetDoc, uid))
+          .then((res) => ({ ok: Boolean(res), error: null as Error | null }))
+          .catch((err: any) => ({ ok: false, error: err instanceof Error ? err : new Error(String(err)) }))
+      : Promise.resolve({ ok: false, error: null as Error | null }),
+  ]);
 
-  if (Array.isArray(payload?.documents)) {
-    updateMemoryCanadaCache(payload.documents);
-    const updatedTarget = payload.documents.find((d: CanadaDocumentRecord) => d.id === docId);
-    if (updatedTarget) {
-      saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(updatedTarget, uid)).catch(() => null);
+  if (expressResult.ok && Array.isArray(expressResult.payload?.documents)) {
+    const srvTarget = expressResult.payload.documents.find((d: CanadaDocumentRecord) => d.id === docId);
+    if (srvTarget && !firestoreResult.ok) {
+      await saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(srvTarget, uid)).catch(() => null);
     }
-    return payload.documents;
+    updateMemoryCanadaCache(expressResult.payload.documents);
+    return expressResult.payload.documents;
   }
 
-  return canadaMemoryCache;
+  if (firestoreResult.ok && updatedTargetDoc) {
+    const exists = canadaMemoryCache.some((d) => d.id === docId);
+    const nextList = exists
+      ? canadaMemoryCache.map((d) => (d.id === docId ? updatedTargetDoc : d))
+      : [updatedTargetDoc, ...canadaMemoryCache];
+    updateMemoryCanadaCache(nextList);
+    return nextList;
+  }
+
+  if (firestoreResult.error) {
+    throw firestoreResult.error;
+  }
+  throw new Error(
+    expressResult.payload?.error ||
+      'PDF সংযুক্ত করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+  );
 }
 
 export async function saveCanadaDocumentsAsync(docs: CanadaDocumentRecord[]): Promise<boolean> {
   canadaMutationEpoch += 1;
-  const res = await fetch('/api/canada-documents?replace=true', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ documents: docs }),
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to save Canada documents (${res.status})`);
+  const expressRes = await tryPostJsonExpressCa('/api/canada-documents?replace=true', { documents: docs });
+  if (expressRes.isExpressAvailable && !expressRes.ok) {
+    throw new Error(`Failed to save Canada documents (${expressRes.payload?.error || 'Server error'})`);
   }
   updateMemoryCanadaCache(docs);
   return true;
@@ -385,11 +452,18 @@ export function saveCanadaDocuments(docs: CanadaDocumentRecord[]): void {
 
 export async function deleteAllCanadaDocumentsAsync(): Promise<void> {
   canadaMutationEpoch += 1;
-  const res = await fetch('/api/canada-documents/delete-all', { method: 'POST' });
-  if (!res.ok) {
-    throw new Error(`Failed to clear Canada documents (${res.status})`);
+  const [expressRes, fsDeleted] = await Promise.all([
+    tryPostJsonExpressCa('/api/canada-documents/delete-all', {}),
+    deleteAllCountryDocumentsFromFirestore('canada').catch(() => false),
+  ]);
+  if (expressRes.isExpressAvailable && !expressRes.ok && !fsDeleted) {
+    throw new Error('Failed to clear Canada documents');
   }
-  deleteAllCountryDocumentsFromFirestore('canada').catch(() => {});
+  if (!expressRes.ok && !fsDeleted) {
+    throw new Error(
+      'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+    );
+  }
   updateMemoryCanadaCache([]);
 }
 
@@ -419,18 +493,21 @@ export function updateCanadaDocument(id: string, updates: Partial<CanadaDocument
 
 export async function deleteCanadaDocumentAsync(id: string): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
-  const res = await fetch(`/api/canada-documents/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  });
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(payload?.error || `Failed to delete Canada post (${res.status})`);
+  const [expressRes, fsDeleted] = await Promise.all([
+    tryDeleteExpressCa(`/api/canada-documents/${encodeURIComponent(id)}`),
+    deleteDocumentFromFirestore(id).catch(() => false),
+  ]);
+  if (expressRes.isExpressAvailable && !expressRes.ok && !fsDeleted) {
+    throw new Error(expressRes.payload?.error || 'Failed to delete Canada post');
+  }
+  if (!expressRes.ok && !fsDeleted) {
+    throw new Error(
+      'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+    );
   }
 
-  deleteDocumentFromFirestore(id).catch(() => {});
-
-  const nextList = Array.isArray(payload?.documents)
-    ? payload.documents
+  const nextList = expressRes.ok && Array.isArray(expressRes.payload?.documents)
+    ? expressRes.payload.documents
     : canadaMemoryCache.filter((d) => d.id !== id);
   updateMemoryCanadaCache(nextList);
   return nextList;
@@ -501,9 +578,10 @@ export function getStoredCanadaMenuConfigs(): CanadaMenuItemConfig[] {
 
 export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemConfig[]> {
   try {
-    const res = await fetch('/api/canada-menu-items', { cache: 'no-store' });
-    if (res.ok) {
-      const payload = await res.json();
+    const res = await fetch('/api/canada-menu-items', { cache: 'no-store' }).catch(() => null);
+    const ct = res ? (res.headers.get('content-type') || '').toLowerCase() : '';
+    if (res && res.ok && ct.includes('application/json')) {
+      const payload = await res.json().catch(() => null);
       if (Array.isArray(payload?.items) && payload.items.length > 0) {
         const existingIds = new Set((payload.items as CanadaMenuItemConfig[]).map((i) => i.id));
         const missingDefaults = CANADA_MENU_CONFIGS.filter((def) => !existingIds.has(def.id));
@@ -539,11 +617,7 @@ export async function syncCanadaMenuConfigsFromServer(): Promise<CanadaMenuItemC
 }
 
 async function persistCanadaMenuConfigs(configs: CanadaMenuItemConfig[]): Promise<void> {
-  await fetch('/api/canada-menu-items', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: configs.slice(0, 50) }),
-  });
+  await tryPostJsonExpressCa('/api/canada-menu-items', { items: configs.slice(0, 50) });
 
   if (auth.currentUser?.emailVerified) {
     await ensureAdminLockClaimed(auth.currentUser).catch(() => false);

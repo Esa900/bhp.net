@@ -150,7 +150,10 @@ export async function searchUniversalDocumentAsync(
 
   const [serverRes, firestoreDocs] = await Promise.all([
     fetch(`/api/search?${params.toString()}`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
+      .then(async (res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        return res.ok && ct.includes('application/json') ? await res.json() : null;
+      })
       .catch(() => null),
     queryDocumentsByReferenceAsync(trimmed).catch(() => []),
   ]);

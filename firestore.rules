@@ -195,6 +195,38 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidDocumentBlobMeta(data, blobId) {
+      return data.keys().hasAll([
+          'id', 'fileName', 'contentType', 'chunkCount', 'totalSize',
+          'isPublicBlob', 'authorUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fileName', 'contentType', 'chunkCount', 'totalSize',
+          'referenceNo', 'isPublicBlob', 'authorUid', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == blobId &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 300 &&
+        data.contentType is string && data.contentType.size() >= 1 && data.contentType.size() <= 120 &&
+        data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 60 &&
+        data.totalSize is int && data.totalSize >= 1 && data.totalSize <= 25000000 &&
+        (!('referenceNo' in data) || (data.referenceNo is string && data.referenceNo.size() <= 128)) &&
+        data.isPublicBlob is bool &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDocumentBlobChunk(data, blobId) {
+      return data.keys().hasAll(['blobId', 'chunkIndex', 'data', 'authorUid', 'createdAt']) &&
+        data.keys().hasOnly(['blobId', 'chunkIndex', 'data', 'authorUid', 'createdAt']) &&
+        isValidId(data.blobId) &&
+        data.blobId == blobId &&
+        data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 60 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 450000 &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /admins/{userId} {
       allow get: if isValidId(userId) && isVerifiedUser() && (request.auth.uid == userId || isAdmin());
@@ -267,6 +299,34 @@ service cloud.firestore {
           'record_date', 'search_keys', 'updated_at'
         ]);
       allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    match /document_blobs/{blobId} {
+      allow get: if isValidId(blobId) && (isAdmin() || resource == null || existing().isPublicBlob == true);
+      allow list: if isAdmin();
+      allow create: if isValidId(blobId) &&
+        isAdmin() &&
+        isValidDocumentBlobMeta(incoming(), blobId) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(blobId) && isAdmin();
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(blobId) &&
+          isValidId(chunkId) &&
+          (isAdmin() || get(/databases/$(database)/documents/document_blobs/$(blobId)).data.isPublicBlob == true);
+        allow list: if isAdmin();
+        allow create: if isValidId(blobId) &&
+          isValidId(chunkId) &&
+          isAdmin() &&
+          isValidDocumentBlobChunk(incoming(), blobId) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          get(/databases/$(database)/documents/document_blobs/$(blobId)).data.authorUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(blobId) && isValidId(chunkId) && isAdmin();
+      }
     }
 
     match /menu_configs/{configId} {

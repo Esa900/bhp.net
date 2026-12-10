@@ -52,7 +52,14 @@ import {
   addAttachedDocToPostAsync,
   deleteStoredAdminPostAsync,
 } from '../../utils/postsStorage';
-import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
+import {
+  uploadBinaryDocument,
+  uploadDataUrlDocument,
+  compressImageFileToDataUrl,
+  triggerBrowserFileAction,
+  inferDocumentType,
+  formatFileSize,
+} from '../../utils/fileUpload';
 import {
   FullPdfDocumentViewer,
   postToUnifiedDoc,
@@ -163,25 +170,43 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const candidatePhotoInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [photoPreviewError, setPhotoPreviewError] = useState<boolean>(false);
+
   const handleCandidatePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const file = inputEl.files?.[0];
     if (!file) return;
     setIsUploadingFiles(true);
     setFormUploadError(null);
+    setPhotoPreviewError(false);
+
     const targetRef = postForm.refNumber?.trim() || editingPostId || 'AU_PHOTO';
+    let immediatePreview = '';
     try {
+      immediatePreview = await compressImageFileToDataUrl(file);
+      if (immediatePreview) {
+        setPostForm((prev) => ({
+          ...prev,
+          candidatePhotoUrl: immediatePreview,
+        }));
+      }
+
       const uploaded = await uploadBinaryDocument(file, 'image', targetRef);
-      setPostForm((prev) => ({
-        ...prev,
-        candidatePhotoUrl: uploaded.fileUrl,
-        imageUrl: uploaded.fileUrl,
-      }));
-      showToast(`Candidate photo "${file.name}" uploaded successfully.`);
+      if (uploaded?.fileUrl) {
+        setPostForm((prev) => ({
+          ...prev,
+          candidatePhotoUrl: uploaded.fileUrl,
+        }));
+      }
+      showToast(`Candidate photo "${file.name}" uploaded & saved cleanly.`);
     } catch (err: any) {
-      const msg = err?.message || `Failed to upload "${file.name}".`;
-      setFormUploadError(msg);
-      showToast(`Upload failed: ${msg}`);
+      if (immediatePreview) {
+        showToast(`Photo preview ready (${file.name}). Click Save/Publish to keep it.`);
+      } else {
+        const msg = err?.message || `Failed to upload "${file.name}".`;
+        setFormUploadError(msg);
+        showToast(`Upload failed: ${msg}`);
+      }
     } finally {
       setIsUploadingFiles(false);
       if (inputEl) inputEl.value = '';
@@ -422,6 +447,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   const handleOpenAddPost = () => {
     setEditingPostId(null);
     setFormUploadError(null);
+    setPhotoPreviewError(false);
     setPostForm({
       title: '',
       refNumber: `REF-AU-${Math.floor(100000 + Math.random() * 900000)}`,
@@ -435,6 +461,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       readTime: '3 min read',
       badges: 'AUSTRALIA, VERIFIED',
       candidateName: '',
+      candidatePhotoUrl: '',
       passportNumber: '',
       nationality: 'Bangladeshi',
       dateOfBirth: '1993-01-01',
@@ -452,6 +479,13 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   const handleOpenEditPost = (post: AdminPost) => {
     setEditingPostId(post.id);
     setFormUploadError(null);
+    setPhotoPreviewError(false);
+    const cleanCandidatePhoto =
+      post.candidatePhotoUrl && !post.candidatePhotoUrl.includes('unsplash.com')
+        ? post.candidatePhotoUrl
+        : post.imageUrl && !post.imageUrl.includes('unsplash.com')
+        ? post.imageUrl
+        : '';
     setPostForm({
       title: post.title,
       refNumber: post.refNumber,
@@ -465,7 +499,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       readTime: post.readTime || '3 min read',
       badges: post.badges?.join(', ') || 'AUSTRALIA, VERIFIED',
       candidateName: post.candidateName || '',
-      candidatePhotoUrl: post.candidatePhotoUrl || post.imageUrl || '',
+      candidatePhotoUrl: cleanCandidatePhoto,
       passportNumber: post.passportNumber || '',
       nationality: post.nationality || 'Bangladeshi',
       dateOfBirth: post.dateOfBirth || '1993-01-01',
@@ -512,8 +546,14 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       date: new Date().toISOString().split('T')[0],
       status: postForm.status,
       content: postForm.content,
-      imageUrl: postForm.candidatePhotoUrl || postForm.imageUrl || 'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=1200&q=80',
-      candidatePhotoUrl: postForm.candidatePhotoUrl || postForm.imageUrl,
+      imageUrl:
+        postForm.imageUrl ||
+        postForm.candidatePhotoUrl ||
+        'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=1200&q=80',
+      candidatePhotoUrl:
+        postForm.candidatePhotoUrl && !postForm.candidatePhotoUrl.includes('unsplash.com')
+          ? postForm.candidatePhotoUrl
+          : '',
       galleryImages: postForm.galleryImages,
       attachedDocuments: normalizedAttached,
       readTime: postForm.readTime || '3 min read',
@@ -789,7 +829,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   );
 
   return (
-    <div className="space-y-6 max-w-6xl animate-in fade-in duration-200">
+    <div className="space-y-6 max-w-6xl">
       {/* Module Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#1C1E23] p-6 rounded-2xl border border-[#2B2F38] shadow-lg">
         <div className="flex items-start gap-4">
@@ -861,7 +901,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* 1. ALL POSTS TAB */}
       {/* ------------------------------------------------------- */}
       {activeTab === 'all-posts' && (
-        <div className="space-y-4 animate-in fade-in duration-150">
+        <div className="space-y-4">
           {/* Controls Bar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#1C1E23] p-4 rounded-xl border border-[#2B2F38]">
             <div className="relative flex-1">
@@ -1020,7 +1060,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* 2. ADD / EDIT POST TAB */}
       {/* ------------------------------------------------------- */}
       {activeTab === 'add-post' && (
-        <form onSubmit={handleSavePost} className="bg-[#1C1E23] p-6 rounded-2xl border border-[#2B2F38] space-y-5 animate-in fade-in duration-150">
+        <form onSubmit={handleSavePost} className="bg-[#1C1E23] p-6 rounded-2xl border border-[#2B2F38] space-y-5">
           <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
             <div>
               <h4 className="font-bold text-base text-white">
@@ -1165,10 +1205,12 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                 <div className="flex items-center gap-3">
                   {/* Photo Preview Thumbnail */}
                   <div className="w-16 h-20 rounded-lg border-2 border-dashed border-[#444] bg-[#121316] flex items-center justify-center overflow-hidden shrink-0 relative">
-                    {postForm.candidatePhotoUrl || postForm.imageUrl ? (
+                    {postForm.candidatePhotoUrl && !photoPreviewError ? (
                       <img
-                        src={postForm.candidatePhotoUrl || postForm.imageUrl}
+                        src={postForm.candidatePhotoUrl}
                         alt="Candidate Preview"
+                        onError={() => setPhotoPreviewError(true)}
+                        onLoad={() => setPhotoPreviewError(false)}
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -1180,7 +1222,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                       Candidate Picture / Photo (প্রার্থীর ছবি)
                     </span>
                     <span className="text-[11px] text-gray-400 block mt-0.5">
-                      এই ছবিটি সরাসরি অস্ট্রেলিয়া অফিসিয়াল PDF সার্টিফিকেটে প্রদর্শিত হবে।
+                      {photoPreviewError
+                        ? 'পুরনো ছবিটি লোড করা যায়নি — অনুগ্রহ করে ছবিটি পুনরায় আপলোড করুন।'
+                        : 'এই ছবিটি সরাসরি অস্ট্রেলিয়া অফিসিয়াল PDF সার্টিফিকেটে প্রদর্শিত হবে।'}
                     </span>
                   </div>
                 </div>
@@ -1202,10 +1246,13 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                     <span>Upload Picture (ছবি আপলোড)</span>
                   </label>
 
-                  {(postForm.candidatePhotoUrl || postForm.imageUrl) && (
+                  {postForm.candidatePhotoUrl && (
                     <button
                       type="button"
-                      onClick={() => setPostForm({ ...postForm, candidatePhotoUrl: '', imageUrl: '' })}
+                      onClick={() => {
+                        setPhotoPreviewError(false);
+                        setPostForm({ ...postForm, candidatePhotoUrl: '' });
+                      }}
                       className="px-2.5 py-1.5 bg-[#252830] hover:bg-[#30333C] text-gray-300 hover:text-red-400 rounded-lg text-xs font-medium transition-colors cursor-pointer"
                     >
                       Clear
@@ -1220,15 +1267,15 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                 </label>
                 <input
                   type="text"
-                  placeholder="https://images.unsplash.com/... or data:image/..."
-                  value={postForm.candidatePhotoUrl || postForm.imageUrl || ''}
-                  onChange={(e) =>
+                  placeholder="https://... or data:image/..."
+                  value={postForm.candidatePhotoUrl || ''}
+                  onChange={(e) => {
+                    setPhotoPreviewError(false);
                     setPostForm({
                       ...postForm,
                       candidatePhotoUrl: e.target.value,
-                      imageUrl: e.target.value,
-                    })
-                  }
+                    });
+                  }}
                   className="w-full bg-[#121316] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
@@ -1481,6 +1528,16 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
+                      {doc.dataUrl && doc.dataUrl !== '#' && (
+                        <button
+                          type="button"
+                          onClick={() => triggerBrowserFileAction(doc.dataUrl, doc.name, 'view')}
+                          className="p-1 rounded text-gray-400 hover:text-white hover:bg-[#252A36] cursor-pointer"
+                          title="View / Open PDF"
+                        >
+                          <File className="w-3.5 h-3.5 text-[#38bdf8]" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleRemoveDoc(doc.id)}
@@ -1541,7 +1598,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* 3. CATEGORY (ADD / REMOVE) TAB */}
       {/* ------------------------------------------------------- */}
       {activeTab === 'categories' && (
-        <div className="space-y-4 animate-in fade-in duration-150">
+        <div className="space-y-4">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#1C1E23] p-4 rounded-xl border border-[#2B2F38]">
             <div>
               <h4 className="text-sm font-bold text-white flex items-center gap-2">
@@ -1653,7 +1710,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* ------------------------------------------------------- */}
       {isCatModalOpen && (
         <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-lg rounded-2xl p-6 shadow-2xl space-y-4 my-8 animate-in zoom-in-95 duration-150">
+          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-lg rounded-2xl p-6 shadow-2xl space-y-4 my-8">
             <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
               <div className="flex items-center gap-2">
                 <Tag className="w-5 h-5 text-blue-400" />
@@ -1760,7 +1817,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* ------------------------------------------------------- */}
       {selectedPostForView && (
         <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 my-8 animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 my-8 relative">
             <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-blue-400" />
@@ -1819,7 +1876,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* ------------------------------------------------------- */}
       {quickPdfPost && (
         <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5 my-4 sm:my-8 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150 relative">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5 my-4 sm:my-8 max-h-[90vh] overflow-y-auto relative">
             <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-lg bg-blue-500/20 text-blue-400">

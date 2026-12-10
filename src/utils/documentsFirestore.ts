@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   deleteDoc,
@@ -92,6 +93,16 @@ function buildSearchKeys(values: Array<string | undefined>): string[] {
   return Array.from(keys).slice(0, 30);
 }
 
+function stripUndefinedValues(obj: Record<string, any>): Record<string, any> {
+  const clean: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      clean[k] = v;
+    }
+  }
+  return clean;
+}
+
 function cleanAttachedDoc(att: AttachedDoc): AttachedDoc {
   return {
     id: String(att.id || `att-${Date.now()}`),
@@ -117,6 +128,10 @@ export function adminPostToFirestoreDoc(
   const primaryAtt = attached.find((a) => a.isPrimary) || attached[0];
   const fileName = (primaryAtt?.name || '').trim();
   const fileUrl = (primaryAtt?.dataUrl || '').trim();
+  const safeCandidatePhoto =
+    post.candidatePhotoUrl && !post.candidatePhotoUrl.includes('unsplash.com')
+      ? post.candidatePhotoUrl
+      : '';
 
   const docObj: FirestoreDocumentPayload = {
     id: sanitizeFirestoreDocId(post.id),
@@ -126,18 +141,22 @@ export function adminPostToFirestoreDoc(
     file_name: fileName.slice(0, 300),
     file_url: fileUrl.slice(0, 200000),
     is_published: post.status !== 'Draft',
-    status: post.status || 'Published',
+    status: (post.status || 'Published').slice(0, 64),
     title: (post.title || '').slice(0, 400),
     category: (post.category || '').slice(0, 300),
     author: (post.author || 'BHP Operations').slice(0, 200),
     record_date: (post.date || new Date().toISOString().split('T')[0]).slice(0, 64),
     notes: (post.content || '').slice(0, 20000),
     image_url: (post.imageUrl || '').slice(0, 200000),
-    candidate_photo_url: (post.candidatePhotoUrl || '').slice(0, 200000),
-    gallery_images: Array.isArray(post.galleryImages) ? post.galleryImages.slice(0, 30) : [],
+    candidate_photo_url: safeCandidatePhoto.slice(0, 200000),
+    gallery_images: Array.isArray(post.galleryImages)
+      ? post.galleryImages.filter((g) => typeof g === 'string').slice(0, 30)
+      : [],
     attached_documents: attached,
     read_time: (post.readTime || '3 min read').slice(0, 64),
-    badges: Array.isArray(post.badges) ? post.badges.slice(0, 20) : [],
+    badges: Array.isArray(post.badges)
+      ? post.badges.filter((b) => typeof b === 'string').slice(0, 20)
+      : [],
     passport_number: (post.passportNumber || '').trim().slice(0, 100),
     nationality: (post.nationality || '').trim().slice(0, 120),
     date_of_birth: (post.dateOfBirth || '').trim().slice(0, 64),
@@ -175,6 +194,10 @@ export function canadaRecordToFirestoreDoc(
   const primaryAtt = attached.find((a) => a.isPrimary) || attached[0];
   const fileName = (rec.documentFileName || primaryAtt?.name || '').trim();
   const fileUrl = (rec.documentFileUrl || primaryAtt?.dataUrl || '').trim();
+  const safeCandidatePhoto =
+    rec.candidatePhotoUrl && !rec.candidatePhotoUrl.includes('unsplash.com')
+      ? rec.candidatePhotoUrl
+      : '';
 
   return {
     id: sanitizeFirestoreDocId(rec.id),
@@ -184,7 +207,7 @@ export function canadaRecordToFirestoreDoc(
     file_name: fileName.slice(0, 300),
     file_url: fileUrl.slice(0, 200000),
     is_published: true,
-    status: rec.status || 'Verified',
+    status: (rec.status || 'Verified').slice(0, 64),
     title: (rec.mainTitle || 'Canada Work Permit Documents').slice(0, 400),
     category: (rec.mainTitle || 'Canada Work Permit Documents').slice(0, 300),
     category_type: (rec.categoryType || 'work-permit-docs').slice(0, 128),
@@ -207,7 +230,7 @@ export function canadaRecordToFirestoreDoc(
     issue_date: (rec.issueDate || '').trim().slice(0, 64),
     expiry_date: (rec.expiryDate || '').trim().slice(0, 64),
     notes: (rec.notes || '').slice(0, 20000),
-    candidate_photo_url: (rec.candidatePhotoUrl || '').slice(0, 200000),
+    candidate_photo_url: safeCandidatePhoto.slice(0, 200000),
     attached_documents: attached,
     record_date: (rec.createdAt || new Date().toISOString()).slice(0, 64),
     search_keys: buildSearchKeys([
@@ -352,14 +375,12 @@ export async function saveDocumentRecordToFirestore(
   if (!uid) {
     return null;
   }
-  const payload = payloadBuilder(uid);
+  const payload = stripUndefinedValues(payloadBuilder(uid)) as FirestoreDocumentPayload;
   const docRef = doc(db, DOCUMENTS_COLLECTION, payload.id);
 
   try {
-    const existingSnap = await getDocs(
-      query(collection(db, DOCUMENTS_COLLECTION), where('id', '==', payload.id), limit(1))
-    );
-    const existingData = existingSnap.docs[0]?.data();
+    const existingSnap = await getDoc(docRef).catch(() => null);
+    const existingData = existingSnap && existingSnap.exists() ? existingSnap.data() : null;
 
     const writeData: Record<string, unknown> = {
       ...payload,
@@ -370,9 +391,15 @@ export async function saveDocumentRecordToFirestore(
 
     await setDoc(docRef, writeData);
     return payload;
-  } catch (err) {
-    console.warn('Firestore mirror save skipped:', err);
-    return null;
+  } catch (err: any) {
+    const msg = err?.message || String(err);
+    console.warn('Firestore save notice:', msg);
+    if (msg.toLowerCase().includes('permission') || err?.code === 'permission-denied') {
+      throw new Error(
+        `Permission denied (${auth.currentUser?.email || 'unverified session'}). অনুমোদিত অ্যাডমিন একাউন্ট (mdesaali391@gmail.com) দিয়ে Verify Admin করুন।`
+      );
+    }
+    throw new Error(`Database save failed: ${msg}`);
   }
 }
 
@@ -395,22 +422,24 @@ export async function fetchDocumentsByCountryFromFirestore(
   }
 }
 
-export async function deleteDocumentFromFirestore(docId: string): Promise<void> {
+export async function deleteDocumentFromFirestore(docId: string): Promise<boolean> {
   const uid = await getAuthenticatedAdminUidIfReady();
-  if (!uid) return;
+  if (!uid) return false;
   const cleanId = sanitizeFirestoreDocId(docId);
   try {
     await deleteDoc(doc(db, DOCUMENTS_COLLECTION, cleanId));
+    return true;
   } catch (err) {
     console.warn('Firestore delete doc notice:', err);
+    return false;
   }
 }
 
 export async function deleteAllCountryDocumentsFromFirestore(
   country: 'australia' | 'canada'
-): Promise<void> {
+): Promise<boolean> {
   const uid = await getAuthenticatedAdminUidIfReady();
-  if (!uid) return;
+  if (!uid) return false;
   try {
     const q = query(
       collection(db, DOCUMENTS_COLLECTION),
@@ -418,12 +447,14 @@ export async function deleteAllCountryDocumentsFromFirestore(
       limit(200)
     );
     const snap = await getDocs(q);
-    if (snap.empty) return;
+    if (snap.empty) return true;
     const batch = writeBatch(db);
     snap.docs.forEach((d) => batch.delete(d.ref));
     await batch.commit();
+    return true;
   } catch (err) {
     console.warn('Firestore delete all country docs notice:', err);
+    return false;
   }
 }
 

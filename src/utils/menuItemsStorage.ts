@@ -29,9 +29,10 @@ export function getStoredMenuItems(): DocumentMenuItem[] {
 
 export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
   try {
-    const res = await fetch('/api/menu-items', { cache: 'no-store' });
-    if (res.ok) {
-      const payload = await res.json();
+    const res = await fetch('/api/menu-items', { cache: 'no-store' }).catch(() => null);
+    const ct = res ? (res.headers.get('content-type') || '').toLowerCase() : '';
+    if (res && res.ok && ct.includes('application/json')) {
+      const payload = await res.json().catch(() => null);
       if (Array.isArray(payload?.items) && payload.items.length > 0) {
         menuItemsMemoryCache = ensureJobAcceptancePresent(payload.items);
         if (typeof window !== 'undefined') {
@@ -67,7 +68,7 @@ async function persistMenuItems(items: DocumentMenuItem[]): Promise<void> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ items: items.slice(0, 50) }),
-  });
+  }).catch(() => {});
 
   if (auth.currentUser?.emailVerified) {
     await ensureAdminLockClaimed(auth.currentUser).catch(() => false);

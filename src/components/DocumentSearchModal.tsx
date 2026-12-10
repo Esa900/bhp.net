@@ -35,6 +35,46 @@ import {
 } from './FullPdfDocumentViewer';
 import { PdfCanvasRenderer } from './PdfCanvasRenderer';
 import { searchUniversalDocument, searchUniversalDocumentAsync } from '../utils/universalSearch';
+import {
+  isFirestoreBlobUrl,
+  resolveFileUrlForDisplay,
+  triggerBrowserFileAction,
+} from '../utils/fileUpload';
+
+const ResolvedPreviewImage: React.FC<{
+  src: string;
+  alt: string;
+  className?: string;
+}> = ({ src, alt, className }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
+    src && !isFirestoreBlobUrl(src) ? src : ''
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (!src) {
+      setResolvedSrc('');
+      return;
+    }
+    if (!isFirestoreBlobUrl(src)) {
+      setResolvedSrc(src);
+      return;
+    }
+    resolveFileUrlForDisplay(src)
+      .then((url) => {
+        if (active && url) setResolvedSrc(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  if (!resolvedSrc) {
+    return <div className="py-12 text-xs text-gray-400">Loading image...</div>;
+  }
+  return <img src={resolvedSrc} alt={alt} className={className} />;
+};
 
 interface DocumentSearchModalProps {
   isOpen: boolean;
@@ -335,7 +375,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
       >
         <div
           id="doc-search-modal-container"
-          className="w-full max-w-4xl bg-[#17181B] rounded-2xl border border-[#2D3036] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 mb-12 relative"
+          className="w-full max-w-4xl bg-[#17181B] rounded-2xl border border-[#2D3036] shadow-2xl overflow-hidden mb-12 relative"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Modal Header Bar */}
@@ -431,7 +471,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
                 RESULT VIEW: MATCHED OFFICIAL PDF DOCUMENT
                ========================================================================= */}
             {hasSearched && matchedUniversalDoc && (
-              <div className="pt-2 animate-in fade-in duration-200">
+              <div className="pt-2">
                 <FullPdfDocumentViewer
                   document={matchedUniversalDoc}
                   targetSectionTag={preserveSerialOrder ? undefined : (activeItem.mainTitle || activeItem.subMenu)}
@@ -474,7 +514,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
       {previewingDoc && (
         <div
           id="pdf-preview-modal"
-          className="fixed inset-0 z-60 bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-60 bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
           onClick={() => setPreviewingDoc(null)}
         >
           <div
@@ -557,15 +597,20 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
 
                 {/* Open in New Window/Tab */}
                 {previewingDoc.dataUrl && (
-                  <a
-                    href={previewingDoc.dataUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerBrowserFileAction(
+                        previewingDoc.dataUrl,
+                        previewingDoc.name || 'Document.pdf',
+                        'view'
+                      )
+                    }
                     className="p-1.5 rounded-lg bg-[#272B33] hover:bg-[#343A45] text-gray-300 hover:text-white transition-colors cursor-pointer border border-[#383E4B]"
                     title="Open Document in Fullscreen / New Tab"
                   >
                     <ExternalLink className="w-4 h-4" />
-                  </a>
+                  </button>
                 )}
 
                 {/* Close Button */}
@@ -596,7 +641,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
                     onClick={handleZoomIn}
                     title="Click picture to zoom in"
                   >
-                    <img
+                    <ResolvedPreviewImage
                       src={previewingDoc.dataUrl}
                       alt={previewingDoc.name}
                       className={previewMaximized ? 'max-h-[78vh] object-contain rounded-lg shadow-2xl' : 'max-h-[62vh] object-contain rounded-lg shadow-2xl'}
@@ -606,6 +651,7 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
               ) : previewingDoc.dataUrl &&
                 (previewingDoc.dataUrl.startsWith('data:application/pdf') ||
                   previewingDoc.dataUrl.includes('.pdf') ||
+                  isFirestoreBlobUrl(previewingDoc.dataUrl) ||
                   previewingDoc.type === 'pdf') ? (
                 /* PDF Canvas View - works on iPhone, Android, and Desktop */
                 <div className="flex-1 w-full overflow-auto bg-[#0a0b0d] rounded-xl flex items-start justify-center p-2 min-h-[50vh] border border-[#252830]">
@@ -631,15 +677,20 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
                   </div>
                   {previewingDoc.dataUrl && (
                     <div className="pt-2">
-                      <a
-                        href={previewingDoc.dataUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-[#F25C05] hover:bg-[#D94F04] text-white text-xs font-bold rounded-lg transition-colors"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerBrowserFileAction(
+                            previewingDoc.dataUrl,
+                            previewingDoc.name || 'Document.pdf',
+                            'view'
+                          )
+                        }
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-[#F25C05] hover:bg-[#D94F04] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
                       >
                         <ExternalLink className="w-4 h-4" />
                         <span>Open Document Directly</span>
-                      </a>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -661,15 +712,20 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
                     Reset (100%)
                   </button>
                   {previewingDoc.dataUrl && (
-                    <a
-                      href={previewingDoc.dataUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerBrowserFileAction(
+                          previewingDoc.dataUrl,
+                          previewingDoc.name || 'Document.pdf',
+                          'view'
+                        )
+                      }
                       className="hover:text-[#38bdf8] transition-colors cursor-pointer text-[11px] flex items-center gap-1"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Full Window</span>
-                    </a>
+                    </button>
                   )}
                 </div>
               </div>
