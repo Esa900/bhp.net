@@ -1,5 +1,5 @@
 import { AdminPost, AttachedDoc, PostCategory } from '../types';
-import { uploadDataUrlDocument } from './fileUpload';
+import { UploadAuthRequiredError, uploadDataUrlDocument } from './fileUpload';
 import {
   adminPostToFirestoreDoc,
   deleteAllCountryDocumentsFromFirestore,
@@ -176,14 +176,28 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
   }
 
   if (Array.isArray(cleanPost.galleryImages) && cleanPost.galleryImages.length > 0) {
-    cleanPost.galleryImages = await Promise.all(
-      cleanPost.galleryImages.map(async (img, idx) => {
-        if (img && img.startsWith('data:')) {
-          return await uploadDataUrlDocument(`gallery_${idx + 1}.jpg`, img, 'image', refKey);
+    let inlineGalleryChars = 0;
+    const nextGallery: string[] = [];
+    for (let idx = 0; idx < cleanPost.galleryImages.length; idx++) {
+      const img = cleanPost.galleryImages[idx];
+      if (img && img.startsWith('data:')) {
+        const forceBlob = inlineGalleryChars >= 360_000;
+        const resolvedUrl = await uploadDataUrlDocument(
+          `gallery_${idx + 1}.jpg`,
+          img,
+          'image',
+          refKey,
+          forceBlob
+        );
+        if (resolvedUrl.startsWith('data:')) {
+          inlineGalleryChars += resolvedUrl.length;
         }
-        return img;
-      })
-    );
+        nextGallery.push(resolvedUrl);
+      } else {
+        nextGallery.push(img);
+      }
+    }
+    cleanPost.galleryImages = nextGallery;
   }
 
   if (cleanPost.attachedDocuments && cleanPost.attachedDocuments.length > 0) {
@@ -245,8 +259,8 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
     if (firestoreResult.error) {
       throw firestoreResult.error;
     }
-    throw new Error(
-      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় সেভ করুন।'
+    throw new UploadAuthRequiredError(
+      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় সেভ করুন।'
     );
   }
 
@@ -292,12 +306,14 @@ export const addAttachedDocToPostAsync = async (params: {
 
   const cleanFullPost = fullPost ? await sanitizeAndUploadPostFiles(fullPost) : undefined;
   const existingTarget = postsMemoryCache.find((p) => p.id === postId) || cleanFullPost;
+  const baseAttachedDocs =
+    cleanFullPost?.attachedDocuments ?? existingTarget?.attachedDocuments ?? [];
   const updatedTargetPost: AdminPost | null = existingTarget
     ? {
         ...existingTarget,
         ...(cleanFullPost || {}),
         attachedDocuments: [
-          ...(existingTarget.attachedDocuments || []).filter((a) => a.id !== sanitizedNewDoc.id),
+          ...baseAttachedDocs.filter((a) => a.id !== sanitizedNewDoc.id),
           sanitizedNewDoc,
         ],
         updatedAt: Date.now(),
@@ -341,9 +357,9 @@ export const addAttachedDocToPostAsync = async (params: {
   if (firestoreResult.error) {
     throw firestoreResult.error;
   }
-  throw new Error(
+  throw new UploadAuthRequiredError(
     expressResult.payload?.error ||
-      'PDF সংযুক্ত করতে পারেনি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+      'PDF সংযুক্ত করতে পারেনি। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় চেষ্টা করুন।'
   );
 };
 

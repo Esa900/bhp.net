@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   setDoc,
   deleteDoc,
@@ -379,7 +380,17 @@ export async function saveDocumentRecordToFirestore(
   const docRef = doc(db, DOCUMENTS_COLLECTION, payload.id);
 
   try {
-    const existingSnap = await getDoc(docRef).catch(() => null);
+    let existingSnap = null;
+    try {
+      existingSnap = await getDocFromServer(docRef);
+    } catch (readErr: any) {
+      const readCode = String(readErr?.code || '');
+      if (readCode === 'unavailable' || readCode === 'failed-precondition') {
+        existingSnap = await getDoc(docRef).catch(() => null);
+      } else {
+        throw readErr;
+      }
+    }
     const existingData = existingSnap && existingSnap.exists() ? existingSnap.data() : null;
 
     const writeData: Record<string, unknown> = {
@@ -396,7 +407,7 @@ export async function saveDocumentRecordToFirestore(
     console.warn('Firestore save notice:', msg);
     if (msg.toLowerCase().includes('permission') || err?.code === 'permission-denied') {
       throw new Error(
-        `Permission denied (${auth.currentUser?.email || 'unverified session'}). অনুমোদিত অ্যাডমিন একাউন্ট (mdesaali391@gmail.com) দিয়ে Verify Admin করুন।`
+        `Permission denied (${auth.currentUser?.email || 'unverified session'}). আপনার অনুমোদিত অ্যাডমিন ইমেইল দিয়ে Verify Admin করুন।`
       );
     }
     throw new Error(`Database save failed: ${msg}`);

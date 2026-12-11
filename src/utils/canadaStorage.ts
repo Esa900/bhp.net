@@ -6,7 +6,7 @@ import {
 } from '../firebase';
 import { AttachedDoc } from '../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig } from '../types/canada';
-import { uploadDataUrlDocument } from './fileUpload';
+import { UploadAuthRequiredError, uploadDataUrlDocument } from './fileUpload';
 import {
   canadaRecordToFirestoreDoc,
   deleteAllCountryDocumentsFromFirestore,
@@ -330,8 +330,8 @@ export async function upsertCanadaDocumentAsync(
     if (firestoreResult.error) {
       throw firestoreResult.error;
     }
-    throw new Error(
-      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় সেভ করুন।'
+    throw new UploadAuthRequiredError(
+      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় সেভ করুন।'
     );
   }
 
@@ -377,14 +377,18 @@ export async function addAttachedDocToCanadaAsync(params: {
 
   const cleanFullDocument = fullDocument ? await sanitizeAndUploadCanadaDocFiles(fullDocument) : undefined;
   const existingTarget = canadaMemoryCache.find((d) => d.id === docId) || cleanFullDocument;
+  const baseAttachedDocs =
+    cleanFullDocument?.attachedDocuments ?? existingTarget?.attachedDocuments ?? [];
   const updatedTargetDoc: CanadaDocumentRecord | null = existingTarget
     ? {
         ...existingTarget,
         ...(cleanFullDocument || {}),
-        documentFileName: existingTarget.documentFileName || sanitizedNewDoc.name,
-        documentFileUrl: existingTarget.documentFileUrl || sanitizedNewDoc.dataUrl,
+        documentFileName:
+          cleanFullDocument?.documentFileName || existingTarget.documentFileName || sanitizedNewDoc.name,
+        documentFileUrl:
+          cleanFullDocument?.documentFileUrl || existingTarget.documentFileUrl || sanitizedNewDoc.dataUrl,
         attachedDocuments: [
-          ...(existingTarget.attachedDocuments || []).filter((a) => a.id !== sanitizedNewDoc.id),
+          ...baseAttachedDocs.filter((a) => a.id !== sanitizedNewDoc.id),
           sanitizedNewDoc,
         ],
         updatedAt: Date.now(),
@@ -428,9 +432,9 @@ export async function addAttachedDocToCanadaAsync(params: {
   if (firestoreResult.error) {
     throw firestoreResult.error;
   }
-  throw new Error(
+  throw new UploadAuthRequiredError(
     expressResult.payload?.error ||
-      'PDF সংযুক্ত করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+      'PDF সংযুক্ত করা যায়নি। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় চেষ্টা করুন।'
   );
 }
 

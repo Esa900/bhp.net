@@ -211,7 +211,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
             setNewRole('user');
             setShowCreateModal(true);
           }}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-[#6b47ff] to-[#9962ff] hover:brightness-110 active:scale-[0.98] text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-purple-900/30 transition-all cursor-pointer shrink-0"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-[#6b47ff] to-[#9962ff] hover:brightness-110 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-purple-900/30 transition-colors cursor-pointer shrink-0"
         >
           <UserPlus className="w-4 h-4" />
           <span>Create User (নতুন ইউজার তৈরি)</span>
@@ -468,8 +468,14 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
           MODAL 1: CREATE USER (নতুন ইউজার তৈরি)
          ========================================================================= */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-60 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+          onClick={() => setShowCreateModal(false)}
+        >
+          <div
+            className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
               <div className="flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-[#8b5cf6]" />
@@ -589,8 +595,14 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
           MODAL 2: EDIT USER (ইউজার এডিট)
          ========================================================================= */}
       {showEditModal && selectedUser && (
-        <div className="fixed inset-0 z-60 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+          onClick={() => setShowEditModal(false)}
+        >
+          <div
+            className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
               <div className="flex items-center gap-2">
                 <Edit3 className="w-5 h-5 text-amber-400" />

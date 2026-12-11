@@ -149,22 +149,6 @@ export async function ensureAdminLockClaimed(user: User | null = auth.currentUse
     await batch.commit();
     return true;
   } catch (err) {
-    // Allow bootstrap owner email if primary_admin lock was already created by another UID
-    if (user.email === 'mdesaali391@gmail.com') {
-      try {
-        const adminRef = doc(db, 'admins', user.uid);
-        const batch = writeBatch(db);
-        batch.set(adminRef, {
-          uid: user.uid,
-          email: user.email,
-          createdAt: serverTimestamp(),
-        });
-        await batch.commit();
-        return true;
-      } catch {
-        return true;
-      }
-    }
     console.warn('Admin claim check notice:', err);
     return false;
   }
@@ -172,8 +156,34 @@ export async function ensureAdminLockClaimed(user: User | null = auth.currentUse
 
 export async function signInAdminWithGoogle(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
-  await ensureAdminLockClaimed(result.user);
+  if (!result.user.emailVerified) {
+    await signOut(auth).catch(() => {});
+    throw new Error('A verified Google email is required for admin access.');
+  }
+  const claimed = await ensureAdminLockClaimed(result.user);
+  if (!claimed) {
+    await signOut(auth).catch(() => {});
+    throw new Error(
+      'Another Google account currently holds the Admin cloud lock. Sign in once with that previous account and click "Switch Email", or share your new admin email.'
+    );
+  }
   return result.user;
+}
+
+export async function releaseAndSwitchAdminGoogleAccount(): Promise<User> {
+  const current = auth.currentUser;
+  if (current) {
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'admins', current.uid));
+      batch.delete(doc(db, 'system_locks', 'primary_admin'));
+      await batch.commit();
+    } catch (err) {
+      console.warn('Admin lock release notice:', err);
+    }
+    await signOut(auth).catch(() => {});
+  }
+  return await signInAdminWithGoogle();
 }
 
 export async function signOutFirebaseAdmin(): Promise<void> {

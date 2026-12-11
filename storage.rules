@@ -8,18 +8,12 @@ service firebase.storage {
       allow read: if true;
       allow write: if request.auth != null
         && request.auth.token.email_verified == true
-        && (
-          request.auth.token.email == 'mdesaali391@gmail.com' ||
-          firestore.exists(/databases/ai-studio-bhpnet-adf38859-1c0d-4bf0-b716-09d04af5e8ab/documents/admins/$(request.auth.uid))
-        )
+        && firestore.exists(/databases/ai-studio-bhpnet-adf38859-1c0d-4bf0-b716-09d04af5e8ab/documents/admins/$(request.auth.uid))
         && request.resource != null
         && request.resource.size <= 25 * 1024 * 1024;
       allow delete: if request.auth != null
         && request.auth.token.email_verified == true
-        && (
-          request.auth.token.email == 'mdesaali391@gmail.com' ||
-          firestore.exists(/databases/ai-studio-bhpnet-adf38859-1c0d-4bf0-b716-09d04af5e8ab/documents/admins/$(request.auth.uid))
-        );
+        && firestore.exists(/databases/ai-studio-bhpnet-adf38859-1c0d-4bf0-b716-09d04af5e8ab/documents/admins/$(request.auth.uid));
     }
 
     match /{allPaths=**} {

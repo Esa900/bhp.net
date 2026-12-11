@@ -52,6 +52,7 @@ import {
   JOB_APPLICATIONS_UPDATED_EVENT,
   syncJobCircularsFromServer,
 } from '../../utils/jobCircularStorage';
+import { triggerBrowserFileAction } from '../../utils/fileUpload';
 
 interface AdminJobCircularManagerProps {
   showToast: (msg: string) => void;
@@ -368,7 +369,7 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
           SUB-VIEW 1: CATEGORIES ADD / REMOVE
          ========================================================================= */}
       {subTab === 'categories' && (
-        <div className="space-y-6 animate-in fade-in duration-150">
+        <div className="space-y-6">
           {/* Add Category Card */}
           <div className="p-5 bg-[#1C1E23] rounded-xl border border-[#2D313A] space-y-4">
             <div className="flex items-center justify-between">
@@ -540,7 +541,7 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
           SUB-VIEW 2: REQUIREMENTS ADD / EDIT / REMOVE
          ========================================================================= */}
       {subTab === 'requirements' && (
-        <div className="space-y-6 animate-in fade-in duration-150">
+        <div className="space-y-6">
           {/* Category Selector Bar */}
           <div className="p-4 bg-[#1C1E23] rounded-xl border border-[#2D313A] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -794,7 +795,7 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
           SUB-VIEW 3: JOB CIRCULAR HISTORY (APPLICANT SUBMISSIONS)
          ========================================================================= */}
       {subTab === 'history' && (
-        <div className="space-y-5 animate-in fade-in duration-150">
+        <div className="space-y-5">
           {/* History Header & Filters */}
           <div className="p-4 bg-[#1C1E23] rounded-xl border border-[#2D313A] space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -978,15 +979,15 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
          ========================================================================= */}
       {viewingApp && (
         <div
-          className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden"
           onClick={() => setViewingApp(null)}
         >
           <div
-            className="w-full max-w-2xl bg-[#17191D] border border-[#2D313A] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150 relative text-gray-200"
+            className="w-full max-w-2xl bg-[#17191D] border border-[#2D313A] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] relative text-gray-200"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="bg-[#1F2228] px-5 py-4 border-b border-[#2C3038] flex items-center justify-between gap-3">
+            <div className="bg-[#1F2228] px-5 py-4 border-b border-[#2C3038] flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
                   <User className="w-5 h-5" />
@@ -1016,7 +1017,7 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 sm:p-6 overflow-y-auto space-y-4 text-xs">
+            <div className="flex-1 min-h-0 p-5 sm:p-6 overflow-y-auto space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3 bg-[#131417] rounded-xl border border-[#242730]">
                   <span className="text-gray-400 block text-[11px]">Applied Position:</span>
@@ -1076,21 +1077,27 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
                       <span className="text-gray-400 block text-[11px]">Attached CV / Document:</span>
                       <strong className="text-emerald-400">{viewingApp.resumeFileName || 'Document'}</strong>
                     </div>
-                    <a
-                      href={viewingApp.resumeDataUrl}
-                      download={viewingApp.resumeFileName || 'candidate-doc.pdf'}
-                      className="px-3 py-1.5 rounded-lg bg-[#272B33] hover:bg-[#343A45] text-white flex items-center gap-1.5 text-xs font-semibold"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerBrowserFileAction(
+                          viewingApp.resumeDataUrl!,
+                          viewingApp.resumeFileName || 'candidate-doc.pdf',
+                          'download'
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-[#272B33] hover:bg-[#343A45] text-white flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download File</span>
-                    </a>
+                    </button>
                   </div>
                 )}
               </div>
             </div>
 
             {/* Footer with Status Change & Print */}
-            <div className="px-5 py-3.5 bg-[#1F2228] border-t border-[#2C3038] flex flex-wrap items-center justify-between gap-3">
+            <div className="px-5 py-3.5 bg-[#1F2228] border-t border-[#2C3038] flex flex-wrap items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2">
                 <span className="text-xs text-gray-400">Update Status:</span>
                 <select

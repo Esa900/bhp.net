@@ -10,16 +10,32 @@ export interface UploadedFileResult {
   storagePath: string;
 }
 
+export class UploadAuthRequiredError extends Error {
+  code = 'AUTH_REQUIRED';
+  constructor(message?: string) {
+    super(
+      message ||
+        'ফাইল সংরক্ষণের সেশন সক্রিয় নয়। নিচের Verify Admin বাটনে ক্লিক করে অনুমোদিত অ্যাডমিন যাচাই করে পুনরায় চেষ্টা করুন।'
+    );
+    this.name = 'UploadAuthRequiredError';
+  }
+}
+
+export function isCloudUploadSessionReady(): boolean {
+  return Boolean(auth.currentUser && auth.currentUser.emailVerified);
+}
+
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB limit
 const FIRESTORE_INLINE_IMAGE_MAX_CHARS = 180_000;
-const BLOB_CHUNK_CHAR_SIZE = 340_000; // Safely below 450,000 rule limit & 1MB doc limit
+const BLOB_CHUNK_CHAR_SIZE = 430_000; // Safely below 450,000 rule limit & 1MB doc limit
 const MAX_BLOB_CHUNKS = 60;
 const DOCUMENT_BLOBS_COLLECTION = 'document_blobs';
+let storageUnavailableForSession = false;
 
 // Avoid 10-minute Firebase Storage retry hangs when Storage bucket/CORS is unconfigured
 try {
-  storage.maxUploadRetryTime = 8000;
-  storage.maxOperationRetryTime = 8000;
+  storage.maxUploadRetryTime = 4000;
+  storage.maxOperationRetryTime = 4000;
 } catch {
   // Ignore if SDK marks read-only in some environments
 }
@@ -252,7 +268,7 @@ async function tryUploadToFirebaseStorage(
   contentType: string,
   referenceNo?: string
 ): Promise<string | null> {
-  if (!auth.currentUser?.emailVerified) {
+  if (!auth.currentUser?.emailVerified || storageUnavailableForSession) {
     return null;
   }
   try {
@@ -262,11 +278,24 @@ async function tryUploadToFirebaseStorage(
       await uploadBytes(storageRef, bytes, { contentType });
       return await getDownloadURL(storageRef);
     })();
+    let timedOut = false;
     const timeoutPromise = new Promise<null>((resolve) =>
-      setTimeout(() => resolve(null), 7000)
+      setTimeout(() => {
+        timedOut = true;
+        resolve(null);
+      }, 4000)
     );
-    return await Promise.race([uploadPromise, timeoutPromise]);
-  } catch {
+    const result = await Promise.race([uploadPromise, timeoutPromise]);
+    if (timedOut || !result) {
+      storageUnavailableForSession = true;
+      return null;
+    }
+    return result;
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code !== 'storage/unauthenticated' && code !== 'storage/canceled') {
+      storageUnavailableForSession = true;
+    }
     return null;
   }
 }
@@ -279,9 +308,7 @@ async function uploadToFirestoreBlob(
 ): Promise<string> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
-    throw new Error(
-      'ফাইল সংরক্ষণের সেশন সক্রিয় নয়। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় আপলোড করুন।'
-    );
+    throw new UploadAuthRequiredError();
   }
 
   await ensureAdminLockClaimed(user).catch(() => false);
@@ -457,7 +484,8 @@ export async function uploadDataUrlDocument(
   fileName: string,
   dataUrl: string,
   explicitType?: 'pdf' | 'image' | 'other',
-  referenceNo?: string
+  referenceNo?: string,
+  forceCloudBlob = false
 ): Promise<string> {
   if (!dataUrl || !dataUrl.startsWith('data:')) {
     return dataUrl;
@@ -479,13 +507,13 @@ export async function uploadDataUrlDocument(
         referenceNo
       );
       if (storageUrl) return storageUrl;
-      if (compactImage.length <= FIRESTORE_INLINE_IMAGE_MAX_CHARS) {
+      if (!forceCloudBlob && compactImage.length <= FIRESTORE_INLINE_IMAGE_MAX_CHARS) {
         return compactImage;
       }
       return await uploadToFirestoreBlob(bytes, fileName || 'image.jpg', mimeType, referenceNo);
     }
 
-    if (compactImage.length <= FIRESTORE_INLINE_IMAGE_MAX_CHARS) {
+    if (!forceCloudBlob && compactImage.length <= FIRESTORE_INLINE_IMAGE_MAX_CHARS) {
       return compactImage;
     }
     const serverRes = await tryUploadBytesToExpressServer(bytes, fileName || 'image.jpg', 'image');
@@ -522,9 +550,7 @@ export async function uploadDataUrlDocument(
     return serverResult.fileUrl;
   }
 
-  throw new Error(
-    'ফাইল সংরক্ষণের সেশন সক্রিয় নয়। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় আপলোড করুন।'
-  );
+  throw new UploadAuthRequiredError();
 }
 
 export async function uploadBinaryDocument(
@@ -661,7 +687,5 @@ export async function uploadBinaryDocument(
     };
   }
 
-  throw new Error(
-    'ফাইল সংরক্ষণের সেশন সক্রিয় নয়। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় আপলোড করুন।'
-  );
+  throw new UploadAuthRequiredError();
 }

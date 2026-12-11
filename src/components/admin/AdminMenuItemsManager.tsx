@@ -398,7 +398,7 @@ export const AdminMenuItemsManager: React.FC<AdminMenuItemsManagerProps> = ({
 
                   {/* Delete Button / Confirm */}
                   {confirmDeleteId === item.id ? (
-                    <div className="flex items-center gap-1.5 bg-red-950/60 p-1 rounded-lg border border-red-500/50 animate-in fade-in duration-150">
+                    <div className="flex items-center gap-1.5 bg-red-950/60 p-1 rounded-lg border border-red-500/50">
                       <span className="text-[11px] text-red-200 font-bold px-1.5">মুছে ফেলবেন?</span>
                       <button
                         type="button"
@@ -467,13 +467,16 @@ export const AdminMenuItemsManager: React.FC<AdminMenuItemsManagerProps> = ({
           ADD / EDIT MENU OPTION MODAL
          ========================================================================= */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+        <div
+          className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+          onClick={() => setIsModalOpen(false)}
+        >
           <div
-            className="w-full max-w-2xl bg-[#17181B] border border-[#31353E] text-white rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-8"
+            className="w-full max-w-2xl bg-[#17181B] border border-[#31353E] text-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="bg-[#1F2228] px-6 py-4 border-b border-[#2C3038] flex items-center justify-between">
+            <div className="bg-[#1F2228] px-6 py-4 border-b border-[#2C3038] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-xl bg-[#F25C05]/15 text-[#F25C05] border border-[#F25C05]/30">
                   <Menu className="w-5 h-5" />
@@ -497,7 +500,7 @@ export const AdminMenuItemsManager: React.FC<AdminMenuItemsManagerProps> = ({
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSave} className="p-6 space-y-4">
+            <form onSubmit={handleSave} className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
               {formError && (
                 <div className="p-3 bg-red-950/60 border border-red-500/50 rounded-xl text-xs text-red-200 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />

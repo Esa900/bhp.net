@@ -31,6 +31,7 @@ import {
   Tag,
   Hash,
   ArrowLeft,
+  Shield,
 } from 'lucide-react';
 import { DocumentMenuItem } from '../../data/menuNavigationItems';
 import { DocumentType } from '../../types/portal';
@@ -59,6 +60,7 @@ import {
   triggerBrowserFileAction,
   inferDocumentType,
   formatFileSize,
+  isCloudUploadSessionReady,
 } from '../../utils/fileUpload';
 import {
   FullPdfDocumentViewer,
@@ -67,11 +69,17 @@ import {
 
 interface AdminAustraliaManagerProps {
   showToast: (msg: string) => void;
+  onVerifyAdmin?: () => Promise<void>;
+  needsAdminVerification?: boolean;
 }
 
 type AustraliaTab = 'add-post' | 'all-posts' | 'categories';
 
-export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ showToast }) => {
+export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
+  showToast,
+  onVerifyAdmin,
+  needsAdminVerification = false,
+}) => {
   const [activeTab, setActiveTab] = useState<AustraliaTab>('all-posts');
 
   // -------------------------------------------------------------
@@ -231,7 +239,32 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   const [isSavingPost, setIsSavingPost] = useState(false);
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
   const [formUploadError, setFormUploadError] = useState<string | null>(null);
+  const [formSaveError, setFormSaveError] = useState<string | null>(null);
+  const [isVerifyingInline, setIsVerifyingInline] = useState(false);
   const quickFileInputRef = useRef<HTMLInputElement>(null);
+
+  const shouldOfferVerify = (errMsg?: string | null) =>
+    Boolean(
+      onVerifyAdmin &&
+        (needsAdminVerification ||
+          !isCloudUploadSessionReady() ||
+          (errMsg && /verify admin|permission|auth|প্রবেশাধিকার|সেশন/i.test(errMsg)))
+    );
+
+  const handleInlineVerify = async () => {
+    if (!onVerifyAdmin || isVerifyingInline) return;
+    setIsVerifyingInline(true);
+    try {
+      await onVerifyAdmin();
+      if (isCloudUploadSessionReady()) {
+        setFormUploadError(null);
+        setQuickUploadError(null);
+        setFormSaveError(null);
+      }
+    } finally {
+      setIsVerifyingInline(false);
+    }
+  };
 
   const handleOpenQuickAddPdf = (post: AdminPost) => {
     setQuickPdfPost(post);
@@ -250,20 +283,44 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     const filesList = Array.from(files) as File[];
     setQuickUploadError(null);
 
-    const immediateFiles = filesList.map((file) => {
-      const docType = inferDocumentType(file.name, file.type);
-      const sizeStr = formatFileSize(file.size);
+    const maxBytes = 20 * 1024 * 1024;
+    const validFiles: {
+      name: string;
+      size: string;
+      type: 'pdf' | 'image' | 'other';
+      dataUrl: string;
+      rawFile?: File;
+    }[] = [];
+    const rejectedErrors: string[] = [];
 
-      return {
+    for (const file of filesList) {
+      if (file.size === 0) {
+        rejectedErrors.push(`"${file.name}" ফাইলটি খালি (0 bytes)।`);
+        continue;
+      }
+      if (file.size > maxBytes) {
+        rejectedErrors.push(
+          `"${file.name}" (${formatFileSize(file.size)}) ২০ এমবি সীমার বেশি। অনুগ্রহ করে ২০ এমবির কম ফাইল বাছুন।`
+        );
+        continue;
+      }
+      validFiles.push({
         name: file.name,
-        size: sizeStr,
-        type: docType,
+        size: formatFileSize(file.size),
+        type: inferDocumentType(file.name, file.type),
         dataUrl: '',
         rawFile: file,
-      };
-    });
+      });
+    }
 
-    setQuickSelectedFiles((prev) => [...prev, ...immediateFiles]);
+    if (rejectedErrors.length > 0) {
+      const errMsg = rejectedErrors.join(' ');
+      setQuickUploadError(errMsg);
+      showToast(errMsg);
+    }
+    if (validFiles.length > 0) {
+      setQuickSelectedFiles((prev) => [...prev, ...validFiles]);
+    }
     setTimeout(() => {
       if (inputEl) inputEl.value = '';
     }, 0);
@@ -447,6 +504,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   const handleOpenAddPost = () => {
     setEditingPostId(null);
     setFormUploadError(null);
+    setFormSaveError(null);
     setPhotoPreviewError(false);
     setPostForm({
       title: '',
@@ -479,6 +537,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
   const handleOpenEditPost = (post: AdminPost) => {
     setEditingPostId(post.id);
     setFormUploadError(null);
+    setFormSaveError(null);
     setPhotoPreviewError(false);
     const cleanCandidatePhoto =
       post.candidatePhotoUrl && !post.candidatePhotoUrl.includes('unsplash.com')
@@ -573,6 +632,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
     };
 
     setIsSavingPost(true);
+    setFormSaveError(null);
     try {
       const syncedPosts = await upsertStoredAdminPostAsync(postData);
       if (editingPostId) {
@@ -586,6 +646,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       setActiveTab('all-posts');
     } catch (err: any) {
       const msg = err?.message || 'Failed to save post to database.';
+      setFormSaveError(msg);
       showToast(`Error: ${msg}`);
     } finally {
       setIsSavingPost(false);
@@ -1235,16 +1296,17 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                     ref={candidatePhotoInputRef}
                     accept="image/*"
                     onChange={handleCandidatePhotoUpload}
-                    className="sr-only"
+                    className="hidden"
                     id="au-candidate-photo-upload"
                   />
-                  <label
-                    htmlFor="au-candidate-photo-upload"
+                  <button
+                    type="button"
+                    onClick={() => candidatePhotoInputRef.current?.click()}
                     className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors flex items-center gap-1.5 shadow"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload Picture (ছবি আপলোড)</span>
-                  </label>
+                  </button>
 
                   {postForm.candidatePhotoUrl && (
                     <button
@@ -1408,11 +1470,13 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                 multiple
                 accept=".pdf,image/*"
                 onChange={handleFileUpload}
-                className="sr-only"
+                className="hidden"
                 id="au-doc-upload"
               />
-              <label
-                htmlFor="au-doc-upload"
+              <button
+                type="button"
+                disabled={isUploadingFiles}
+                onClick={() => fileInputRef.current?.click()}
                 className={`px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
                   isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
                 }`}
@@ -1428,7 +1492,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                     <span>Upload Files</span>
                   </>
                 )}
-              </label>
+              </button>
             </div>
 
             {isUploadingFiles && (
@@ -1439,18 +1503,35 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
             )}
 
             {formUploadError && (
-              <div className="p-2.5 rounded-lg bg-red-950/40 border border-red-800/60 text-red-300 text-xs flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-                  <span>{formUploadError}</span>
+              <div className="p-3 rounded-lg bg-red-950/40 border border-red-800/60 text-red-200 text-xs space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                    <span className="break-words">{formUploadError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormUploadError(null)}
+                    className="text-red-400 hover:text-white cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setFormUploadError(null)}
-                  className="text-red-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                {shouldOfferVerify(formUploadError) && (
+                  <button
+                    type="button"
+                    onClick={handleInlineVerify}
+                    disabled={isVerifyingInline}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>
+                      {isVerifyingInline
+                        ? 'Verifying...'
+                        : 'Verify Admin Email'}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -1551,6 +1632,39 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
               </div>
             )}
           </div>
+
+          {formSaveError && (
+            <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/50 text-xs text-red-200 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="break-words">{formSaveError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFormSaveError(null)}
+                  className="text-red-400 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {shouldOfferVerify(formSaveError) && (
+                <button
+                  type="button"
+                  onClick={handleInlineVerify}
+                  disabled={isVerifyingInline}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>
+                    {isVerifyingInline
+                      ? 'Verifying...'
+                      : 'Verify Admin Email'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#2C303B]">
             <button
@@ -1709,9 +1823,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* MODAL: ADD / EDIT CATEGORY */}
       {/* ------------------------------------------------------- */}
       {isCatModalOpen && (
-        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-lg rounded-2xl p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-lg rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#2C303B] px-6 py-4 shrink-0">
               <div className="flex items-center gap-2">
                 <Tag className="w-5 h-5 text-blue-400" />
                 <h4 className="font-bold text-base text-white">
@@ -1727,7 +1841,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
               </button>
             </div>
 
-            <form onSubmit={handleSaveCategory} className="space-y-3.5">
+            <form onSubmit={handleSaveCategory} className="p-6 space-y-3.5 flex-1 min-h-0 overflow-y-auto">
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1">
                   Main Title (প্রধান শিরোনাম) <span className="text-red-400">*</span>
@@ -1816,16 +1930,16 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* MODAL: VIEW FULL PDF POST DETAILS */}
       {/* ------------------------------------------------------- */}
       {selectedPostForView && (
-        <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 my-8 relative">
-            <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-blue-400" />
-                <h4 className="font-bold text-sm sm:text-base text-white">
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden relative">
+            <div className="flex items-center justify-between border-b border-[#2C303B] px-4 sm:px-6 py-4 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-blue-400 shrink-0" />
+                <h4 className="font-bold text-sm sm:text-base text-white truncate">
                   Australia Full Official Document & PDF Preview ({selectedPostForView.refNumber})
                 </h4>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setSelectedPostForView(null)}
@@ -1845,12 +1959,14 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
               </div>
             </div>
 
-            <FullPdfDocumentViewer
-              document={postToUnifiedDoc(selectedPostForView, 'australia')}
-              onClose={() => setSelectedPostForView(null)}
-            />
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+              <FullPdfDocumentViewer
+                document={postToUnifiedDoc(selectedPostForView, 'australia')}
+                onClose={() => setSelectedPostForView(null)}
+              />
+            </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-[#2C303B]">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-t border-[#2C303B] shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedPostForView(null)}
@@ -1875,9 +1991,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
       {/* MODAL: QUICK ADD PDF (AUSTRALIA POSTS) */}
       {/* ------------------------------------------------------- */}
       {quickPdfPost && (
-        <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5 my-4 sm:my-8 max-h-[90vh] overflow-y-auto relative">
-            <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden relative">
+            <div className="flex items-center justify-between border-b border-[#2C303B] px-5 sm:px-7 py-4 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-lg bg-blue-500/20 text-blue-400">
                   <Plus className="w-5 h-5" />
@@ -1905,6 +2021,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-7 space-y-5">
 
             {/* Target Client Reference ID Lock Info */}
             <div className="p-3 bg-[#111316] rounded-xl border border-[#262A34] flex items-center justify-between gap-3 text-xs">
@@ -2000,13 +2117,21 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                 multiple
                 accept=".pdf, application/pdf, image/*"
                 onChange={handleQuickFileSelect}
-                className="sr-only"
+                className="hidden"
                 id="quick-au-pdf-file-input"
               />
 
-              <label
-                htmlFor="quick-au-pdf-file-input"
-                className="block border-2 border-dashed border-[#343946] hover:border-blue-500/60 bg-[#111316] hover:bg-[#15181E] rounded-xl p-5 text-center cursor-pointer transition-all space-y-2"
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => quickFileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    quickFileInputRef.current?.click();
+                  }
+                }}
+                className="block border-2 border-dashed border-[#343946] hover:border-blue-500/60 bg-[#111316] hover:bg-[#15181E] rounded-xl p-5 text-center cursor-pointer transition-colors space-y-2"
               >
                 <div className="w-10 h-10 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center mx-auto">
                   <Upload className="w-5 h-5" />
@@ -2019,7 +2144,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                     Supports high-resolution scanned PDFs, multi-page dossiers (up to 8 files)
                   </p>
                 </div>
-              </label>
+              </div>
 
               {/* Selected Files Preview List */}
               {quickSelectedFiles.length > 0 && (
@@ -2053,9 +2178,26 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
             </div>
 
             {quickUploadError && (
-              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                <span className="break-words">{quickUploadError}</span>
+              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="break-words">{quickUploadError}</span>
+                </div>
+                {shouldOfferVerify(quickUploadError) && (
+                  <button
+                    type="button"
+                    onClick={handleInlineVerify}
+                    disabled={isVerifyingInline}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>
+                      {isVerifyingInline
+                        ? 'Verifying...'
+                        : 'Verify Admin Email'}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -2065,9 +2207,10 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                 <span>{quickUploadStatus}</span>
               </div>
             )}
+            </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#2C303B]">
+            <div className="flex items-center justify-end gap-3 px-5 sm:px-7 py-4 border-t border-[#2C303B] shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -2085,7 +2228,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({ sh
                 type="button"
                 onClick={handleSaveQuickAddPdf}
                 disabled={isUploadingQuickPdf || quickSelectedFiles.length === 0}
-                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg shadow-blue-600/30 transition-all cursor-pointer"
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg shadow-blue-600/30 transition-colors cursor-pointer"
               >
                 {isUploadingQuickPdf ? (
                   <>

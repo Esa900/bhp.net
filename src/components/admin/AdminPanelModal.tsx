@@ -20,7 +20,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useAdminData, AdminRole } from '../../context/AdminDataContext';
-import { signInAdminWithGoogle } from '../../firebase';
+import { signInAdminWithGoogle, releaseAndSwitchAdminGoogleAccount } from '../../firebase';
 import { AdminJobCircularManager } from './AdminJobCircularManager';
 import { AdminUserManager } from './AdminUserManager';
 import { AdminAustraliaManager } from './AdminAustraliaManager';
@@ -59,7 +59,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const [registeredUsersCount, setRegisteredUsersCount] = useState<number>(() => getRegisteredUsers().length);
   const [jobCategoriesCount, setJobCategoriesCount] = useState<number>(() => getStoredJobCategories().length);
   const [isVerifyingAccess, setIsVerifyingAccess] = useState(false);
-  const [hasServerBackend, setHasServerBackend] = useState<boolean>(true);
 
   // Security Auth Gate States
   const [enteredPassword, setEnteredPassword] = useState('');
@@ -107,12 +106,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   useEffect(() => {
     if (isAuthenticated) {
       syncRegisteredUsersFromFirestore().catch(() => {});
-      fetch('/api/posts', { cache: 'no-store' })
-        .then((res) => {
-          const ct = (res.headers.get('content-type') || '').toLowerCase();
-          setHasServerBackend(res.ok && ct.includes('application/json'));
-        })
-        .catch(() => setHasServerBackend(false));
     }
   }, [isAuthenticated]);
 
@@ -155,6 +148,29 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
         showToast('Verification cancelled.');
       } else {
         showToast(`Verification error: ${err?.message || 'Unable to verify session.'}`);
+      }
+    } finally {
+      setIsVerifyingAccess(false);
+    }
+  };
+
+  const handleSwitchAdminEmail = async () => {
+    if (isVerifyingAccess) return;
+    setIsVerifyingAccess(true);
+    try {
+      const user = await releaseAndSwitchAdminGoogleAccount();
+      showToast(`Switched Admin email to ${user.email || 'selected account'}.`);
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked') {
+        showToast('Error: Browser blocked popup. Please allow popups and try again.');
+      } else if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        showToast(`Error: Domain "${host}" is not authorized yet.`);
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast('Account switch cancelled.');
+      } else {
+        showToast(`Switch error: ${err?.message || 'Unable to switch admin email.'}`);
       }
     } finally {
       setIsVerifyingAccess(false);
@@ -274,8 +290,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   // MAIN ADMIN INTERFACE
   // -------------------------------------------------------------
   return (
-    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-1 sm:p-3 overflow-hidden">
-      <div className="relative w-full max-w-[1440px] h-[95dvh] max-h-[95dvh] bg-[#141517] border border-[#2F3238] text-white rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-1 sm:p-3">
+      <div className="relative w-full max-w-[1440px] h-full bg-[#141517] border border-[#2F3238] text-white rounded-xl shadow-2xl flex flex-col overflow-hidden">
         
         {/* Top Navigation Bar */}
         <div className="px-3 sm:px-5 py-2.5 sm:py-3 bg-[#191B1E] border-b border-[#2C2F36] flex items-center justify-between gap-2 flex-wrap shrink-0">
@@ -291,12 +307,29 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            {!hasServerBackend && !isCloudSynced && (
+            {isCloudSynced ? (
+              <div className="flex items-center gap-1.5 bg-emerald-950/60 border border-emerald-500/40 px-2.5 py-1 rounded-md text-xs">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="text-emerald-200 font-semibold max-w-[160px] truncate hidden sm:inline">
+                  {firebaseAdminUser?.email || 'Cloud Verified'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSwitchAdminEmail}
+                  disabled={isVerifyingAccess}
+                  className="ml-1 px-2 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 disabled:opacity-60 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                  title="Switch to another Google email"
+                >
+                  {isVerifyingAccess ? 'Switching...' : 'Switch Email'}
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
                 onClick={handleVerifyAdminSession}
                 disabled={isVerifyingAccess}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors shadow-sm"
+                title="Verify with any Google email for cloud sync"
               >
                 {isVerifyingAccess ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -456,7 +489,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
         </div>
 
         {/* Body Container with Sidebar and Content */}
-        <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-h-0 flex">
           
           {/* Left Navigation Sidebar - Desktop only */}
           <aside className="hidden md:flex w-60 lg:w-64 bg-[#181A1D] border-r border-[#282A2F] flex-col justify-between shrink-0 min-h-0 p-3 overflow-y-auto">
@@ -570,7 +603,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
           </aside>
 
           {/* Main Work Area */}
-          <main className="flex-1 min-h-0 bg-[#141517] overflow-y-auto overscroll-contain p-4 sm:p-7">
+          <main className="flex-1 min-h-0 bg-[#141517] overflow-y-auto p-4 sm:p-7">
             
             {/* 1. USER LIST MODULE */}
             {activeTab === 'user-list' && (
@@ -584,12 +617,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
 
             {/* 3. AUSTRALIA MODULE */}
             {activeTab === 'australia' && (
-              <AdminAustraliaManager showToast={showToast} />
+              <AdminAustraliaManager
+                showToast={showToast}
+                onVerifyAdmin={handleVerifyAdminSession}
+                needsAdminVerification={!isCloudSynced}
+              />
             )}
 
             {/* 4. CANADA MODULE */}
             {activeTab === 'canada' && (
-              <AdminCanadaManager showToast={showToast} />
+              <AdminCanadaManager
+                showToast={showToast}
+                onVerifyAdmin={handleVerifyAdminSession}
+                needsAdminVerification={!isCloudSynced}
+              />
             )}
 
             {/* 5. SETTINGS & SEO MODULE */}
@@ -889,7 +930,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
 
         {/* Change Password Dialog Modal */}
         {showChangePasswordModal && (
-          <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4">
             <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-md rounded-xl p-6 shadow-2xl space-y-4">
               <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
                 <div className="flex items-center gap-2">

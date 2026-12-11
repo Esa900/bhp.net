@@ -33,6 +33,7 @@ import {
   Maximize2,
   Lock,
   ShieldCheck,
+  Shield,
 } from 'lucide-react';
 import { useAdminData } from '../../context/AdminDataContext';
 import { NewsItem, AdminPost, AttachedDoc, PostCategory } from '../../types';
@@ -45,12 +46,21 @@ import {
   deleteStoredAdminPostAsync,
   deleteAllStoredAdminPostsAsync,
 } from '../../utils/postsStorage';
-import { uploadBinaryDocument, uploadDataUrlDocument, inferDocumentType, formatFileSize } from '../../utils/fileUpload';
+import {
+  uploadBinaryDocument,
+  uploadDataUrlDocument,
+  triggerBrowserFileAction,
+  inferDocumentType,
+  formatFileSize,
+  isCloudUploadSessionReady,
+} from '../../utils/fileUpload';
 
 interface AdminPostsManagerProps {
   subView: 'all' | 'new' | 'categories';
   onSwitchSubView: (view: 'all' | 'new' | 'categories') => void;
   showToast: (msg: string) => void;
+  onVerifyAdmin?: () => Promise<void>;
+  needsAdminVerification?: boolean;
 }
 
 const DEFAULT_CATEGORIES: PostCategory[] = [
@@ -90,6 +100,8 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   subView,
   onSwitchSubView,
   showToast,
+  onVerifyAdmin,
+  needsAdminVerification = false,
 }) => {
   const { news, addNews, updateNews, deleteNews } = useAdminData();
 
@@ -258,7 +270,30 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
   const [isUploadingFiles, setIsUploadingFiles] = useState<boolean>(false);
   const [formUploadError, setFormUploadError] = useState<string | null>(null);
+  const [isVerifyingInline, setIsVerifyingInline] = useState<boolean>(false);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const shouldOfferVerify = (errMsg?: string | null) =>
+    Boolean(
+      onVerifyAdmin &&
+        (needsAdminVerification ||
+          !isCloudUploadSessionReady() ||
+          (errMsg && /verify admin|permission|auth|প্রবেশাধিকার|সেশন/i.test(errMsg)))
+    );
+
+  const handleInlineVerify = async () => {
+    if (!onVerifyAdmin || isVerifyingInline) return;
+    setIsVerifyingInline(true);
+    try {
+      await onVerifyAdmin();
+      if (isCloudUploadSessionReady()) {
+        setFormUploadError(null);
+        setQuickUploadError(null);
+      }
+    } finally {
+      setIsVerifyingInline(false);
+    }
+  };
 
   const handleOpenQuickAddPdf = (post: AdminPost) => {
     setQuickPostDoc(post);
@@ -277,20 +312,44 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     const filesList = Array.from(files) as File[];
     setQuickUploadError(null);
 
-    const immediateFiles = filesList.map((file) => {
-      const docType = inferDocumentType(file.name, file.type);
-      const sizeStr = formatFileSize(file.size);
+    const maxBytes = 20 * 1024 * 1024;
+    const validFiles: {
+      name: string;
+      size: string;
+      type: 'pdf' | 'image' | 'other';
+      dataUrl: string;
+      rawFile?: File;
+    }[] = [];
+    const rejectedErrors: string[] = [];
 
-      return {
+    for (const file of filesList) {
+      if (file.size === 0) {
+        rejectedErrors.push(`"${file.name}" ফাইলটি খালি (0 bytes)।`);
+        continue;
+      }
+      if (file.size > maxBytes) {
+        rejectedErrors.push(
+          `"${file.name}" (${formatFileSize(file.size)}) ২০ এমবি সীমার বেশি। অনুগ্রহ করে ২০ এমবির কম ফাইল বাছুন।`
+        );
+        continue;
+      }
+      validFiles.push({
         name: file.name,
-        size: sizeStr,
-        type: docType,
+        size: formatFileSize(file.size),
+        type: inferDocumentType(file.name, file.type),
         dataUrl: '',
         rawFile: file,
-      };
-    });
+      });
+    }
 
-    setQuickSelectedFiles((prev) => [...prev, ...immediateFiles]);
+    if (rejectedErrors.length > 0) {
+      const errMsg = rejectedErrors.join(' ');
+      setQuickUploadError(errMsg);
+      showToast(errMsg);
+    }
+    if (validFiles.length > 0) {
+      setQuickSelectedFiles((prev) => [...prev, ...validFiles]);
+    }
     setTimeout(() => {
       if (inputEl) inputEl.value = '';
     }, 0);
@@ -797,7 +856,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   });
 
   return (
-    <div className="space-y-6 max-w-6xl animate-in fade-in duration-200">
+    <div className="space-y-6 max-w-6xl">
       {/* Top Banner Navigation between the 3 Views */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#2C2F36]">
         <div>
@@ -1023,16 +1082,17 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                       ref={candidatePhotoInputRef}
                       accept="image/*"
                       onChange={handleCandidatePhotoUpload}
-                      className="sr-only"
-                      id="au-candidate-photo-upload"
+                      className="hidden"
+                      id="posts-candidate-photo-upload"
                     />
-                    <label
-                      htmlFor="au-candidate-photo-upload"
+                    <button
+                      type="button"
+                      onClick={() => candidatePhotoInputRef.current?.click()}
                       className="px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors flex items-center gap-1.5 shadow"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       <span>Upload Picture (ছবি আপলোড)</span>
-                    </label>
+                    </button>
 
                     {formData.candidatePhotoUrl && (
                       <button
@@ -1082,7 +1142,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                     multiple
                     accept="image/*"
                     onChange={handleImagesUpload}
-                    className="sr-only"
+                    className="hidden"
                   />
                   <button
                     type="button"
@@ -1307,12 +1367,14 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                     multiple
                     accept=".pdf, application/pdf, image/*, .doc, .docx"
                     onChange={handlePdfUpload}
-                    className="sr-only"
+                    className="hidden"
                   />
-                  <label
-                    htmlFor="posts-pdf-files-upload"
-                    className={`w-full py-3.5 px-4 rounded-xl border-2 border-dashed border-[#5A3838] hover:border-red-500 bg-gradient-to-br from-[#1C1313] to-[#251616] hover:from-[#251818] hover:to-[#301C1C] flex flex-col items-center justify-center gap-1.5 text-center transition-all group shadow-sm ${
-                      isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer active:scale-98'
+                  <button
+                    type="button"
+                    disabled={isUploadingFiles}
+                    onClick={() => pdfFilesInputRef.current?.click()}
+                    className={`w-full py-3.5 px-4 rounded-xl border-2 border-dashed border-[#5A3838] hover:border-red-500 bg-gradient-to-br from-[#1C1313] to-[#251616] hover:from-[#251818] hover:to-[#301C1C] flex flex-col items-center justify-center gap-1.5 text-center transition-colors group shadow-sm ${
+                      isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
                     }`}
                   >
                     <div className="flex items-center gap-2">
@@ -1332,7 +1394,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                     <div className="text-[11px] text-gray-400">
                       একাধিক পিডিএফ সিলেক্ট করুন বা Edit অপশন থেকে ৭-৮ টি পর্যন্ত পিডিএফ যোগ করুন
                     </div>
-                  </label>
+                  </button>
                 </div>
 
                 {/* Add PDF by Direct Link */}
@@ -1449,16 +1511,14 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
 
                         <div className="flex items-center gap-1.5 shrink-0 ml-2">
                           {doc.dataUrl && doc.dataUrl !== '#' && (
-                            <a
-                              href={doc.dataUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              download={doc.name}
+                            <button
+                              type="button"
+                              onClick={() => triggerBrowserFileAction(doc.dataUrl, doc.name, 'view')}
                               className="p-1.5 rounded text-gray-400 hover:text-[#38bdf8] hover:bg-[#1E222A] transition-colors cursor-pointer"
                               title="Download or View Document"
                             >
                               <Download className="w-3.5 h-3.5" />
-                            </a>
+                            </button>
                           )}
                           <button
                             type="button"
@@ -1994,29 +2054,31 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
           PREVIEW POST MODAL (CLEAN FULL PDF & DOSSIER VIEWER)
          ========================================================================= */}
       {previewingPost && (
-        <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 my-8 animate-in zoom-in-95 duration-150 relative">
-            <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#38bdf8]" />
-                <h4 className="font-bold text-sm sm:text-base text-white">
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden relative">
+            <div className="flex items-center justify-between border-b border-[#2C303B] px-4 sm:px-6 py-4 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-[#38bdf8] shrink-0" />
+                <h4 className="font-bold text-sm sm:text-base text-white truncate">
                   Post Document & Dossier Preview ({previewingPost.refNumber || previewingPost.title})
                 </h4>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewingPost(null)}
-                className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#252830] transition-colors cursor-pointer"
+                className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#252830] transition-colors cursor-pointer shrink-0"
                 title="Close"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <FullPdfDocumentViewer
-              document={postToUnifiedDoc(previewingPost, 'australia')}
-              onClose={() => setPreviewingPost(null)}
-            />
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+              <FullPdfDocumentViewer
+                document={postToUnifiedDoc(previewingPost, 'australia')}
+                onClose={() => setPreviewingPost(null)}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -2025,9 +2087,9 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
           QUICK ADD PDF MODAL (WITH SECTION SELECTION FOR CLIENT)
          ========================================================================= */}
       {quickPostDoc && (
-        <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5 my-4 sm:my-8 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150 relative">
-            <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden relative">
+            <div className="flex items-center justify-between border-b border-[#2C303B] px-5 sm:px-7 py-4 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-lg bg-[#0284c7]/20 text-[#38bdf8]">
                   <Plus className="w-5 h-5" />
@@ -2055,6 +2117,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-7 space-y-5">
 
             {/* Target Client Reference ID Lock Info */}
             <div className="p-3 bg-[#111316] rounded-xl border border-[#262A34] flex items-center justify-between gap-3 text-xs">
@@ -2143,13 +2206,21 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                 multiple
                 accept=".pdf, application/pdf, image/*"
                 onChange={handleQuickFileSelect}
-                className="sr-only"
+                className="hidden"
                 id="quick-post-pdf-file-input"
               />
 
-              <label
-                htmlFor="quick-post-pdf-file-input"
-                className="block border-2 border-dashed border-[#343946] hover:border-[#0284c7]/60 bg-[#111316] hover:bg-[#15181E] rounded-xl p-5 text-center cursor-pointer transition-all space-y-2"
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => quickFileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    quickFileInputRef.current?.click();
+                  }
+                }}
+                className="block border-2 border-dashed border-[#343946] hover:border-[#0284c7]/60 bg-[#111316] hover:bg-[#15181E] rounded-xl p-5 text-center cursor-pointer transition-colors space-y-2"
               >
                 <div className="w-10 h-10 mx-auto rounded-full bg-[#0284c7]/10 text-[#38bdf8] flex items-center justify-center">
                   <Upload className="w-5 h-5" />
@@ -2160,7 +2231,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                 <div className="text-[11px] text-gray-400">
                   সাপোর্ট করে: PDF, JPG, PNG (একাধিক ফাইল একবারে সিলেক্ট করতে পারবেন)
                 </div>
-              </label>
+              </div>
 
               {/* Selected Files Preview */}
               {quickSelectedFiles.length > 0 && (
@@ -2190,9 +2261,26 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
             </div>
 
             {quickUploadError && (
-              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                <span className="break-words">{quickUploadError}</span>
+              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="break-words">{quickUploadError}</span>
+                </div>
+                {shouldOfferVerify(quickUploadError) && (
+                  <button
+                    type="button"
+                    onClick={handleInlineVerify}
+                    disabled={isVerifyingInline}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>
+                      {isVerifyingInline
+                        ? 'Verifying...'
+                        : 'Verify Admin Email'}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -2202,9 +2290,10 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                 <span>{quickUploadStatus}</span>
               </div>
             )}
+            </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#2C303B]">
+            <div className="flex items-center justify-end gap-3 px-5 sm:px-7 py-4 border-t border-[#2C303B] shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -2223,7 +2312,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                 type="button"
                 onClick={handleSaveQuickAddPdf}
                 disabled={isUploadingQuickPdf || quickSelectedFiles.length === 0}
-                className="px-5 py-2.5 bg-gradient-to-r from-[#0284c7] to-[#0369a1] hover:from-[#0369a1] hover:to-[#0284c7] disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer transition-all flex items-center gap-2 shadow-lg shadow-[#0284c7]/30 active:scale-95"
+                className="px-5 py-2.5 bg-gradient-to-r from-[#0284c7] to-[#0369a1] hover:from-[#0369a1] hover:to-[#0284c7] disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors flex items-center gap-2 shadow-lg shadow-[#0284c7]/30"
               >
                 {isUploadingQuickPdf ? (
                   <>

@@ -29,6 +29,7 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowDown,
+  Shield,
 } from 'lucide-react';
 import { AttachedDoc } from '../../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig, CanadaCategoryType } from '../../types/canada';
@@ -55,6 +56,7 @@ import {
   triggerBrowserFileAction,
   inferDocumentType,
   formatFileSize,
+  isCloudUploadSessionReady,
 } from '../../utils/fileUpload';
 import {
   FullPdfDocumentViewer,
@@ -63,11 +65,17 @@ import {
 
 interface AdminCanadaManagerProps {
   showToast: (msg: string) => void;
+  onVerifyAdmin?: () => Promise<void>;
+  needsAdminVerification?: boolean;
 }
 
 type CanadaTab = 'add-post' | 'all-posts' | 'categories';
 
-export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToast }) => {
+export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
+  showToast,
+  onVerifyAdmin,
+  needsAdminVerification = false,
+}) => {
   const [activeTab, setActiveTab] = useState<CanadaTab>('all-posts');
 
   // -------------------------------------------------------------
@@ -176,9 +184,34 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
   const [isUploadingFiles, setIsUploadingFiles] = useState<boolean>(false);
   const [formUploadError, setFormUploadError] = useState<string | null>(null);
+  const [formSaveError, setFormSaveError] = useState<string | null>(null);
+  const [isVerifyingInline, setIsVerifyingInline] = useState<boolean>(false);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [photoPreviewError, setPhotoPreviewError] = useState<boolean>(false);
+
+  const shouldOfferVerify = (errMsg?: string | null) =>
+    Boolean(
+      onVerifyAdmin &&
+        (needsAdminVerification ||
+          !isCloudUploadSessionReady() ||
+          (errMsg && /verify admin|permission|auth|প্রবেশাধিকার|সেশন/i.test(errMsg)))
+    );
+
+  const handleInlineVerify = async () => {
+    if (!onVerifyAdmin || isVerifyingInline) return;
+    setIsVerifyingInline(true);
+    try {
+      await onVerifyAdmin();
+      if (isCloudUploadSessionReady()) {
+        setFormUploadError(null);
+        setQuickUploadError(null);
+        setFormSaveError(null);
+      }
+    } finally {
+      setIsVerifyingInline(false);
+    }
+  };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
@@ -322,6 +355,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   const handleOpenAddPost = () => {
     setEditingDocId(null);
     setFormUploadError(null);
+    setFormSaveError(null);
     const firstCfg = menuConfigs[0] || {
       id: 'work-permit-docs',
       mainTitle: 'Canada Work Permit Documents',
@@ -360,6 +394,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
   const handleOpenEditPost = (doc: CanadaDocumentRecord) => {
     setEditingDocId(doc.id);
     setFormUploadError(null);
+    setFormSaveError(null);
 
     // Collect all existing attached documents, preserving backward-compatibility with single documentFileUrl
     const initialAttached: AttachedDoc[] = [];
@@ -458,6 +493,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
         };
 
     setIsSavingPost(true);
+    setFormSaveError(null);
     try {
       const syncedDocs = await upsertCanadaDocumentAsync(recordToSave);
       if (editingDocId) {
@@ -471,6 +507,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       setActiveTab('all-posts');
     } catch (err: any) {
       const msg = err?.message || 'Failed to save post to database.';
+      setFormSaveError(msg);
       showToast(`Error: ${msg}`);
     } finally {
       setIsSavingPost(false);
@@ -633,20 +670,44 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
     const filesList = Array.from(files) as File[];
     setQuickUploadError(null);
 
-    const immediateFiles = filesList.map((file) => {
-      const docType = inferDocumentType(file.name, file.type);
-      const sizeStr = formatFileSize(file.size);
+    const maxBytes = 20 * 1024 * 1024;
+    const validFiles: {
+      name: string;
+      size: string;
+      type: 'pdf' | 'image' | 'other';
+      dataUrl: string;
+      rawFile?: File;
+    }[] = [];
+    const rejectedErrors: string[] = [];
 
-      return {
+    for (const file of filesList) {
+      if (file.size === 0) {
+        rejectedErrors.push(`"${file.name}" ফাইলটি খালি (0 bytes)।`);
+        continue;
+      }
+      if (file.size > maxBytes) {
+        rejectedErrors.push(
+          `"${file.name}" (${formatFileSize(file.size)}) ২০ এমবি সীমার বেশি। অনুগ্রহ করে ২০ এমবির কম ফাইল বাছুন।`
+        );
+        continue;
+      }
+      validFiles.push({
         name: file.name,
-        size: sizeStr,
-        type: docType,
+        size: formatFileSize(file.size),
+        type: inferDocumentType(file.name, file.type),
         dataUrl: '',
         rawFile: file,
-      };
-    });
+      });
+    }
 
-    setQuickSelectedFiles((prev) => [...prev, ...immediateFiles]);
+    if (rejectedErrors.length > 0) {
+      const errMsg = rejectedErrors.join(' ');
+      setQuickUploadError(errMsg);
+      showToast(errMsg);
+    }
+    if (validFiles.length > 0) {
+      setQuickSelectedFiles((prev) => [...prev, ...validFiles]);
+    }
     setTimeout(() => {
       if (inputEl) inputEl.value = '';
     }, 0);
@@ -1229,16 +1290,17 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                     ref={photoInputRef}
                     accept="image/*"
                     onChange={handlePhotoUpload}
-                    className="sr-only"
+                    className="hidden"
                     id="ca-candidate-photo-upload"
                   />
-                  <label
-                    htmlFor="ca-candidate-photo-upload"
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
                     className="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors flex items-center gap-1.5 shadow"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload Picture (ছবি আপলোড)</span>
-                  </label>
+                  </button>
 
                   {docForm.candidatePhotoUrl && (
                     <button
@@ -1423,15 +1485,17 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                   multiple
                   accept=".pdf, application/pdf, image/*"
                   onChange={handleMultiPdfUpload}
-                  className="sr-only"
+                  className="hidden"
                   id="ca-doc-upload"
                 />
 
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <label
-                    htmlFor="ca-doc-upload"
-                    className={`flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-[#FF5500] hover:from-red-500 hover:to-[#FF6B1A] text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-md shadow-red-600/20 ${
-                      isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer active:scale-98'
+                  <button
+                    type="button"
+                    disabled={isUploadingFiles}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-[#FF5500] hover:from-red-500 hover:to-[#FF6B1A] text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-md shadow-red-600/20 ${
+                      isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
                     }`}
                   >
                     {isUploadingFiles ? (
@@ -1445,7 +1509,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                         <span>➕ Add New PDF (নতুন পিডিএফ যোগ করুন)</span>
                       </>
                     )}
-                  </label>
+                  </button>
                 </div>
 
                 {isUploadingFiles && (
@@ -1456,18 +1520,35 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 )}
 
                 {formUploadError && (
-                  <div className="p-2.5 rounded-lg bg-red-950/40 border border-red-800/60 text-red-300 text-xs flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-                      <span>{formUploadError}</span>
+                  <div className="p-3 rounded-lg bg-red-950/40 border border-red-800/60 text-red-200 text-xs space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                        <span className="break-words">{formUploadError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setFormUploadError(null)}
+                        className="text-red-400 hover:text-white cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setFormUploadError(null)}
-                      className="text-red-400 hover:text-white cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                    {shouldOfferVerify(formUploadError) && (
+                      <button
+                        type="button"
+                        onClick={handleInlineVerify}
+                        disabled={isVerifyingInline}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                        <span>
+                          {isVerifyingInline
+                            ? 'Verifying...'
+                            : 'Verify Admin Email'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1600,6 +1681,39 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
               </div>
             </div>
           </div>
+
+          {formSaveError && (
+            <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/50 text-xs text-red-200 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="break-words">{formSaveError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFormSaveError(null)}
+                  className="text-red-400 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {shouldOfferVerify(formSaveError) && (
+                <button
+                  type="button"
+                  onClick={handleInlineVerify}
+                  disabled={isVerifyingInline}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>
+                    {isVerifyingInline
+                      ? 'Verifying...'
+                      : 'Verify Admin Email'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#2C303B]">
             <button
@@ -1736,9 +1850,9 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* MODAL: ADD / EDIT CANADA CATEGORY */}
       {/* ------------------------------------------------------- */}
       {isCatModalOpen && (
-        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-lg rounded-2xl p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-[#1C1E23] border border-[#3A3F4C] text-white w-full max-w-lg rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#2C303B] px-6 py-4 shrink-0">
               <div className="flex items-center gap-2">
                 <Tag className="w-5 h-5 text-red-400" />
                 <h4 className="font-bold text-base text-white">
@@ -1754,7 +1868,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
               </button>
             </div>
 
-            <form onSubmit={handleSaveCategory} className="space-y-3.5">
+            <form onSubmit={handleSaveCategory} className="p-6 space-y-3.5 flex-1 min-h-0 overflow-y-auto">
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1">
                   Main Title (প্রধান শিরোনাম) <span className="text-red-400">*</span>
@@ -1848,16 +1962,16 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* MODAL: VIEW CANADA FULL PDF POST DETAILS */}
       {/* ------------------------------------------------------- */}
       {selectedDocForView && (
-        <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 my-8 relative">
-            <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-red-400" />
-                <h4 className="font-bold text-sm sm:text-base text-white">
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-5xl rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden relative">
+            <div className="flex items-center justify-between border-b border-[#2C303B] px-4 sm:px-6 py-4 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-red-400 shrink-0" />
+                <h4 className="font-bold text-sm sm:text-base text-white truncate">
                   Canada Full Official Document & PDF Preview ({selectedDocForView.tinOrRef || selectedDocForView.candidateName})
                 </h4>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setSelectedDocForView(null)}
@@ -1877,12 +1991,14 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
               </div>
             </div>
 
-            <FullPdfDocumentViewer
-              document={canadaRecordToUnifiedDoc(selectedDocForView)}
-              onClose={() => setSelectedDocForView(null)}
-            />
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+              <FullPdfDocumentViewer
+                document={canadaRecordToUnifiedDoc(selectedDocForView)}
+                onClose={() => setSelectedDocForView(null)}
+              />
+            </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-[#2C303B]">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-t border-[#2C303B] shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedDocForView(null)}
@@ -1907,9 +2023,9 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
       {/* MODAL: QUICK ADD PDF (WITH SECTION SELECTION FOR CLIENT) */}
       {/* ------------------------------------------------------- */}
       {quickPdfDoc && (
-        <div className="fixed inset-0 z-60 bg-black/85 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5 my-4 sm:my-8 max-h-[90vh] overflow-y-auto relative">
-            <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
+        <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <div className="bg-[#17181B] border border-[#3A3F4C] text-white w-full max-w-xl rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden relative">
+            <div className="flex items-center justify-between border-b border-[#2C303B] px-5 sm:px-7 py-4 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-lg bg-red-500/20 text-red-400">
                   <Plus className="w-5 h-5" />
@@ -1935,6 +2051,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-7 space-y-5">
 
             {/* Target Client Reference ID Lock Info */}
             <div className="p-3 bg-[#111316] rounded-xl border border-[#262A34] flex items-center justify-between gap-3 text-xs">
@@ -2021,13 +2138,21 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 multiple
                 accept=".pdf, application/pdf, image/*"
                 onChange={handleQuickFileSelect}
-                className="sr-only"
-                id="quick-pdf-file-input"
+                className="hidden"
+                id="quick-ca-pdf-file-input"
               />
 
-              <label
-                htmlFor="quick-pdf-file-input"
-                className="block border-2 border-dashed border-[#343946] hover:border-red-500/60 bg-[#111316] hover:bg-[#15181E] rounded-xl p-5 text-center cursor-pointer transition-all space-y-2"
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => quickFileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    quickFileInputRef.current?.click();
+                  }
+                }}
+                className="block border-2 border-dashed border-[#343946] hover:border-red-500/60 bg-[#111316] hover:bg-[#15181E] rounded-xl p-5 text-center cursor-pointer transition-colors space-y-2"
               >
                 <div className="w-10 h-10 mx-auto rounded-full bg-red-500/10 text-red-400 flex items-center justify-center">
                   <Upload className="w-5 h-5" />
@@ -2038,7 +2163,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 <div className="text-[11px] text-gray-400">
                   সাপোর্ট করে: PDF, JPG, PNG (একাধিক ফাইল একবারে সিলেক্ট করতে পারবেন)
                 </div>
-              </label>
+              </div>
 
               {/* Selected Files Preview */}
               {quickSelectedFiles.length > 0 && (
@@ -2068,9 +2193,26 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
             </div>
 
             {quickUploadError && (
-              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                <span className="break-words">{quickUploadError}</span>
+              <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/50 text-xs text-red-200 space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span className="break-words">{quickUploadError}</span>
+                </div>
+                {shouldOfferVerify(quickUploadError) && (
+                  <button
+                    type="button"
+                    onClick={handleInlineVerify}
+                    disabled={isVerifyingInline}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>
+                      {isVerifyingInline
+                        ? 'Verifying...'
+                        : 'Verify Admin Email'}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -2080,9 +2222,10 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 <span>{quickUploadStatus}</span>
               </div>
             )}
+            </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#2C303B]">
+            <div className="flex items-center justify-end gap-3 px-5 sm:px-7 py-4 border-t border-[#2C303B] shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -2101,7 +2244,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({ showToas
                 type="button"
                 onClick={handleSaveQuickAddPdf}
                 disabled={isUploadingQuickPdf || quickSelectedFiles.length === 0}
-                className="px-5 py-2.5 bg-gradient-to-r from-red-600 to-[#FF5500] hover:from-red-500 hover:to-[#FF6B1A] disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer transition-all flex items-center gap-2 shadow-lg shadow-red-600/30 active:scale-95"
+                className="px-5 py-2.5 bg-gradient-to-r from-red-600 to-[#FF5500] hover:from-red-500 hover:to-[#FF6B1A] disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors flex items-center gap-2 shadow-lg shadow-red-600/30"
               >
                 {isUploadingQuickPdf ? (
                   <span>{quickUploadStatus || 'Saving to Database...'}</span>
