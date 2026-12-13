@@ -25,6 +25,7 @@ import {
   Hash,
   ArrowLeft,
   Shield,
+  Briefcase,
 } from 'lucide-react';
 import { DocumentMenuItem } from '../../data/menuNavigationItems';
 import { DocumentType } from '../../types/portal';
@@ -45,6 +46,7 @@ import {
   upsertStoredAdminPostAsync,
   addAttachedDocToPostAsync,
   deleteStoredAdminPostAsync,
+  deleteAllStoredAdminPostsAsync,
 } from '../../utils/postsStorage';
 import {
   uploadBinaryDocument,
@@ -135,12 +137,15 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     attachedDocuments: AttachedDoc[];
     readTime: string;
     badges: string;
-    // Customer details
+    // Customer & Multi-Reference details (matching Canada system)
     candidateName: string;
     candidatePhotoUrl?: string;
     passportNumber: string;
     nationality: string;
     dateOfBirth: string;
+    tinOrRef: string;
+    idNumber: string;
+    verificationIdNo: string;
     jobTitle: string;
     employerName: string;
     workLocation: string;
@@ -154,8 +159,8 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     category: '',
     author: 'BHP Australia Operations',
     status: 'Published',
-    content: '',
-    imageUrl: 'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=1200&q=80',
+    content: 'Verified and authorized by Commonwealth Department of Home Affairs and BHP Australia.',
+    imageUrl: '',
     galleryImages: [],
     attachedDocuments: [],
     readTime: '3 min read',
@@ -165,6 +170,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     passportNumber: '',
     nationality: 'Bangladeshi',
     dateOfBirth: '1993-01-01',
+    tinOrRef: '',
+    idNumber: '',
+    verificationIdNo: '',
     jobTitle: 'Senior Mining / Maintenance Specialist',
     employerName: 'BHP Group Operations (Australia)',
     workLocation: 'Perth, WA, Australia',
@@ -187,7 +195,12 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     setFormUploadError(null);
     setPhotoPreviewError(false);
 
-    const targetRef = postForm.refNumber?.trim() || editingPostId || 'AU_PHOTO';
+    const targetRef =
+      postForm.tinOrRef?.trim() ||
+      postForm.refNumber?.trim() ||
+      postForm.idNumber?.trim() ||
+      editingPostId ||
+      'AU_PHOTO';
     let immediatePreview = '';
     try {
       immediatePreview = await compressImageFileToDataUrl(file);
@@ -350,6 +363,27 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     try {
       let latestServerPosts: AdminPost[] | null = null;
       const total = quickSelectedFiles.length;
+      const occupied = new Set<number>(
+        (quickPdfPost.attachedDocuments || [])
+          .map((d) => normalizeSlotNumber(d.slotNumber))
+          .filter((n): n is number => n !== undefined)
+      );
+      const assignQuickSlot = (fileIdx: number): number => {
+        if (fileIdx === 0) return Math.max(1, Math.min(10, quickSlotNumber));
+        for (const n of PDF_SLOT_NUMBERS) {
+          if (n > quickSlotNumber && !occupied.has(n)) {
+            occupied.add(n);
+            return n;
+          }
+        }
+        for (const n of PDF_SLOT_NUMBERS) {
+          if (!occupied.has(n)) {
+            occupied.add(n);
+            return n;
+          }
+        }
+        return Math.min(10, quickSlotNumber + fileIdx);
+      };
 
       for (let i = 0; i < total; i++) {
         const f = quickSelectedFiles[i];
@@ -376,7 +410,8 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
 
         setQuickUploadStatus(`Saving ${i + 1} of ${total} to database...`);
 
-        const assignedSlot = Math.max(1, Math.min(10, quickSlotNumber + i));
+        const assignedSlot = assignQuickSlot(i);
+        occupied.add(assignedSlot);
         const newDoc: AttachedDoc = {
           id: `att-au-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           name: resolvedName,
@@ -509,14 +544,15 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     setFormUploadError(null);
     setFormSaveError(null);
     setPhotoPreviewError(false);
+    const defaultRef = `REF-AU-${Math.floor(100000 + Math.random() * 900000)}`;
     setPostForm({
       title: '',
-      refNumber: `REF-AU-${Math.floor(100000 + Math.random() * 900000)}`,
+      refNumber: defaultRef,
       category: categories[0]?.mainTitle || 'Australia Work Permit Documents',
       author: 'BHP Australia Operations',
       status: 'Published',
-      content: '',
-      imageUrl: 'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=1200&q=80',
+      content: 'Verified and authorized by Commonwealth Department of Home Affairs and BHP Australia.',
+      imageUrl: '',
       galleryImages: [],
       attachedDocuments: [],
       readTime: '3 min read',
@@ -526,6 +562,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       passportNumber: '',
       nationality: 'Bangladeshi',
       dateOfBirth: '1993-01-01',
+      tinOrRef: defaultRef,
+      idNumber: `AU-ED-${Math.floor(10000 + Math.random() * 90000)}`,
+      verificationIdNo: `VRF-AU-${Math.floor(10000 + Math.random() * 90000)}`,
       jobTitle: 'Senior Mining / Maintenance Specialist',
       employerName: 'BHP Group Operations (Australia)',
       workLocation: 'Perth, WA, Australia',
@@ -565,11 +604,14 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       passportNumber: post.passportNumber || '',
       nationality: post.nationality || 'Bangladeshi',
       dateOfBirth: post.dateOfBirth || '1993-01-01',
-      jobTitle: post.jobTitle || 'Senior Mining Specialist',
+      tinOrRef: post.tinOrRef || post.refNumber || '',
+      idNumber: post.idNumber || '',
+      verificationIdNo: post.verificationIdNo || '',
+      jobTitle: post.jobTitle || 'Senior Mining / Maintenance Specialist',
       employerName: post.employerName || 'BHP Group Operations (Australia)',
       workLocation: post.workLocation || 'Perth, WA, Australia',
       salaryPackage: post.salaryPackage || '$135,000 AUD / Year',
-      visaSubclass: post.visaSubclass || 'Subclass 482 - TSS',
+      visaSubclass: post.visaSubclass || 'Subclass 482 - TSS (Medium-Term Stream)',
       issueDate: post.issueDate || post.date || new Date().toISOString().split('T')[0],
       expiryDate: post.expiryDate || '2028-12-31',
     });
@@ -579,41 +621,52 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
   const handleSavePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSavingPost) return;
-    if (!postForm.title.trim()) {
-      showToast('Error: Post title is required.');
-      return;
-    }
-    if (!postForm.refNumber.trim()) {
-      showToast('Error: Reference number is required.');
-      return;
-    }
+
+    const candidateName = postForm.candidateName.trim() || 'BHP Australia Authorized Client';
+    const passportNumber =
+      postForm.passportNumber.trim() || `AU-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    const baseRef =
+      postForm.tinOrRef?.trim() ||
+      postForm.refNumber?.trim() ||
+      postForm.idNumber?.trim() ||
+      postForm.verificationIdNo?.trim() ||
+      `REF-AU-${Math.floor(100000 + Math.random() * 900000)}`;
 
     const badgesList = postForm.badges
       .split(',')
       .map((b) => b.trim())
       .filter(Boolean);
 
-    const resolvedCategory = postForm.category || categories[0]?.mainTitle || 'Australia Work Permit';
+    const resolvedCategory =
+      postForm.category || categories[0]?.mainTitle || 'Australia Work Permit Documents';
+    const resolvedTitle = postForm.title.trim() || `${resolvedCategory} — ${candidateName}`;
+
     const normalizedAttached = sortAttachedDocsBySlot(
       postForm.attachedDocuments.map((att, idx) => ({
         ...att,
-        slotNumber: normalizeSlotNumber(att.slotNumber) ?? idx + 1,
+        slotNumber: normalizeSlotNumber(att.slotNumber) ?? (idx < 10 ? idx + 1 : undefined),
         sectionTag: att.sectionTag || resolvedCategory,
       }))
     );
 
+    const existingPost = editingPostId ? posts.find((p) => p.id === editingPostId) : null;
     const postData: AdminPost = {
+      ...(existingPost || {}),
       id: editingPostId || `post-au-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      title: postForm.title.trim(),
-      refNumber: postForm.refNumber.trim(),
+      title: resolvedTitle,
+      refNumber: baseRef,
+      tinOrRef: postForm.tinOrRef?.trim() || baseRef,
+      idNumber: postForm.idNumber?.trim() || baseRef,
+      verificationIdNo: postForm.verificationIdNo?.trim() || baseRef,
       category: resolvedCategory,
       author: postForm.author.trim() || 'BHP Australia Operations',
-      date: new Date().toISOString().split('T')[0],
+      date: existingPost?.date || postForm.issueDate || new Date().toISOString().split('T')[0],
       status: postForm.status,
       content: postForm.content,
       imageUrl:
-        postForm.imageUrl ||
         postForm.candidatePhotoUrl ||
+        postForm.imageUrl ||
         'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=1200&q=80',
       candidatePhotoUrl:
         postForm.candidatePhotoUrl && !postForm.candidatePhotoUrl.includes('unsplash.com')
@@ -623,9 +676,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       attachedDocuments: normalizedAttached,
       readTime: postForm.readTime || '3 min read',
       badges: badgesList.length > 0 ? badgesList : ['AUSTRALIA', 'VERIFIED'],
-      candidateName: postForm.candidateName.trim(),
-      passportNumber: postForm.passportNumber.trim(),
-      nationality: postForm.nationality.trim(),
+      candidateName,
+      passportNumber,
+      nationality: postForm.nationality.trim() || 'Bangladeshi',
       dateOfBirth: postForm.dateOfBirth,
       jobTitle: postForm.jobTitle.trim(),
       employerName: postForm.employerName.trim(),
@@ -634,7 +687,6 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       visaSubclass: postForm.visaSubclass.trim(),
       issueDate: postForm.issueDate,
       expiryDate: postForm.expiryDate,
-      verificationIdNo: `VRF-AU-${postForm.refNumber.replace(/[^0-9]/g, '') || '99420'}`,
     };
 
     setIsSavingPost(true);
@@ -642,9 +694,13 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     try {
       const syncedPosts = await upsertStoredAdminPostAsync(postData);
       if (editingPostId) {
-        showToast(`Post "${postData.title}" updated and saved to database!`);
+        showToast(
+          `Australia post for "${candidateName}" updated in database with ${normalizedAttached.length} PDF(s).`
+        );
       } else {
-        showToast(`New post "${postData.title}" saved to database! Ref: "${postData.refNumber}"`);
+        showToast(
+          `Australia post saved to database with ${normalizedAttached.length} PDF(s)! Ref: "${postData.refNumber}"`
+        );
       }
 
       setPosts(syncedPosts);
@@ -663,13 +719,29 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     try {
       const synced = await deleteStoredAdminPostAsync(id);
       setPosts(synced);
-      showToast(`Post "${title}" deleted successfully.`);
+      showToast(`Australia post for "${title}" deleted.`);
     } catch (err: any) {
       showToast(`Failed to delete post: ${err?.message || 'Unknown error'}`);
     }
   };
 
-  // Document attachment handler (Slot 1..10 aware)
+  const handleDeleteAllAustraliaPosts = async () => {
+    if (
+      window.confirm(
+        'Are you sure you want to delete all Australia posts? All items will be permanently removed.'
+      )
+    ) {
+      try {
+        await deleteAllStoredAdminPostsAsync();
+        setPosts([]);
+        showToast('All Australia posts removed successfully.');
+      } catch (err: any) {
+        showToast(`Failed to remove posts: ${err?.message || 'Unknown error'}`);
+      }
+    }
+  };
+
+  // Document attachment handler (Slot 1..10 aware — exact collision-free algorithm matching Canada)
   const handleUploadToSlot = async (startSlotNumber: number, filesList: File[]) => {
     if (!filesList || filesList.length === 0) return;
 
@@ -677,27 +749,57 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     let lastError = '';
     const defaultSection =
       postForm.category || categories[0]?.mainTitle || 'Australia Work Permit Documents';
-    const targetRef = postForm.refNumber?.trim() || editingPostId || 'AU_DOC';
+    const targetRef =
+      postForm.tinOrRef?.trim() ||
+      postForm.refNumber?.trim() ||
+      postForm.idNumber?.trim() ||
+      editingPostId ||
+      'AU_DOC';
+
+    const occupied = new Set<number>(
+      postForm.attachedDocuments
+        .map((d) => normalizeSlotNumber(d.slotNumber))
+        .filter((n): n is number => n !== undefined)
+    );
+    const assignSlot = (fileIdx: number): number => {
+      if (fileIdx === 0) return Math.max(1, Math.min(10, startSlotNumber));
+      for (const n of PDF_SLOT_NUMBERS) {
+        if (n > startSlotNumber && !occupied.has(n)) {
+          occupied.add(n);
+          return n;
+        }
+      }
+      for (const n of PDF_SLOT_NUMBERS) {
+        if (!occupied.has(n)) {
+          occupied.add(n);
+          return n;
+        }
+      }
+      return Math.min(10, startSlotNumber + fileIdx);
+    };
 
     setIsUploadingFiles(true);
     setFormUploadError(null);
-    showToast(`Uploading ${filesList.length} document(s) to Slot ${String(startSlotNumber).padStart(2, '0')}...`);
+    showToast(
+      `Uploading ${filesList.length} PDF file(s) to Slot ${String(startSlotNumber).padStart(2, '0')}...`
+    );
 
     try {
       for (let idx = 0; idx < filesList.length; idx++) {
         const file = filesList[idx];
-        const targetSlot = Math.max(1, Math.min(10, startSlotNumber + idx));
+        const targetSlot = assignSlot(idx);
+        occupied.add(targetSlot);
         const docType = inferDocumentType(file.name, file.type);
         try {
           const uploaded = await uploadBinaryDocument(file, docType, targetRef);
           newDocs.push({
-            id: `doc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+            id: `au-pdf-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             name: uploaded.fileName || file.name,
             size: uploaded.sizeStr || formatFileSize(file.size),
             type: uploaded.type,
             dataUrl: uploaded.fileUrl,
-            sectionTag: defaultSection,
             slotNumber: targetSlot,
+            sectionTag: defaultSection,
             uploadDate: new Date().toISOString().split('T')[0],
           });
         } catch (uploadErr: any) {
@@ -709,7 +811,12 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       if (newDocs.length > 0) {
         const editingRecord = editingPostId ? posts.find((p) => p.id === editingPostId) : null;
         if (editingPostId && editingRecord) {
-          const persistRef = postForm.refNumber?.trim() || editingRecord.refNumber || editingPostId;
+          const persistRef =
+            postForm.tinOrRef?.trim() ||
+            postForm.refNumber?.trim() ||
+            postForm.idNumber?.trim() ||
+            editingRecord.refNumber ||
+            editingPostId;
           let latestPosts: AdminPost[] | null = null;
           for (const nd of newDocs) {
             try {
@@ -718,7 +825,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                 refNumber: persistRef,
                 candidateName: postForm.candidateName || editingRecord.candidateName,
                 passportNumber: postForm.passportNumber || editingRecord.passportNumber,
-                fullPost: { ...editingRecord, ...postForm, id: editingPostId },
+                fullPost: { ...editingRecord, ...postForm, refNumber: persistRef, id: editingPostId },
                 doc: nd,
               });
             } catch (err: any) {
@@ -741,6 +848,11 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               sectionTag: nd.sectionTag || sectionFallback,
             });
           }
+          showToast(
+            editingPostId
+              ? `Slot ${String(startSlotNumber).padStart(2, '0')} saved to database! Total: ${updatedList.length} PDFs.`
+              : `Slot ${String(startSlotNumber).padStart(2, '0')} ready! Total: ${updatedList.length} PDFs (Click Publish/Save)`
+          );
           return {
             ...prev,
             attachedDocuments: sortAttachedDocsBySlot(updatedList),
@@ -749,11 +861,6 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
         if (lastError) {
           setFormUploadError(lastError);
         }
-        showToast(
-          editingPostId
-            ? `Saved ${newDocs.length} PDF(s) starting at Slot ${String(startSlotNumber).padStart(2, '0')}!`
-            : `Uploaded ${newDocs.length} PDF(s) to Slot ${String(startSlotNumber).padStart(2, '0')}! Click Publish Australia Post to save.`
-        );
       } else if (lastError) {
         setFormUploadError(lastError);
         showToast(`Upload failed: ${lastError}`);
@@ -772,25 +879,32 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       ...prev,
       attachedDocuments: prev.attachedDocuments.filter((d) => d.id !== docId),
     }));
+    showToast('Document removed from slot.');
   };
 
-  const australiaSectionOptions: SectionOption[] = [
-    ...categories.map((cat) => ({
-      value: cat.mainTitle,
-      label: cat.mainTitle,
-    })),
-    { value: 'Work Permit Documents (ওয়ার্ক পারমিট)', label: 'Work Permit' },
-    { value: 'Job Acceptance Document (জব অ্যাকসেপ্টেন্স)', label: 'Job Acceptance' },
-    { value: 'Job Confirmation & Offer Letter (অফার লেটার)', label: 'Offer Letter' },
-    { value: 'Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)', label: 'Biometrics VFS' },
-    { value: 'Medical Examination (মেডিকেল রিপোর্ট)', label: 'Medical Report' },
-    { value: 'Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)', label: 'Insurance' },
-    { value: 'Plane Ticket Documents (প্লেন টিকেট)', label: 'Plane Ticket' },
-    { value: 'Visa Grant / Statutory Approval', label: 'Visa Grant' },
-    { value: 'Other Official Document (অন্যান্য নথি)', label: 'Other Document' },
-  ].filter(
-    (opt, idx, arr) => arr.findIndex((x) => x.value === opt.value) === idx
-  );
+  const australiaSectionOptions: SectionOption[] = (() => {
+    const seen = new Set<string>();
+    const opts: SectionOption[] = [];
+    const pushOpt = (value: string, label: string) => {
+      if (!seen.has(value)) {
+        seen.add(value);
+        opts.push({ value, label });
+      }
+    };
+    categories.forEach((cat) => pushOpt(cat.mainTitle, cat.mainTitle));
+    pushOpt('Work Permit Documents (ওয়ার্ক পারমিট)', 'Work Permit');
+    pushOpt('Job Acceptance Document (জব অ্যাকসেপ্টেন্স)', 'Job Acceptance');
+    pushOpt('Job Confirmation & Offer Letter (অফার লেটার)', 'Offer Letter');
+    pushOpt('Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)', 'Biometrics VFS');
+    pushOpt('Medical Examination (মেডিকেল রিপোর্ট)', 'Medical Report');
+    pushOpt('Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)', 'Insurance Documents');
+    pushOpt('Plane Ticket Documents (প্লেন টিকেট)', 'Plane Ticket');
+    pushOpt('Commonwealth ImmiCard & Digital ID (ইমি কার্ড)', 'ImmiCard');
+    pushOpt('Visa Grant / Statutory Approval', 'Visa Grant');
+    pushOpt('Identity & Passport Dossier (আইডেন্টিটি রেকর্ড)', 'Identity Record');
+    pushOpt('Other Official Document (অন্যান্য নথি)', 'Other Document');
+    return opts;
+  })();
 
   // Gallery image upload
   const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -903,10 +1017,19 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
 
   // Filtered lists
   const filteredPosts = posts.filter((p) => {
+    const q = postSearchQuery.toLowerCase();
     const matchesSearch =
-      p.title.toLowerCase().includes(postSearchQuery.toLowerCase()) ||
-      p.refNumber.toLowerCase().includes(postSearchQuery.toLowerCase()) ||
-      p.content.toLowerCase().includes(postSearchQuery.toLowerCase());
+      !q ||
+      (p.candidateName || '').toLowerCase().includes(q) ||
+      (p.passportNumber || '').toLowerCase().includes(q) ||
+      (p.tinOrRef || '').toLowerCase().includes(q) ||
+      (p.idNumber || '').toLowerCase().includes(q) ||
+      (p.verificationIdNo || '').toLowerCase().includes(q) ||
+      (p.refNumber || '').toLowerCase().includes(q) ||
+      (p.jobTitle || '').toLowerCase().includes(q) ||
+      (p.category || '').toLowerCase().includes(q) ||
+      (p.title || '').toLowerCase().includes(q) ||
+      (p.content || '').toLowerCase().includes(q);
     const matchesCat = selectedCatFilter === 'ALL' || p.category === selectedCatFilter;
     return matchesSearch && matchesCat;
   });
@@ -938,7 +1061,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               Australia Post & Menu Manager (অস্ট্রেলিয়া ব্যবস্থাপনা)
             </h3>
             <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-2xl">
-              বাম পাশের ৩ লাইনের মেনু (Job Circular এর উপরের অপশনগুলো) ক্যাটাগরি হিসেবে যুক্ত/রিমুভ করুন এবং পোস্ট পাবলিশ করুন।
+              বাম পাশের ৩ লাইনের মেনু (Job Circular এর উপরের অপশনগুলো) ক্যাটাগরি হিসেবে যুক্ত/রিমুভ করুন এবং অস্ট্রেলিয়া জব ও পারমিট পোস্ট পাবলিশ করুন।
             </p>
           </div>
         </div>
@@ -997,14 +1120,14 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search by title, REF number, or content..."
+                placeholder="Search candidate, passport, reference ID, job title..."
                 value={postSearchQuery}
                 onChange={(e) => setPostSearchQuery(e.target.value)}
                 className="w-full bg-[#141517] border border-[#2D313A] rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Filter className="w-3.5 h-3.5 text-gray-400" />
               <select
                 value={selectedCatFilter}
@@ -1027,6 +1150,18 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                 <Plus className="w-3.5 h-3.5" />
                 <span>New Post</span>
               </button>
+
+              {posts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDeleteAllAustraliaPosts}
+                  className="px-3 py-2 bg-red-950/40 hover:bg-red-900/60 text-red-300 hover:text-white border border-red-800/50 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+                  title="Delete all Australia posts completely"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                  <span>Delete All Posts (সব মুছুন)</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1055,7 +1190,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10px] font-mono font-bold bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded border border-blue-500/30 flex items-center gap-1">
                         <Hash className="w-3 h-3" />
-                        {post.refNumber}
+                        {post.tinOrRef || post.refNumber || post.idNumber || 'DOC-AU'}
                       </span>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -1068,26 +1203,53 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                       </span>
                     </div>
 
-                    <h4 className="text-sm font-bold text-white leading-snug line-clamp-2">
-                      {post.title}
-                    </h4>
+                    <div>
+                      <h4 className="text-sm font-bold text-white leading-snug">
+                        {post.candidateName || post.title}
+                      </h4>
+                      <p className="text-[11px] text-gray-400">
+                        {post.passportNumber ? (
+                          <>
+                            Passport: <strong className="text-gray-200">{post.passportNumber}</strong>
+                            {post.nationality ? ` · ${post.nationality}` : ''}
+                          </>
+                        ) : (
+                          post.title
+                        )}
+                      </p>
+                    </div>
 
                     <div className="text-[11px] text-gray-400 flex items-center gap-2">
                       <span className="text-blue-400 font-semibold">{post.category}</span>
-                      <span>•</span>
-                      <span>{post.date}</span>
                     </div>
 
-                    <p className="text-xs text-gray-300 line-clamp-3 leading-relaxed">
-                      {post.content}
-                    </p>
-
-                    {/* Attachments preview */}
-                    {post.attachedDocuments && post.attachedDocuments.length > 0 && (
-                      <div className="pt-1 flex items-center gap-2 text-[11px] text-gray-400">
-                        <Paperclip className="w-3.5 h-3.5 text-blue-400" />
-                        <span>{post.attachedDocuments.length} Document(s) Attached</span>
+                    {(post.jobTitle || post.employerName || post.workLocation) ? (
+                      <div className="p-2.5 bg-[#141517] rounded-lg border border-[#252830] text-xs space-y-1">
+                        {post.jobTitle && (
+                          <div className="flex items-center justify-between text-gray-300">
+                            <span className="text-gray-400">Position:</span>
+                            <strong className="text-white">{post.jobTitle}</strong>
+                          </div>
+                        )}
+                        {post.employerName && (
+                          <div className="flex items-center justify-between text-gray-300">
+                            <span className="text-gray-400">Employer:</span>
+                            <span className="text-white">{post.employerName}</span>
+                          </div>
+                        )}
+                        {post.workLocation && (
+                          <div className="flex items-center justify-between text-gray-300">
+                            <span className="text-gray-400">Location:</span>
+                            <span className="text-gray-300">{post.workLocation}</span>
+                          </div>
+                        )}
                       </div>
+                    ) : (
+                      post.content && (
+                        <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed">
+                          {post.content}
+                        </p>
+                      )
                     )}
                   </div>
 
@@ -1099,7 +1261,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                         className="text-xs text-blue-400 hover:text-blue-300 font-semibold flex items-center gap-1 cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        <span>View Details</span>
+                        <span>View</span>
                       </button>
 
                       <button
@@ -1130,7 +1292,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeletePost(post.id, post.title)}
+                        onClick={() => handleDeletePost(post.id, post.candidateName || post.title)}
                         className="p-1.5 text-red-400 hover:text-red-300 hover:bg-red-950/60 rounded-lg transition-colors cursor-pointer"
                         title="Delete Post"
                       >
@@ -1146,17 +1308,19 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       )}
 
       {/* ------------------------------------------------------- */}
-      {/* 2. ADD / EDIT POST TAB */}
+      {/* 2. ADD / EDIT AUSTRALIA POST TAB (Matching Canada System) */}
       {/* ------------------------------------------------------- */}
       {activeTab === 'add-post' && (
         <form onSubmit={handleSavePost} className="bg-[#1C1E23] p-6 rounded-2xl border border-[#2B2F38] space-y-5">
           <div className="flex items-center justify-between border-b border-[#2C303B] pb-3">
             <div>
               <h4 className="font-bold text-base text-white">
-                {editingPostId ? 'Edit Australia Post' : 'Add New Australia Post (নতুন পোস্ট যোগ করুন)'}
+                {editingPostId
+                  ? 'Edit Australia Post'
+                  : 'Add New Australia Post (নতুন অস্ট্রেলিয়া পোস্ট যোগ করুন)'}
               </h4>
               <p className="text-xs text-gray-400 mt-0.5">
-                ক্যাটাগরি সিলেক্ট করুন (যা বাম পাশের ৩ লাইনের মেনু অপশনগুলো থেকে আসে) এবং ডকুমেন্টস আপলোড করুন।
+                অস্ট্রেলিয়া বাম পাশের ৩ লাইনের মেনু ক্যাটাগরি সিলেক্ট করুন এবং প্রার্থীর তথ্য, ভেরিফিকেশন আইডি ও ডকুমেন্টস প্রদান করুন।
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1174,41 +1338,11 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-gray-300 mb-1">
-                Post Title (শিরোনাম) <span className="text-red-400">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Australia Work Permit Documents Verification Clearance"
-                value={postForm.title}
-                onChange={(e) => setPostForm({ ...postForm, title: e.target.value })}
-                className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-              />
-            </div>
-
+          {/* Category selection from Australia 3-line menu + Status */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-gray-300 mb-1">
-                Reference Number (রেফারেন্স নং) <span className="text-red-400">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. REF-928410"
-                value={postForm.refNumber}
-                onChange={(e) => setPostForm({ ...postForm, refNumber: e.target.value })}
-                className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {/* Category selection from Australia 3-line menu */}
-            <div>
-              <label className="block text-xs font-semibold text-gray-300 mb-1">
-                Category (৩ লাইনের মেনু অপশন) <span className="text-red-400">*</span>
+                Australia Category (বাম পাশের ৩ লাইনের মেনু অপশন) <span className="text-red-400">*</span>
               </label>
               <select
                 value={postForm.category}
@@ -1217,45 +1351,39 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.mainTitle}>
-                    {c.mainTitle}
+                    {c.mainTitle} ({c.subMenu})
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-300 mb-1">Author / Authority</label>
-              <input
-                type="text"
-                value={postForm.author}
-                onChange={(e) => setPostForm({ ...postForm, author: e.target.value })}
-                className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-              />
-            </div>
-
-            <div>
               <label className="block text-xs font-semibold text-gray-300 mb-1">Status (স্ট্যাটাস)</label>
               <select
                 value={postForm.status}
-                onChange={(e) => setPostForm({ ...postForm, status: e.target.value as 'Published' | 'Draft' })}
+                onChange={(e) =>
+                  setPostForm({ ...postForm, status: e.target.value as 'Published' | 'Draft' })
+                }
                 className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 cursor-pointer"
               >
-                <option value="Published">Published (লাইভ দেখা যাবে)</option>
+                <option value="Published">Published (লাইভ ও ভেরিফাইড)</option>
                 <option value="Draft">Draft (খসড়া)</option>
               </select>
             </div>
           </div>
 
-          {/* Customer / Candidate Information Block for Full PDF Certificate */}
+          {/* Candidate & Identity Information */}
           <div className="p-4 bg-[#141517] rounded-xl border border-[#282B33] space-y-4">
             <span className="text-xs font-bold text-white flex items-center gap-1.5">
               <User className="w-4 h-4 text-blue-400" />
-              Customer / Candidate Information for Full PDF (গ্রাহকের তথ্য যা পূর্ণাঙ্গ PDF সার্টিফিকেটে থাকবে)
+              Candidate & Identity Information (প্রার্থীর বিবরণ)
             </span>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Candidate Full Name (প্রার্থীর নাম)</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
+                  Candidate Full Name (প্রার্থীর নাম)
+                </label>
                 <input
                   type="text"
                   placeholder="e.g. Mohammad Tanvir Ahmed"
@@ -1266,7 +1394,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Passport Number (পাসপোর্ট নং)</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
+                  Passport Number (পাসপোর্ট নম্বর)
+                </label>
                 <input
                   type="text"
                   placeholder="e.g. A09482103"
@@ -1277,7 +1407,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Nationality (জাতীয়তা)</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Nationality</label>
                 <input
                   type="text"
                   placeholder="e.g. Bangladeshi"
@@ -1313,7 +1443,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                     <span className="text-[11px] text-gray-400 block mt-0.5">
                       {photoPreviewError
                         ? 'পুরনো ছবিটি লোড করা যায়নি — অনুগ্রহ করে ছবিটি পুনরায় আপলোড করুন।'
-                        : 'এই ছবিটি সরাসরি অস্ট্রেলিয়া অফিসিয়াল PDF সার্টিফিকেটে প্রদর্শিত হবে।'}
+                        : 'এই ছবি বা ফটো সরাসরি অফিসিয়াল PDF সার্টিফিকেটে প্রদর্শিত হবে।'}
                     </span>
                   </div>
                 </div>
@@ -1353,7 +1483,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
 
               <div>
                 <label className="block text-[11px] font-semibold text-gray-400 mb-1">
-                  অথবা ছবির অনলাইন লিঙ্ক দিন (Or Paste Image URL):
+                  অথবা ছবির লিঙ্ক দিন (Or Paste Image URL):
                 </label>
                 <input
                   type="text"
@@ -1371,12 +1501,62 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               </div>
             </div>
 
+            {/* Reference Numbers matching search keys */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Designated Job Title (পদবী)</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">TIN / Reference Number</label>
                 <input
                   type="text"
-                  placeholder="e.g. Senior Geotechnical Specialist"
+                  placeholder="REF-AU-928410"
+                  value={postForm.tinOrRef || postForm.refNumber}
+                  onChange={(e) =>
+                    setPostForm({
+                      ...postForm,
+                      tinOrRef: e.target.value,
+                      refNumber: e.target.value,
+                    })
+                  }
+                  className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Offer ID Number</label>
+                <input
+                  type="text"
+                  placeholder="AU-ED-88412"
+                  value={postForm.idNumber}
+                  onChange={(e) => setPostForm({ ...postForm, idNumber: e.target.value })}
+                  className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Verification ID / WPD No</label>
+                <input
+                  type="text"
+                  placeholder="Enter Verification ID / WPD No"
+                  value={postForm.verificationIdNo}
+                  onChange={(e) => setPostForm({ ...postForm, verificationIdNo: e.target.value })}
+                  className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Employment Details */}
+          <div className="p-4 bg-[#141517] rounded-xl border border-[#282B33] space-y-4">
+            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+              <Briefcase className="w-4 h-4 text-blue-400" />
+              Job & Australian Employer Authorization (কাজের তথ্য)
+            </span>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Job Title</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Senior Mining / Maintenance Specialist"
                   value={postForm.jobTitle}
                   onChange={(e) => setPostForm({ ...postForm, jobTitle: e.target.value })}
                   className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
@@ -1384,7 +1564,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Employer / Sponsor (প্রতিষ্ঠান)</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Employer / Sponsor</label>
                 <input
                   type="text"
                   placeholder="e.g. BHP Group Operations (Australia)"
@@ -1395,7 +1575,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Work Location (কাজের স্থান)</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Work Location</label>
                 <input
                   type="text"
                   placeholder="e.g. Perth, WA, Australia"
@@ -1408,7 +1588,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Salary Package / Remuneration (বেতন)</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Salary Package / Remuneration</label>
                 <input
                   type="text"
                   placeholder="e.g. $135,000 AUD / Year"
@@ -1419,18 +1599,17 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Visa Subclass / Category</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Issue Date</label>
                 <input
-                  type="text"
-                  placeholder="e.g. Subclass 482 - TSS (Medium-Term)"
-                  value={postForm.visaSubclass}
-                  onChange={(e) => setPostForm({ ...postForm, visaSubclass: e.target.value })}
+                  type="date"
+                  value={postForm.issueDate}
+                  onChange={(e) => setPostForm({ ...postForm, issueDate: e.target.value })}
                   className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">Expiry Date (মেয়াদ)</label>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Expiry Date</label>
                 <input
                   type="date"
                   value={postForm.expiryDate}
@@ -1439,68 +1618,67 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">Visa Subclass / Stream</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Subclass 482 - TSS (Medium-Term Stream)"
+                  value={postForm.visaSubclass}
+                  onChange={(e) => setPostForm({ ...postForm, visaSubclass: e.target.value })}
+                  className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
+                  Post Title (ঐচ্ছিক - খালি রাখলে অটো তৈরি হবে)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Optional custom title (auto-generated if blank)"
+                  value={postForm.title}
+                  onChange={(e) => setPostForm({ ...postForm, title: e.target.value })}
+                  className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-300 mb-1">
-              Description / Content (বিস্তারিত বিবরণ)
-            </label>
-            <textarea
-              rows={5}
-              placeholder="Enter verified directive details, authorization status, conditions..."
-              value={postForm.content}
-              onChange={(e) => setPostForm({ ...postForm, content: e.target.value })}
-              className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-sans"
-            />
-          </div>
-
-          {/* Primary Featured Image URL */}
+          {/* Notes & File Attachment (Side-by-side matching Canada) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-gray-300 mb-1">
-                Featured Cover Image URL
-              </label>
-              <input
-                type="text"
-                placeholder="https://images.unsplash.com/..."
-                value={postForm.imageUrl}
-                onChange={(e) => setPostForm({ ...postForm, imageUrl: e.target.value })}
+              <label className="block text-xs font-semibold text-gray-300 mb-1">Notes / Authority Statement</label>
+              <textarea
+                rows={3}
+                placeholder="Verified and authorized by Commonwealth Department of Home Affairs and BHP Australia."
+                value={postForm.content}
+                onChange={(e) => setPostForm({ ...postForm, content: e.target.value })}
                 className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-300 mb-1">Badges (কমা দিয়ে লিখুন)</label>
-              <input
-                type="text"
-                placeholder="AUSTRALIA, WORK PERMIT, VERIFIED"
-                value={postForm.badges}
-                onChange={(e) => setPostForm({ ...postForm, badges: e.target.value })}
-                className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
-              />
-            </div>
+            <PdfSlotManager
+              attachedDocuments={postForm.attachedDocuments}
+              defaultSectionTag={
+                postForm.category || categories[0]?.mainTitle || 'Australia Work Permit Documents'
+              }
+              sectionOptions={australiaSectionOptions}
+              themeColor="blue"
+              isUploadingFiles={isUploadingFiles}
+              uploadError={formUploadError}
+              onClearUploadError={() => setFormUploadError(null)}
+              shouldOfferVerify={shouldOfferVerify(formUploadError)}
+              isVerifyingInline={isVerifyingInline}
+              onInlineVerify={handleInlineVerify}
+              onUploadToSlot={handleUploadToSlot}
+              onUpdateDocuments={(nextDocs) =>
+                setPostForm((prev) => ({ ...prev, attachedDocuments: nextDocs }))
+              }
+              onRemoveDoc={handleRemoveDoc}
+            />
           </div>
-
-          {/* Attach PDF / Documents upload (Numbered Slots 1–10) */}
-          <PdfSlotManager
-            attachedDocuments={postForm.attachedDocuments}
-            defaultSectionTag={
-              postForm.category || categories[0]?.mainTitle || 'Australia Work Permit Documents'
-            }
-            sectionOptions={australiaSectionOptions}
-            themeColor="blue"
-            isUploadingFiles={isUploadingFiles}
-            uploadError={formUploadError}
-            onClearUploadError={() => setFormUploadError(null)}
-            shouldOfferVerify={shouldOfferVerify(formUploadError)}
-            isVerifyingInline={isVerifyingInline}
-            onInlineVerify={handleInlineVerify}
-            onUploadToSlot={handleUploadToSlot}
-            onUpdateDocuments={(nextDocs) =>
-              setPostForm((prev) => ({ ...prev, attachedDocuments: nextDocs }))
-            }
-            onRemoveDoc={handleRemoveDoc}
-          />
 
           {formSaveError && (
             <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/50 text-xs text-red-200 space-y-2">

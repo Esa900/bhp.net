@@ -45,7 +45,10 @@ export function searchUniversalDocument(rawQuery: string): UniversalSearchResult
   const matchedPosts = adminPosts.filter(
     (p) =>
       matchesVal(p.refNumber) ||
+      matchesVal(p.tinOrRef) ||
+      matchesVal(p.idNumber) ||
       matchesVal(p.verificationIdNo) ||
+      matchesVal(p.transitionIdNo) ||
       matchesVal(p.passportNumber) ||
       matchesVal(p.id) ||
       (p.candidateName || '').toLowerCase().includes(queryTrimmed)

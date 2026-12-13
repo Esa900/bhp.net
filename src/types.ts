@@ -96,6 +96,9 @@ export interface AdminPost {
   visaSubclass?: string;
   issueDate?: string;
   expiryDate?: string;
+  tinOrRef?: string;
+  idNumber?: string;
+  transitionIdNo?: string;
   verificationIdNo?: string;
   updatedAt?: number;
 }

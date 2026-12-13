@@ -2640,7 +2640,10 @@ async function startServer() {
       const pTitle = (p.title || '').toLowerCase();
       return (
         matchesClean(p.refNumber) ||
+        matchesClean(p.tinOrRef) ||
+        matchesClean(p.idNumber) ||
         matchesClean(p.verificationIdNo) ||
+        matchesClean(p.transitionIdNo) ||
         matchesClean(p.passportNumber) ||
         matchesClean(p.id) ||
         pCand.includes(queryLower) ||
@@ -2684,7 +2687,14 @@ async function startServer() {
       if (pass.length >= 5) matchedPassports.add(pass);
       const name = (rec.candidateName || '').toLowerCase().replace(/[-\s_./#:]/g, '');
       if (name.length >= 5) matchedNames.add(name);
-      [rec.refNumber, rec.tinOrRef, rec.referenceNo, rec.idNumber].forEach((val) => {
+      [
+        rec.refNumber,
+        rec.tinOrRef,
+        rec.referenceNo,
+        rec.idNumber,
+        rec.verificationIdNo,
+        rec.transitionIdNo,
+      ].forEach((val) => {
         const cleanVal = (val || '').toLowerCase().replace(/[-\s_./#:]/g, '');
         if (cleanVal.length >= 4) matchedRefKeys.add(cleanVal);
       });
@@ -2698,7 +2708,14 @@ async function startServer() {
       const recPass = (rec.passportNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
       const recName = (rec.candidateName || '').toLowerCase().replace(/[-\s_./#:]/g, '');
       // Check ref key overlap
-      const recRefs = [rec.refNumber, rec.tinOrRef, rec.referenceNo, rec.idNumber]
+      const recRefs = [
+        rec.refNumber,
+        rec.tinOrRef,
+        rec.referenceNo,
+        rec.idNumber,
+        rec.verificationIdNo,
+        rec.transitionIdNo,
+      ]
         .map((v) => (v || '').toLowerCase().replace(/[-\s_./#:]/g, ''))
         .filter((v) => v.length >= 4);
       if (recRefs.some((r) => matchedRefKeys.has(r))) return true;

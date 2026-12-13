@@ -545,7 +545,15 @@ export const findAdminPostByQuery = (
   if (!cleanQuery) return null;
 
   const exactRefMatch = allPosts.find((p) => {
-    const keys = [p.refNumber, p.id, p.verificationIdNo, p.passportNumber];
+    const keys = [
+      p.refNumber,
+      p.tinOrRef,
+      p.idNumber,
+      p.verificationIdNo,
+      p.transitionIdNo,
+      p.passportNumber,
+      p.id,
+    ];
     return keys.some((k) => (k || '').toLowerCase().replace(/[-\s_./#:]/g, '') === cleanQuery);
   });
   if (exactRefMatch) return exactRefMatch;
@@ -557,7 +565,14 @@ export const findAdminPostByQuery = (
       return (
         candidate.includes(queryTrimmed) ||
         title.includes(queryTrimmed) ||
-        [p.refNumber, p.verificationIdNo, p.passportNumber].some((k) =>
+        [
+          p.refNumber,
+          p.tinOrRef,
+          p.idNumber,
+          p.verificationIdNo,
+          p.transitionIdNo,
+          p.passportNumber,
+        ].some((k) =>
           (k || '').toLowerCase().replace(/[-\s_./#:]/g, '').includes(cleanQuery)
         )
       );
