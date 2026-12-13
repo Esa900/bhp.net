@@ -16,6 +16,26 @@ input, textarea {
   user-select: text;
 }
 
+/* Keep dark-themed auth & admin inputs dark even when browser autofill fills credentials */
+input.bhp-dark-input,
+textarea.bhp-dark-input {
+  color-scheme: dark;
+}
+
+input.bhp-dark-input:-webkit-autofill,
+input.bhp-dark-input:-webkit-autofill:hover,
+input.bhp-dark-input:-webkit-autofill:focus,
+input.bhp-dark-input:-webkit-autofill:active,
+textarea.bhp-dark-input:-webkit-autofill,
+textarea.bhp-dark-input:-webkit-autofill:hover,
+textarea.bhp-dark-input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #101217 inset !important;
+  box-shadow: 0 0 0 1000px #101217 inset !important;
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #ffffff !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
 /* Prevent image dragging, context menu, and long-press saving */
 img, canvas, iframe, object {
   -webkit-user-drag: none !important;

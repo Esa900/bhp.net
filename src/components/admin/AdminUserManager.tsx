@@ -305,7 +305,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
             placeholder="Search username, email or full name..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-[#1E2026] border border-[#30343F] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#6b47ff]"
+            className="bhp-dark-input w-full pl-9 pr-3 py-2 bg-[#1E2026] border border-[#30343F] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#6b47ff]"
           />
         </div>
 
@@ -526,7 +526,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                     placeholder="e.g. Md Rahim Uddin (খালি রাখলে ইউজারনেম বসবে)"
                     value={newFullName}
                     onChange={(e) => setNewFullName(e.target.value)}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
                   />
                 </div>
               </div>
@@ -544,7 +544,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                     placeholder="e.g. user2026 or employee_john"
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
                   />
                 </div>
               </div>
@@ -562,7 +562,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                     placeholder="Enter user password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-10 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-10 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
                   />
                   <button
                     type="button"
@@ -586,7 +586,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                     placeholder="user@bhp.com (খালি রাখলে স্বয়ংক্রিয় বসবে)"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
                   />
                 </div>
               </div>
@@ -668,7 +668,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                     placeholder="ইউজারের পূর্ণ নাম লিখুন"
                     value={editFullName}
                     onChange={(e) => setEditFullName(e.target.value)}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
                   />
                 </div>
               </div>
@@ -685,7 +685,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                     required
                     value={editUsername}
                     onChange={(e) => setEditUsername(e.target.value)}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
                   />
                 </div>
               </div>
@@ -702,7 +702,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                     placeholder="নতুন পাসওয়ার্ড দিন (অপরিবর্তিত রাখতে খালি রাখুন)"
                     value={editPassword}
                     onChange={(e) => setEditPassword(e.target.value)}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-10 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-10 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
                   />
                   <button
                     type="button"
@@ -725,7 +725,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                     type="email"
                     value={editEmail}
                     onChange={(e) => setEditEmail(e.target.value)}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"
                   />
                 </div>
               </div>

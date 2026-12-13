@@ -1,1 +1,18 @@
-[]
+[
+  {
+    "tokenHash": "80e274df09cb5122a0d6c359e725dee5c8771882cebd05e324952e1963c25ae4",
+    "kind": "admin",
+    "userId": "primary_admin",
+    "role": "admin",
+    "createdAt": 1797172276705,
+    "expiresAt": 1797777076705
+  },
+  {
+    "tokenHash": "061a1cd07ce7c2c0b6c8916c8d3b852b9f0976450fb8e09976bd7453aab3369d",
+    "kind": "admin",
+    "userId": "primary_admin",
+    "role": "admin",
+    "createdAt": 1797172337627,
+    "expiresAt": 1797777137627
+  }
+]

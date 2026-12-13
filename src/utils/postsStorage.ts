@@ -45,9 +45,43 @@ export const DEFAULT_CATEGORIES: PostCategory[] = [
   },
 ];
 
+const DELETED_POST_IDS_STORAGE_KEY = 'bhp_deleted_post_ids_v1';
+
 let postsMemoryCache: AdminPost[] = [];
 let postsMutationEpoch = 0;
-const knownDeletedPostIds = new Set<string>();
+
+function loadPersistedDeletedPostIds(): Set<string> {
+  const set = new Set<string>();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(DELETED_POST_IDS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((id) => {
+            if (typeof id === 'string' && id) set.add(id);
+          });
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed storage
+  }
+  return set;
+}
+
+const knownDeletedPostIds = loadPersistedDeletedPostIds();
+
+function persistKnownDeletedPostIds(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const list = Array.from(knownDeletedPostIds).slice(-500);
+      window.localStorage.setItem(DELETED_POST_IDS_STORAGE_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // Ignore quota errors
+  }
+}
 
 export const getKnownDeletedPostIds = (): Set<string> => new Set(knownDeletedPostIds);
 
@@ -85,7 +119,7 @@ async function tryPostJsonExpress(url: string, bodyObj: unknown): Promise<{ ok: 
       body: JSON.stringify(bodyObj),
     });
     const ct = (response.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('application/json')) {
+    if (response.status === 404 || response.status === 405 || !ct.includes('application/json')) {
       return { ok: false, isExpressAvailable: false, payload: null };
     }
     const payload = await response.json().catch(() => ({}));
@@ -99,7 +133,7 @@ async function tryDeleteExpress(url: string): Promise<{ ok: boolean; isExpressAv
   try {
     const response = await fetch(url, { method: 'DELETE' });
     const ct = (response.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('application/json')) {
+    if (response.status === 404 || response.status === 405 || !ct.includes('application/json')) {
       return { ok: false, isExpressAvailable: false, payload: null };
     }
     const payload = await response.json().catch(() => ({}));
@@ -112,13 +146,20 @@ async function tryDeleteExpress(url: string): Promise<{ ok: boolean; isExpressAv
 export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
   const startEpoch = postsMutationEpoch;
   try {
-    const [serverRes, firestoreRaw] = await Promise.all([
+    const [expressOutcome, firestoreRaw] = await Promise.all([
       fetch('/api/posts', { cache: 'no-store' })
-        .then(async (r) => {
+        .then(async (r): Promise<{ status: 'ok' | 'unavailable' | 'error'; data: any }> => {
           const ct = (r.headers.get('content-type') || '').toLowerCase();
-          return r.ok && ct.includes('application/json') ? await r.json() : null;
+          if (r.status === 404 || r.status === 405 || !ct.includes('application/json')) {
+            return { status: 'unavailable', data: null };
+          }
+          if (!r.ok) {
+            return { status: 'error', data: null };
+          }
+          const data = await r.json().catch(() => null);
+          return data ? { status: 'ok', data } : { status: 'error', data: null };
         })
-        .catch(() => null),
+        .catch(() => ({ status: 'unavailable' as const, data: null })),
       fetchDocumentsByCountryFromFirestore('australia').catch(() => []),
     ]);
 
@@ -126,20 +167,31 @@ export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
       return postsMemoryCache;
     }
 
+    const serverRes = expressOutcome.data;
     if (Array.isArray(serverRes?.deletedIds)) {
+      let changed = false;
       serverRes.deletedIds.forEach((id: string) => {
-        if (id) knownDeletedPostIds.add(id);
+        if (id && !knownDeletedPostIds.has(id)) {
+          knownDeletedPostIds.add(id);
+          changed = true;
+        }
       });
+      if (changed) persistKnownDeletedPostIds();
     }
 
-    // If Express server response failed transiently, do NOT merge stale Firestore docs
-    // (doing so without fresh server deletedIds could resurrect deleted posts).
-    if (!serverRes) {
+    // If Express server is reachable but returned a transient 5xx/JSON error, do NOT merge stale Firestore docs
+    // without fresh server deletedIds. If Express is unavailable on a static host, safely merge Firestore docs
+    // filtered by persisted knownDeletedPostIds.
+    if (expressOutcome.status === 'error') {
       updateMemoryPostsCache(postsMemoryCache);
       return postsMemoryCache;
     }
 
-    const serverPosts: AdminPost[] = Array.isArray(serverRes?.posts) ? serverRes.posts : [];
+    const serverPosts: AdminPost[] = Array.isArray(serverRes?.posts)
+      ? serverRes.posts
+      : expressOutcome.status === 'unavailable'
+        ? postsMemoryCache
+        : [];
     const deletedSet = new Set<string>(knownDeletedPostIds);
     const firestorePosts: AdminPost[] = Array.isArray(firestoreRaw)
       ? firestoreRaw.map(firestoreDocToAdminPost)
@@ -257,7 +309,9 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
 
 export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
-  if (post?.id) knownDeletedPostIds.delete(post.id);
+  if (post?.id && knownDeletedPostIds.delete(post.id)) {
+    persistKnownDeletedPostIds();
+  }
   const sanitized: AdminPost = {
     ...(await sanitizeAndUploadPostFiles(post)),
     updatedAt: Date.now(),
@@ -287,6 +341,7 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
     expressResult.payload.deletedIds.forEach((did: string) => {
       if (did) knownDeletedPostIds.add(did);
     });
+    persistKnownDeletedPostIds();
   }
 
   let nextList: AdminPost[];
@@ -402,6 +457,7 @@ export const saveStoredAdminPostsAsync = async (posts: AdminPost[]): Promise<boo
       if (did) knownDeletedPostIds.add(did);
     });
   }
+  persistKnownDeletedPostIds();
   updateMemoryPostsCache(posts);
   return true;
 };
@@ -437,6 +493,7 @@ export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[
       if (did) knownDeletedPostIds.add(did);
     });
   }
+  persistKnownDeletedPostIds();
 
   const nextList = expressRes.ok && Array.isArray(expressRes.payload?.posts)
     ? expressRes.payload.posts
@@ -467,6 +524,7 @@ export const deleteAllStoredAdminPostsAsync = async (): Promise<void> => {
       if (did) knownDeletedPostIds.add(did);
     });
   }
+  persistKnownDeletedPostIds();
   updateMemoryPostsCache([]);
 };
 

@@ -211,7 +211,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
                       setLoginIdentifier(e.target.value);
                       if (errorMessage) setErrorMessage('');
                     }}
-                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
+                    className="bhp-dark-input w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
                   />
                 </div>
               </div>
@@ -232,7 +232,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
                       setLoginPassword(e.target.value);
                       if (errorMessage) setErrorMessage('');
                     }}
-                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
+                    className="bhp-dark-input w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
                   />
                   <button
                     type="button"
@@ -284,7 +284,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
                       setRegUsername(e.target.value);
                       if (errorMessage) setErrorMessage('');
                     }}
-                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
+                    className="bhp-dark-input w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
                   />
                 </div>
               </div>
@@ -306,7 +306,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
                       setRegPassword(e.target.value);
                       if (errorMessage) setErrorMessage('');
                     }}
-                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
+                    className="bhp-dark-input w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
                   />
                   <button
                     type="button"
@@ -337,7 +337,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
                       setRegConfirmPassword(e.target.value);
                       if (errorMessage) setErrorMessage('');
                     }}
-                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
+                    className="bhp-dark-input w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
                   />
                   <button
                     type="button"

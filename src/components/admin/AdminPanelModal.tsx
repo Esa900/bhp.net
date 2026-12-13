@@ -263,7 +263,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                     if (authError) setAuthError('');
                   }}
                   placeholder="Enter AP password..."
-                  className="w-full bg-[#101114] border border-[#2F333D] rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#F25C05] focus:ring-1 focus:ring-[#F25C05] transition-all"
+                  className="bhp-dark-input w-full bg-[#101114] border border-[#2F333D] rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#F25C05] focus:ring-1 focus:ring-[#F25C05] transition-all"
                 />
                 <button
                   type="button"
@@ -826,7 +826,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                         placeholder="Enter current password"
                         value={pwdForm.oldPassword}
                         onChange={(e) => setPwdForm({ ...pwdForm, oldPassword: e.target.value })}
-                        className="w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
+                        className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
                         required
                       />
                     </div>
@@ -837,7 +837,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                         placeholder="At least 6 characters"
                         value={pwdForm.newPassword}
                         onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-                        className="w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
+                        className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
                         required
                       />
                     </div>
@@ -848,7 +848,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                         placeholder="Confirm password"
                         value={pwdForm.confirmPassword}
                         onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
-                        className="w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
+                        className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
                         required
                       />
                     </div>
@@ -973,7 +973,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                     placeholder="Enter current password"
                     value={pwdForm.oldPassword}
                     onChange={(e) => setPwdForm({ ...pwdForm, oldPassword: e.target.value })}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
                   />
                 </div>
                 <div>
@@ -984,7 +984,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                     placeholder="Minimum 6 characters"
                     value={pwdForm.newPassword}
                     onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
                   />
                 </div>
                 <div>
@@ -995,7 +995,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                     placeholder="Confirm new password"
                     value={pwdForm.confirmPassword}
                     onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
-                    className="w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
+                    className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
                   />
                 </div>
 

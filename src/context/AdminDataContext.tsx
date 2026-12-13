@@ -9,6 +9,7 @@ import {
   ensureAdminLockClaimed,
 } from '../firebase';
 import { getAdminHeaders, setAdminSessionToken } from '../utils/authStorage';
+import { hashPasswordClient, verifyPasswordClient } from '../utils/clientCrypto';
 import { CommodityItem, NewsItem, ReportItem, EventItem, StockMarketData } from '../types';
 import { COMMODITIES, NEWS_ARTICLES, REPORTS, UPCOMING_EVENTS, STOCK_DATA } from '../data';
 import { PositiveListOccupation } from '../types/portal';
@@ -222,6 +223,19 @@ const defaultStockApiConfig: StockApiConfig = {
   lastSyncTimestamp: '2026-09-17 03:30 AEST',
 };
 
+const STATIC_ADMIN_HASH_KEY = 'bhp_static_admin_hash_v1';
+const STATIC_ADMIN_SESSION_KEY = 'bhp_static_admin_unlocked_v1';
+const INITIAL_ADMIN_PBKDF2_HASH =
+  'pbkdf2$5a69309ddd8679e8bf03b5d82bf8a527$9304f38e709d0a7c79a1a7b61b4c76664311a4b57380f9b62935e61a4bf6255f';
+
+function getStaticAdminHash(): string {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const stored = window.localStorage.getItem(STATIC_ADMIN_HASH_KEY);
+    if (stored && stored.startsWith('pbkdf2$')) return stored;
+  }
+  return INITIAL_ADMIN_PBKDF2_HASH;
+}
+
 const AdminDataContext = createContext<AdminDataContextType | undefined>(undefined);
 
 async function saveConfigDoc(configId: string, payload: Record<string, any>, isPublicConfig: boolean) {
@@ -281,13 +295,24 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Sync app_config & verify existing admin session on boot
   useEffect(() => {
     fetch('/api/admin/me', { credentials: 'include', cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+      .then(async (res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.status === 404 || res.status === 405 || !ct.includes('application/json')) {
+          if (typeof window !== 'undefined' && window.sessionStorage?.getItem(STATIC_ADMIN_SESSION_KEY) === '1') {
+            setIsAuthenticated(true);
+          }
+          return;
+        }
+        const data = res.ok ? await res.json().catch(() => null) : null;
         if (data?.authenticated) {
           setIsAuthenticated(true);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (typeof window !== 'undefined' && window.sessionStorage?.getItem(STATIC_ADMIN_SESSION_KEY) === '1') {
+          setIsAuthenticated(true);
+        }
+      });
 
     const unsub = subscribeAdminAuth(async (user) => {
       if (user && user.emailVerified) {
@@ -371,9 +396,21 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         body: JSON.stringify({ password }),
       });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || !ct.includes('application/json')) {
+        const validStatic = await verifyPasswordClient(password, getStaticAdminHash());
+        if (validStatic) {
+          if (typeof window !== 'undefined' && window.sessionStorage) {
+            window.sessionStorage.setItem(STATIC_ADMIN_SESSION_KEY, '1');
+          }
+          setIsAuthenticated(true);
+          return true;
+        }
+        return false;
+      }
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         if (data.adminToken) {
@@ -384,6 +421,14 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       return false;
     } catch {
+      const validStatic = await verifyPasswordClient(password, getStaticAdminHash()).catch(() => false);
+      if (validStatic) {
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          window.sessionStorage.setItem(STATIC_ADMIN_SESSION_KEY, '1');
+        }
+        setIsAuthenticated(true);
+        return true;
+      }
       return false;
     }
   };
@@ -401,6 +446,9 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setAdminSessionToken(data.adminToken);
       }
     }
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(STATIC_ADMIN_SESSION_KEY, '1');
+    }
     setIsAuthenticated(true);
   };
 
@@ -410,6 +458,9 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       credentials: 'include',
       headers: getAdminHeaders(),
     }).catch(() => {});
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(STATIC_ADMIN_SESSION_KEY);
+    }
     setAdminSessionToken(null);
     setIsAuthenticated(false);
     setFirebaseAdminUser(null);
@@ -596,13 +647,29 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     oldPass: string,
     newPass: string
   ): Promise<{ success: boolean; message: string }> => {
+    const cleanNew = String(newPass || '').trim();
+    if (!cleanNew || cleanNew.length < 4) {
+      return { success: false, message: 'New password must be at least 4 characters.' };
+    }
     try {
       const res = await fetch('/api/admin/change-password', {
         method: 'POST',
         credentials: 'include',
         headers: getAdminHeaders(),
-        body: JSON.stringify({ oldPassword: oldPass, newPassword: newPass }),
+        body: JSON.stringify({ oldPassword: oldPass, newPassword: cleanNew }),
       });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || !ct.includes('application/json')) {
+        const matches = await verifyPasswordClient(oldPass, getStaticAdminHash());
+        if (!matches) {
+          return { success: false, message: 'Current password does not match.' };
+        }
+        const nextHash = await hashPasswordClient(cleanNew);
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(STATIC_ADMIN_HASH_KEY, nextHash);
+        }
+        return { success: true, message: 'Admin password updated successfully.' };
+      }
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         return { success: true, message: data.message || 'Admin password updated.' };

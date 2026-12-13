@@ -134,10 +134,44 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
   },
 ];
 
+const DELETED_CANADA_IDS_STORAGE_KEY = 'bhp_deleted_canada_ids_v1';
+
 let canadaMemoryCache: CanadaDocumentRecord[] = [];
 let canadaMenuMemoryCache: CanadaMenuItemConfig[] = [...CANADA_MENU_CONFIGS];
 let canadaMutationEpoch = 0;
-const knownDeletedCanadaIds = new Set<string>();
+
+function loadPersistedDeletedCanadaIds(): Set<string> {
+  const set = new Set<string>();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(DELETED_CANADA_IDS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((id) => {
+            if (typeof id === 'string' && id) set.add(id);
+          });
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed storage
+  }
+  return set;
+}
+
+const knownDeletedCanadaIds = loadPersistedDeletedCanadaIds();
+
+function persistKnownDeletedCanadaIds(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const list = Array.from(knownDeletedCanadaIds).slice(-500);
+      window.localStorage.setItem(DELETED_CANADA_IDS_STORAGE_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // Ignore quota errors
+  }
+}
 
 export function getKnownDeletedCanadaIds(): Set<string> {
   return new Set(knownDeletedCanadaIds);
@@ -179,7 +213,7 @@ async function tryPostJsonExpressCa(url: string, bodyObj: unknown): Promise<{ ok
       body: JSON.stringify(bodyObj),
     });
     const ct = (response.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('application/json')) {
+    if (response.status === 404 || response.status === 405 || !ct.includes('application/json')) {
       return { ok: false, isExpressAvailable: false, payload: null };
     }
     const payload = await response.json().catch(() => ({}));
@@ -193,7 +227,7 @@ async function tryDeleteExpressCa(url: string): Promise<{ ok: boolean; isExpress
   try {
     const response = await fetch(url, { method: 'DELETE' });
     const ct = (response.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('application/json')) {
+    if (response.status === 404 || response.status === 405 || !ct.includes('application/json')) {
       return { ok: false, isExpressAvailable: false, payload: null };
     }
     const payload = await response.json().catch(() => ({}));
@@ -206,13 +240,20 @@ async function tryDeleteExpressCa(url: string): Promise<{ ok: boolean; isExpress
 export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRecord[]> {
   const startEpoch = canadaMutationEpoch;
   try {
-    const [serverRes, firestoreRaw] = await Promise.all([
+    const [expressOutcome, firestoreRaw] = await Promise.all([
       fetch('/api/canada-documents', { cache: 'no-store' })
-        .then(async (r) => {
+        .then(async (r): Promise<{ status: 'ok' | 'unavailable' | 'error'; data: any }> => {
           const ct = (r.headers.get('content-type') || '').toLowerCase();
-          return r.ok && ct.includes('application/json') ? await r.json() : null;
+          if (r.status === 404 || r.status === 405 || !ct.includes('application/json')) {
+            return { status: 'unavailable', data: null };
+          }
+          if (!r.ok) {
+            return { status: 'error', data: null };
+          }
+          const data = await r.json().catch(() => null);
+          return data ? { status: 'ok', data } : { status: 'error', data: null };
         })
-        .catch(() => null),
+        .catch(() => ({ status: 'unavailable' as const, data: null })),
       fetchDocumentsByCountryFromFirestore('canada').catch(() => []),
     ]);
 
@@ -220,21 +261,29 @@ export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRec
       return canadaMemoryCache;
     }
 
+    const serverRes = expressOutcome.data;
     if (Array.isArray(serverRes?.deletedIds)) {
+      let changed = false;
       serverRes.deletedIds.forEach((id: string) => {
-        if (id) knownDeletedCanadaIds.add(id);
+        if (id && !knownDeletedCanadaIds.has(id)) {
+          knownDeletedCanadaIds.add(id);
+          changed = true;
+        }
       });
+      if (changed) persistKnownDeletedCanadaIds();
     }
 
     // Do not merge stale Firestore documents if Express response failed transiently
-    if (!serverRes) {
+    if (expressOutcome.status === 'error') {
       updateMemoryCanadaCache(canadaMemoryCache);
       return canadaMemoryCache;
     }
 
     const serverDocs: CanadaDocumentRecord[] = Array.isArray(serverRes?.documents)
       ? serverRes.documents
-      : [];
+      : expressOutcome.status === 'unavailable'
+        ? canadaMemoryCache
+        : [];
     const deletedSet = new Set<string>(knownDeletedCanadaIds);
     const firestoreDocs: CanadaDocumentRecord[] = Array.isArray(firestoreRaw)
       ? firestoreRaw.map(firestoreDocToCanadaRecord)
@@ -329,7 +378,9 @@ export async function upsertCanadaDocumentAsync(
   docRec: CanadaDocumentRecord
 ): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
-  if (docRec?.id) knownDeletedCanadaIds.delete(docRec.id);
+  if (docRec?.id && knownDeletedCanadaIds.delete(docRec.id)) {
+    persistKnownDeletedCanadaIds();
+  }
   const sanitized: CanadaDocumentRecord = {
     ...(await sanitizeAndUploadCanadaDocFiles(docRec)),
     updatedAt: Date.now(),
@@ -359,6 +410,7 @@ export async function upsertCanadaDocumentAsync(
     expressResult.payload.deletedIds.forEach((did: string) => {
       if (did) knownDeletedCanadaIds.add(did);
     });
+    persistKnownDeletedCanadaIds();
   }
 
   let nextList: CanadaDocumentRecord[];
@@ -485,6 +537,7 @@ export async function saveCanadaDocumentsAsync(docs: CanadaDocumentRecord[]): Pr
       if (did) knownDeletedCanadaIds.add(did);
     });
   }
+  persistKnownDeletedCanadaIds();
   updateMemoryCanadaCache(docs);
   return true;
 }
@@ -517,6 +570,7 @@ export async function deleteAllCanadaDocumentsAsync(): Promise<void> {
       if (did) knownDeletedCanadaIds.add(did);
     });
   }
+  persistKnownDeletedCanadaIds();
   updateMemoryCanadaCache([]);
 }
 
@@ -567,6 +621,7 @@ export async function deleteCanadaDocumentAsync(id: string): Promise<CanadaDocum
       if (did) knownDeletedCanadaIds.add(did);
     });
   }
+  persistKnownDeletedCanadaIds();
 
   const nextList = expressRes.ok && Array.isArray(expressRes.payload?.documents)
     ? expressRes.payload.documents
