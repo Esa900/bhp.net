@@ -12,6 +12,7 @@ import {
 import { getStoredAdminPosts } from './postsStorage';
 import { getStoredCanadaDocuments } from './canadaStorage';
 import { AttachedDoc } from '../types';
+import { sortAttachedDocsBySlot } from './attachedDocSorting';
 
 export interface UniversalSearchResult {
   document: UnifiedDocumentData;
@@ -115,12 +116,7 @@ function mergeMatchedRecordsToResult(
     (u.attachedDocuments || []).forEach((att) => combinedAttached.push(att));
   });
 
-  const deduped = mergeUniqueAttachedDocs(combinedAttached, []);
-  const primaryIdx = deduped.findIndex((d) => d.isPrimary === true);
-  if (primaryIdx > 0) {
-    const [primaryDoc] = deduped.splice(primaryIdx, 1);
-    deduped.unshift(primaryDoc);
-  }
+  const deduped = sortAttachedDocsBySlot(mergeUniqueAttachedDocs(combinedAttached, []));
 
   baseUnified.attachedDocuments =
     deduped.length > 0 ? deduped : baseUnified.attachedDocuments;
@@ -188,9 +184,11 @@ export async function searchUniversalDocumentAsync(
         : postToUnifiedDoc(serverRes.record, 'australia');
 
     if (firestoreResult && srvSource !== 'portal') {
-      unified.attachedDocuments = mergeUniqueAttachedDocs(
-        unified.attachedDocuments || [],
-        firestoreResult.document.attachedDocuments || []
+      unified.attachedDocuments = sortAttachedDocsBySlot(
+        mergeUniqueAttachedDocs(
+          unified.attachedDocuments || [],
+          firestoreResult.document.attachedDocuments || []
+        )
       );
     }
 

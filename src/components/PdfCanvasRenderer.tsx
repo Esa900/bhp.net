@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { Loader2, FileText, ShieldCheck, ExternalLink, Download } from 'lucide-react';
+import { Loader2, FileText, ShieldCheck } from 'lucide-react';
+import { PinchZoomSurface } from './PinchZoomSurface';
 import {
   isFirestoreBlobUrl,
   resolveFirestoreBlobToBytes,
-  triggerBrowserFileAction,
 } from '../utils/fileUpload';
 
 // Cached dynamic loader for PDF.js Legacy build (compatible across all mobile Chrome/Safari and desktop browsers without Map.prototype.getOrInsertComputed)
@@ -119,7 +119,6 @@ async function extractPdfBytes(dataUrl: string): Promise<Uint8Array | null> {
 export const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
   dataUrl,
   docName = 'Official Attached Document',
-  zoom = 100,
 }) => {
   const [numPages, setNumPages] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -286,73 +285,39 @@ export const PdfCanvasRenderer: React.FC<PdfCanvasRendererProps> = ({
         </div>
       )}
 
-      {/* HIGH-DPI HTML5 CANVAS MULTI-PAGE DIRECT OPEN RENDERER */}
+      {/* HIGH-DPI HTML5 CANVAS MULTI-PAGE DIRECT OPEN RENDERER WITH PINCH-TO-ZOOM */}
       {!isLoading && !useIframeFallback && pdfDoc && (
-        <div
-          className="flex flex-col items-center gap-5 w-full max-w-full overflow-x-auto transition-transform duration-150 origin-top pb-4"
-          style={{
-            transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
-            transformOrigin: 'top center',
-          }}
-        >
-          {Array.from({ length: numPages }, (_, index) => (
-            <PdfPageCanvas
-              key={`page-${index + 1}`}
-              pdfDoc={pdfDoc}
-              pageNumber={index + 1}
-              totalPages={numPages}
-            />
-          ))}
-        </div>
+        <PinchZoomSurface className="w-full max-w-full pb-4">
+          <div className="flex flex-col items-center gap-5 w-full">
+            {Array.from({ length: numPages }, (_, index) => (
+              <PdfPageCanvas
+                key={`page-${index + 1}`}
+                pdfDoc={pdfDoc}
+                pageNumber={index + 1}
+                totalPages={numPages}
+              />
+            ))}
+          </div>
+        </PinchZoomSurface>
       )}
 
-      {/* AUTOMATIC DIRECT-OPEN INLINE EMBEDDED VIEWER FALLBACK (WORKS WITH BOTH BLOB & FIREBASE STORAGE URLs) */}
+      {/* AUTOMATIC DIRECT-OPEN INLINE EMBEDDED VIEWER FALLBACK (VIEW-ONLY, NO DOWNLOAD BUTTONS) */}
       {!isLoading && useIframeFallback && (blobUrl || dataUrl) && (
-        <div className="w-full max-w-[900px] space-y-3">
-          <div
-            className="w-full min-h-[650px] sm:min-h-[850px] rounded-xl overflow-hidden bg-white border border-[#2B2F38] shadow-2xl transition-transform origin-top"
-            style={{
-              transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
-              transformOrigin: 'top center',
-            }}
-          >
+        <PinchZoomSurface className="w-full max-w-[900px]">
+          <div className="w-full min-h-[650px] sm:min-h-[850px] rounded-xl overflow-hidden bg-white border border-[#2B2F38] shadow-2xl">
             <object
-              data={`${blobUrl || dataUrl}#view=FitH&toolbar=0&navpanes=0`}
+              data={`${blobUrl || dataUrl}#view=FitH&toolbar=0&navpanes=0&scrollbar=0`}
               type="application/pdf"
               className="w-full h-[650px] sm:h-[850px] rounded-xl border-0 bg-white"
             >
               <iframe
-                src={`${blobUrl || dataUrl}#view=FitH&toolbar=0&navpanes=0`}
+                src={`${blobUrl || dataUrl}#view=FitH&toolbar=0&navpanes=0&scrollbar=0`}
                 title={docName}
                 className="w-full h-[650px] sm:h-[850px] border-0 bg-white"
               />
             </object>
           </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-[#12141A] border border-[#272B36] text-xs">
-            <span className="text-gray-300 truncate max-w-md">{docName}</span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => triggerBrowserFileAction(blobUrl || dataUrl, docName, 'view')}
-                className="px-3.5 py-2 rounded-lg bg-[#FF5500] hover:bg-[#E04B00] text-white font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>View Document</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  triggerBrowserFileAction(blobUrl || dataUrl, docName || 'Document.pdf', 'download')
-                }
-                className="px-3.5 py-2 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-100 font-bold flex items-center gap-1.5 transition-colors border border-[#343C4F] cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Download PDF</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        </PinchZoomSurface>
       )}
 
       {!isLoading && useIframeFallback && !blobUrl && !dataUrl && (
@@ -396,8 +361,11 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({ pdfDoc, pageNumber, total
         const page = await pdfDoc.getPage(pageNumber);
         if (isCancelled || !canvasRef.current) return;
 
-        // Retina / High-DPI support: cap DPR at 1.75 on mobile to avoid iOS Safari canvas memory exhaustion
-        const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 1.75) : 1;
+        // High-DPI support (min 2x, cap 2.5x) so text remains sharp during finger pinch-to-zoom
+        const dpr =
+          typeof window !== 'undefined'
+            ? Math.min(Math.max(window.devicePixelRatio || 1, 2), 2.5)
+            : 2;
 
         // Viewport calculations: scale to crisp readable width (~850px base width)
         const unscaledViewport = page.getViewport({ scale: 1.0 });

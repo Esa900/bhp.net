@@ -1,15 +1,14 @@
 import React from 'react';
-import { ShieldCheck, CheckCircle2, FileText, Check, Award, Lock, ExternalLink, User } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, Check } from 'lucide-react';
 import { UnifiedDocumentData } from './FullPdfDocumentViewer';
+import { PinchZoomSurface } from './PinchZoomSurface';
 
 interface OfficialAttachedPdfSheetProps {
   document: UnifiedDocumentData;
-  zoom?: number;
 }
 
 export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> = ({
   document,
-  zoom = 100,
 }) => {
   const isCanada = document.country === 'canada';
   const isOutside = isCanada ? 'Is the applicant currently outside Canada?' : 'Is the applicant currently outside Australia?';
@@ -32,14 +31,11 @@ export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> =
       : (document.candidateName?.slice(0, 2) || 'ID').toUpperCase();
 
   return (
-    <div
-      className="w-full bg-white text-gray-900 rounded-xl shadow-2xl p-4 sm:p-8 font-sans max-w-[850px] mx-auto select-none transition-transform duration-150 origin-top border border-gray-200"
-      style={{
-        transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
-        transformOrigin: 'top center',
-      }}
-      onContextMenu={(e) => e.preventDefault()}
-    >
+    <PinchZoomSurface className="w-full max-w-[850px] mx-auto">
+      <div
+        className="w-full bg-white text-gray-900 rounded-xl shadow-2xl p-4 sm:p-8 font-sans select-none border border-gray-200"
+        onContextMenu={(e) => e.preventDefault()}
+      >
       {/* =========================================================================
           TOP HEADER: BHP LOGO (LEFT) & CANDIDATE PASSPORT PHOTO (RIGHT)
          ========================================================================= */}
@@ -263,5 +259,6 @@ export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> =
         </div>
       </div>
     </div>
+    </PinchZoomSurface>
   );
 };

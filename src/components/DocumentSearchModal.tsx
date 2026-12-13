@@ -5,40 +5,27 @@ import {
   AlertCircle,
   ShieldCheck,
   FileText,
-  RotateCcw,
-  Copy,
-  Check,
-  Eye,
-  Calendar,
-  User,
-  Tag,
-  Paperclip,
-  Image as ImageIcon,
-  ZoomIn,
-  ZoomOut,
   Maximize2,
   Minimize2,
-  ExternalLink,
   AlertTriangle,
 } from 'lucide-react';
 import { DocumentMenuItem } from '../data/menuNavigationItems';
 import { ApplicantProfile } from '../types/portal';
 import { AdminPost, AttachedDoc } from '../types';
 import { getStoredAdminPosts, findAdminPostByQuery, syncAdminPostsFromServer } from '../utils/postsStorage';
-import { getStoredCanadaDocuments, searchCanadaDocument, syncCanadaDocumentsFromServer } from '../utils/canadaStorage';
+import { searchCanadaDocument, syncCanadaDocumentsFromServer } from '../utils/canadaStorage';
 import {
   FullPdfDocumentViewer,
   UnifiedDocumentData,
   postToUnifiedDoc,
-  profileToUnifiedDoc,
   canadaRecordToUnifiedDoc,
 } from './FullPdfDocumentViewer';
 import { PdfCanvasRenderer } from './PdfCanvasRenderer';
+import { PinchZoomSurface } from './PinchZoomSurface';
 import { searchUniversalDocument, searchUniversalDocumentAsync } from '../utils/universalSearch';
 import {
   isFirestoreBlobUrl,
   resolveFileUrlForDisplay,
-  triggerBrowserFileAction,
 } from '../utils/fileUpload';
 
 const ResolvedPreviewImage: React.FC<{
@@ -73,7 +60,15 @@ const ResolvedPreviewImage: React.FC<{
   if (!resolvedSrc) {
     return <div className="py-12 text-xs text-gray-400">Loading image...</div>;
   }
-  return <img src={resolvedSrc} alt={alt} className={className} />;
+  return (
+    <img
+      src={resolvedSrc}
+      alt={alt}
+      className={className}
+      draggable={false}
+      onContextMenu={(e) => e.preventDefault()}
+    />
+  );
 };
 
 interface DocumentSearchModalProps {
@@ -103,9 +98,8 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
   // Synced admin posts in memory from Firestore
   const [adminPosts, setAdminPosts] = useState<AdminPost[]>([]);
 
-  // PDF & Document Preview Modal State with Zoom
+  // PDF & Document Preview Modal State (Direct Pinch-to-Zoom, View-Only)
   const [previewingDoc, setPreviewingDoc] = useState<AttachedDoc | null>(null);
-  const [previewZoom, setPreviewZoom] = useState<number>(100);
   const [previewMaximized, setPreviewMaximized] = useState<boolean>(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -151,7 +145,6 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
       syncAdminPostsFromServer().then((posts) => setAdminPosts(posts)).catch(() => {});
       syncCanadaDocumentsFromServer().catch(() => {});
       setPreviewingDoc(null);
-      setPreviewZoom(100);
       setPreviewMaximized(false);
 
       const explicitQuery = (initialQuery || '').trim();
@@ -220,37 +213,6 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose, previewingDoc]);
-
-  const handleZoomIn = () => {
-    setPreviewZoom((prev) => Math.min(prev + 25, 300));
-  };
-
-  const handleZoomOut = () => {
-    setPreviewZoom((prev) => Math.max(prev - 25, 50));
-  };
-
-  const handleZoomReset = () => {
-    setPreviewZoom(100);
-  };
-
-  const handleOpenDocPreview = (doc: AttachedDoc) => {
-    setPreviewingDoc(doc);
-    setPreviewZoom(100);
-    setPreviewMaximized(false);
-  };
-
-  const handleOpenImagePreview = (imgUrl: string, idx: number) => {
-    setPreviewingDoc({
-      id: `gallery-img-${idx}`,
-      name: `${matchedUniversalDoc?.title || matchedAdminPost?.title || 'Document'} - Photo #${idx + 1}`,
-      size: 'High Resolution',
-      type: 'image',
-      dataUrl: imgUrl,
-      uploadDate: matchedUniversalDoc?.issueDate || matchedAdminPost?.date || 'Current',
-    });
-    setPreviewZoom(100);
-    setPreviewMaximized(false);
-  };
 
   if (!isOpen || !activeItem) return null;
 
@@ -328,18 +290,6 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
         setIsSearching(false);
       }
     }
-  };
-
-  const handleCopyRef = (refNum: string) => {
-    navigator.clipboard.writeText(refNum);
-    setCopiedRef(true);
-    setTimeout(() => setCopiedRef(false), 2000);
-  };
-
-  const handleApplySample = (sampleVal?: string) => {
-    const val = sampleVal || activeItem.sampleValue;
-    setQuery(val);
-    handleSearch(val);
   };
 
   const handleReset = () => {
@@ -539,47 +489,11 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
                 </div>
               </div>
 
-              {/* PDF & Image Zoom Toolbar */}
+              {/* Pinch Hint & Maximize / Close Actions (No Zoom Buttons, No Download/External Link) */}
               <div className="flex items-center gap-1.5 sm:gap-2">
-                {/* Zoom Out Button */}
-                <button
-                  type="button"
-                  onClick={handleZoomOut}
-                  disabled={previewZoom <= 50}
-                  className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-[#272B33] hover:bg-[#343A45] disabled:opacity-40 disabled:cursor-not-allowed text-gray-200 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer border border-[#383E4B]"
-                  title="Zoom Out (-25%)"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-
-                {/* Current Zoom Badge */}
-                <span className="px-2.5 py-1 text-xs font-mono font-bold text-white bg-[#101215] rounded-md border border-[#2D333E] min-w-[52px] text-center">
-                  {previewZoom}%
+                <span className="px-2.5 py-1 text-[11px] font-semibold text-gray-300 bg-[#101215] rounded-lg border border-[#2D333E] hidden sm:inline">
+                  Pinch PDF to Zoom
                 </span>
-
-                {/* Zoom In Button */}
-                <button
-                  type="button"
-                  onClick={handleZoomIn}
-                  disabled={previewZoom >= 300}
-                  className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-[#272B33] hover:bg-[#343A45] disabled:opacity-40 disabled:cursor-not-allowed text-gray-200 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer border border-[#383E4B]"
-                  title="Zoom In (+25%)"
-                >
-                  <ZoomIn className="w-4 h-4" />
-                </button>
-
-                {/* Reset Zoom */}
-                <button
-                  type="button"
-                  onClick={handleZoomReset}
-                  className="px-2 py-1.5 rounded-lg bg-[#272B33] hover:bg-[#343A45] text-gray-300 hover:text-white text-xs font-medium hidden sm:flex items-center gap-1 transition-colors cursor-pointer border border-[#383E4B]"
-                  title="Reset to 100%"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>100%</span>
-                </button>
-
-                <div className="h-5 w-[1px] bg-[#343A45] mx-0.5 hidden sm:block" />
 
                 {/* Maximize / Fullscreen Toggle */}
                 <button
@@ -595,24 +509,6 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
                   )}
                 </button>
 
-                {/* Open in New Window/Tab */}
-                {previewingDoc.dataUrl && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerBrowserFileAction(
-                        previewingDoc.dataUrl,
-                        previewingDoc.name || 'Document.pdf',
-                        'view'
-                      )
-                    }
-                    className="p-1.5 rounded-lg bg-[#272B33] hover:bg-[#343A45] text-gray-300 hover:text-white transition-colors cursor-pointer border border-[#383E4B]"
-                    title="Open Document in Fullscreen / New Tab"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                  </button>
-                )}
-
                 {/* Close Button */}
                 <button
                   type="button"
@@ -625,46 +521,42 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
               </div>
             </div>
 
-            {/* Document Content View with Zoom Capability */}
-            <div className="p-3 sm:p-4 flex-1 overflow-auto flex flex-col space-y-3 relative z-20">
+            {/* Document Content View with Direct Finger Pinch-to-Zoom */}
+            <div
+              className="p-3 sm:p-4 flex-1 overflow-auto flex flex-col space-y-3 relative z-20 select-none"
+              onContextMenu={(e) => e.preventDefault()}
+            >
               {previewingDoc.dataUrl &&
               (previewingDoc.dataUrl.startsWith('data:image') || previewingDoc.type === 'image') ? (
-                /* Image View with smooth zoom scaling */
                 <div className="flex-1 w-full overflow-auto bg-[#0a0b0d] rounded-xl flex items-center justify-center p-4 min-h-[50vh] border border-[#252830]">
-                  <div
-                    style={{
-                      transform: `scale(${previewZoom / 100})`,
-                      transformOrigin: 'center center',
-                      transition: 'transform 0.15s ease-out',
-                    }}
-                    className="max-w-full flex justify-center cursor-zoom-in"
-                    onClick={handleZoomIn}
-                    title="Click picture to zoom in"
-                  >
+                  <PinchZoomSurface className="w-full flex justify-center">
                     <ResolvedPreviewImage
                       src={previewingDoc.dataUrl}
                       alt={previewingDoc.name}
-                      className={previewMaximized ? 'max-h-[78vh] object-contain rounded-lg shadow-2xl' : 'max-h-[62vh] object-contain rounded-lg shadow-2xl'}
+                      className={
+                        previewMaximized
+                          ? 'max-h-[78vh] object-contain rounded-lg shadow-2xl pointer-events-none select-none'
+                          : 'max-h-[62vh] object-contain rounded-lg shadow-2xl pointer-events-none select-none'
+                      }
                     />
-                  </div>
+                  </PinchZoomSurface>
                 </div>
               ) : previewingDoc.dataUrl &&
                 (previewingDoc.dataUrl.startsWith('data:application/pdf') ||
                   previewingDoc.dataUrl.includes('.pdf') ||
                   isFirestoreBlobUrl(previewingDoc.dataUrl) ||
                   previewingDoc.type === 'pdf') ? (
-                /* PDF Canvas View - works on iPhone, Android, and Desktop */
+                /* PDF Canvas View - works on iPhone, Android, and Desktop with Pinch-to-Zoom */
                 <div className="flex-1 w-full overflow-auto bg-[#0a0b0d] rounded-xl flex items-start justify-center p-2 min-h-[50vh] border border-[#252830]">
                   <div className="w-full">
                     <PdfCanvasRenderer
                       dataUrl={previewingDoc.dataUrl}
                       docName={previewingDoc.name}
-                      zoom={previewZoom}
                     />
                   </div>
                 </div>
               ) : (
-                /* Fallback preview view */
+                /* Fallback view-only notice */
                 <div className="p-8 text-center bg-[#121316] rounded-xl border border-[#272A30] space-y-4 my-auto">
                   <div className="w-16 h-16 rounded-2xl bg-red-500/20 text-red-400 mx-auto flex items-center justify-center border border-red-500/30">
                     <FileText className="w-8 h-8" />
@@ -672,62 +564,20 @@ export const DocumentSearchModal: React.FC<DocumentSearchModalProps> = ({
                   <div>
                     <h5 className="text-base font-bold text-white mb-1">{previewingDoc.name}</h5>
                     <p className="text-xs text-gray-400 max-w-md mx-auto">
-                      Official document verified via BHP Registry.
+                      Official document verified via BHP Registry (View Only).
                     </p>
                   </div>
-                  {previewingDoc.dataUrl && (
-                    <div className="pt-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          triggerBrowserFileAction(
-                            previewingDoc.dataUrl,
-                            previewingDoc.name || 'Document.pdf',
-                            'view'
-                          )
-                        }
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-[#F25C05] hover:bg-[#D94F04] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                        <span>Open Document Directly</span>
-                      </button>
-                    </div>
-                  )}
                 </div>
               )}
 
-              {/* Zoom & Navigation Footer */}
+              {/* Footer Info */}
               <div className="px-3 py-2 rounded-xl bg-[#121316] border border-[#26282E] flex flex-wrap items-center justify-between text-xs text-gray-400 gap-2">
-                <span className="flex items-center gap-1.5 text-gray-300">
-                  <span>Zoom Level:</span>
-                  <strong className="text-white font-mono">{previewZoom}%</strong>
-                  <span className="text-gray-500 hidden sm:inline">(Use +/- buttons to adjust zoom)</span>
+                <span className="text-gray-300">
+                  Pinch with two fingers or double-tap to zoom in directly on the document
                 </span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleZoomReset}
-                    className="hover:text-white transition-colors cursor-pointer text-[11px]"
-                  >
-                    Reset (100%)
-                  </button>
-                  {previewingDoc.dataUrl && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        triggerBrowserFileAction(
-                          previewingDoc.dataUrl,
-                          previewingDoc.name || 'Document.pdf',
-                          'view'
-                        )
-                      }
-                      className="hover:text-[#38bdf8] transition-colors cursor-pointer text-[11px] flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>Full Window</span>
-                    </button>
-                  )}
-                </div>
+                <span className="text-[11px] font-mono text-emerald-400 font-bold">
+                  View Only • Downloads Disabled
+                </span>
               </div>
             </div>
           </div>

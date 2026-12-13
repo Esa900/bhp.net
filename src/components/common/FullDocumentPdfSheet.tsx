@@ -3,30 +3,19 @@ import {
   ShieldCheck,
   Check,
   Copy,
-  ExternalLink,
-  ZoomIn,
-  ZoomOut,
   RotateCcw,
   FileText,
   File,
   CheckCircle2,
-  Calendar,
   User,
   Building,
-  MapPin,
   Award,
-  Hash,
-  Eye,
-  Maximize2,
-  Minimize2,
-  Lock,
-  Sparkles,
 } from 'lucide-react';
 import { PdfCanvasRenderer } from '../PdfCanvasRenderer';
+import { PinchZoomSurface } from '../PinchZoomSurface';
 import {
   isFirestoreBlobUrl,
   resolveFileUrlForDisplay,
-  triggerBrowserFileAction,
 } from '../../utils/fileUpload';
 
 const SheetResolvedImage: React.FC<{
@@ -61,7 +50,15 @@ const SheetResolvedImage: React.FC<{
   if (!resolvedSrc) {
     return <div className="py-12 text-xs text-gray-400">Loading image...</div>;
   }
-  return <img src={resolvedSrc} alt={alt} className={className} />;
+  return (
+    <img
+      src={resolvedSrc}
+      alt={alt}
+      className={className}
+      draggable={false}
+      onContextMenu={(e) => e.preventDefault()}
+    />
+  );
 };
 
 export interface UnifiedDocumentData {
@@ -106,7 +103,6 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
   data,
   onResetSearch,
 }) => {
-  const [zoom, setZoom] = useState<number>(100);
   const [copied, setCopied] = useState(false);
   const [activeViewTab, setActiveViewTab] = useState<'certificate' | 'attached-file'>('certificate');
   const [selectedAttachedDocIndex, setSelectedAttachedDocIndex] = useState<number>(0);
@@ -164,40 +160,11 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
           )}
         </div>
 
-        {/* Right: Zoom & Export Controls */}
+        {/* Right: Pinch Hint, Copy & Search Controls */}
         <div className="flex items-center gap-2">
-          {/* Zoom Controls */}
-          <div className="hidden sm:flex items-center gap-1 bg-[#121316] p-1 rounded-xl border border-[#2B2F38]">
-            <button
-              type="button"
-              onClick={() => setZoom((prev) => Math.max(prev - 15, 60))}
-              disabled={zoom <= 60}
-              className="p-1.5 rounded-lg text-gray-300 hover:text-white hover:bg-[#22252C] disabled:opacity-30 cursor-pointer"
-              title="Zoom Out"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <span className="px-2 font-mono text-[11px] font-bold text-gray-300 min-w-[44px] text-center">
-              {zoom}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoom((prev) => Math.min(prev + 15, 150))}
-              disabled={zoom >= 150}
-              className="p-1.5 rounded-lg text-gray-300 hover:text-white hover:bg-[#22252C] disabled:opacity-30 cursor-pointer"
-              title="Zoom In"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom(100)}
-              className="px-2 py-1 text-[10px] text-gray-400 hover:text-white cursor-pointer"
-              title="Reset Zoom"
-            >
-              100%
-            </button>
-          </div>
+          <span className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-xl bg-[#121316] border border-[#2B2F38] text-[11px] font-semibold text-gray-300">
+            Pinch PDF to Zoom
+          </span>
 
           {/* Copy Ref Button */}
           <button
@@ -235,13 +202,13 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
           VIEW TAB A: OFFICIAL FULL A4 PDF CERTIFICATE SHEET
          ========================================================================= */}
       {activeViewTab === 'certificate' && (
-        <div className="flex justify-center overflow-x-auto pb-6">
+        <PinchZoomSurface className="w-full pb-6">
           <div
             ref={sheetRef}
-            style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top center' }}
-            className={`w-full max-w-[850px] min-h-[1100px] bg-white text-[#111827] shadow-2xl rounded-sm p-8 sm:p-14 relative font-sans border-2 ${
+            onContextMenu={(e) => e.preventDefault()}
+            className={`w-full max-w-[850px] min-h-[1100px] bg-white text-[#111827] shadow-2xl rounded-sm p-8 sm:p-14 relative font-sans border-2 select-none ${
               isAustralia ? 'border-[#002B49]' : 'border-[#C52028]'
-            } transition-transform duration-150 print:m-0 print:p-8 print:shadow-none print:transform-none print:border-none`}
+            } print:m-0 print:p-8 print:shadow-none print:border-none`}
           >
             {/* Background Security Watermark */}
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.035] select-none overflow-hidden">
@@ -483,7 +450,7 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
               This document is issued under authority of the statutory immigration & workforce frameworks. Any unauthorized alteration or reproduction is strictly prohibited and subject to legal prosecution.
             </div>
           </div>
-        </div>
+        </PinchZoomSurface>
       )}
 
       {/* =========================================================================
@@ -529,33 +496,24 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerBrowserFileAction(
-                        currentAttachedDoc.dataUrl,
-                        currentAttachedDoc.name || 'Document.pdf',
-                        'view'
-                      )
-                    }
-                    className="px-3.5 py-1.5 bg-[#252830] hover:bg-[#323640] text-gray-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                    title="Open in new window"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open in New Tab</span>
-                  </button>
+                <div className="text-[11px] font-mono text-emerald-400 font-semibold">
+                  View Only
                 </div>
               </div>
 
-              {/* Embedded Document View */}
-              <div className="w-full min-h-[600px] bg-[#121316] rounded-xl border border-[#26282E] overflow-hidden flex items-center justify-center">
+              {/* Embedded Document View with Pinch-to-Zoom (No Download / Open in New Tab) */}
+              <div
+                className="w-full min-h-[600px] bg-[#121316] rounded-xl border border-[#26282E] overflow-hidden flex items-center justify-center select-none"
+                onContextMenu={(e) => e.preventDefault()}
+              >
                 {currentAttachedDoc.dataUrl.startsWith('data:image/') || currentAttachedDoc.type === 'image' ? (
-                  <SheetResolvedImage
-                    src={currentAttachedDoc.dataUrl}
-                    alt={currentAttachedDoc.name}
-                    className="max-w-full max-h-[85vh] object-contain mx-auto rounded"
-                  />
+                  <PinchZoomSurface className="w-full flex items-center justify-center p-2">
+                    <SheetResolvedImage
+                      src={currentAttachedDoc.dataUrl}
+                      alt={currentAttachedDoc.name}
+                      className="max-w-full max-h-[85vh] object-contain mx-auto rounded pointer-events-none select-none"
+                    />
+                  </PinchZoomSurface>
                 ) : currentAttachedDoc.dataUrl.startsWith('data:application/pdf') ||
                   isFirestoreBlobUrl(currentAttachedDoc.dataUrl) ||
                   currentAttachedDoc.type === 'pdf' ? (
@@ -569,22 +527,8 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
                   <div className="text-center p-12 space-y-3">
                     <FileText className="w-12 h-12 text-blue-400 mx-auto" />
                     <p className="text-sm text-gray-300 font-medium">
-                      This file can be viewed or opened directly in a new tab.
+                      {currentAttachedDoc.name} (Verified View-Only Record)
                     </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        triggerBrowserFileAction(
-                          currentAttachedDoc.dataUrl,
-                          currentAttachedDoc.name || 'Document.pdf',
-                          'view'
-                        )
-                      }
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold cursor-pointer"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                      <span>Open {currentAttachedDoc.name} in New Tab</span>
-                    </button>
                   </div>
                 )}
               </div>

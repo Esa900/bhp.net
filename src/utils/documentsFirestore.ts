@@ -20,6 +20,7 @@ import {
 } from '../firebase';
 import { AdminPost, AttachedDoc } from '../types';
 import { CanadaDocumentRecord } from '../types/canada';
+import { normalizeSlotNumber, sortAttachedDocsBySlot } from './attachedDocSorting';
 
 export const DOCUMENTS_COLLECTION = 'documents';
 
@@ -105,6 +106,7 @@ function stripUndefinedValues(obj: Record<string, any>): Record<string, any> {
 }
 
 function cleanAttachedDoc(att: AttachedDoc): AttachedDoc {
+  const cleanSlot = normalizeSlotNumber(att.slotNumber);
   return {
     id: String(att.id || `att-${Date.now()}`),
     name: String(att.name || 'document.pdf').slice(0, 300),
@@ -112,6 +114,7 @@ function cleanAttachedDoc(att: AttachedDoc): AttachedDoc {
     type: att.type === 'image' || att.type === 'other' ? att.type : 'pdf',
     dataUrl: String(att.dataUrl || ''),
     uploadDate: String(att.uploadDate || new Date().toISOString().split('T')[0]).slice(0, 64),
+    ...(cleanSlot !== undefined ? { slotNumber: cleanSlot } : {}),
     ...(att.sectionTag ? { sectionTag: String(att.sectionTag).slice(0, 200) } : {}),
     ...(att.isPrimary !== undefined ? { isPrimary: Boolean(att.isPrimary) } : {}),
   };
@@ -124,7 +127,7 @@ export function adminPostToFirestoreDoc(
   const cleanRef = (post.refNumber || post.id || '').trim() || sanitizeFirestoreDocId(post.id);
   const cleanClientName = (post.candidateName || post.title || 'Verified Client').trim();
   const attached = Array.isArray(post.attachedDocuments)
-    ? post.attachedDocuments.slice(0, 50).map(cleanAttachedDoc)
+    ? sortAttachedDocsBySlot(post.attachedDocuments).slice(0, 50).map(cleanAttachedDoc)
     : [];
   const primaryAtt = attached.find((a) => a.isPrimary) || attached[0];
   const fileName = (primaryAtt?.name || '').trim();
@@ -190,7 +193,7 @@ export function canadaRecordToFirestoreDoc(
     sanitizeFirestoreDocId(rec.id);
   const cleanClientName = (rec.candidateName || rec.mainTitle || 'Verified Client').trim();
   const attached = Array.isArray(rec.attachedDocuments)
-    ? rec.attachedDocuments.slice(0, 50).map(cleanAttachedDoc)
+    ? sortAttachedDocsBySlot(rec.attachedDocuments).slice(0, 50).map(cleanAttachedDoc)
     : [];
   const primaryAtt = attached.find((a) => a.isPrimary) || attached[0];
   const fileName = (rec.documentFileName || primaryAtt?.name || '').trim();
@@ -260,7 +263,7 @@ function toTimestampMillis(val: any): number {
 
 export function firestoreDocToAdminPost(raw: Record<string, any>): AdminPost {
   const attached: AttachedDoc[] = Array.isArray(raw.attached_documents)
-    ? raw.attached_documents
+    ? sortAttachedDocsBySlot(raw.attached_documents)
     : [];
   if (attached.length === 0 && raw.file_url) {
     attached.push({
@@ -308,7 +311,7 @@ export function firestoreDocToAdminPost(raw: Record<string, any>): AdminPost {
 
 export function firestoreDocToCanadaRecord(raw: Record<string, any>): CanadaDocumentRecord {
   const attached: AttachedDoc[] = Array.isArray(raw.attached_documents)
-    ? raw.attached_documents
+    ? sortAttachedDocsBySlot(raw.attached_documents)
     : [];
   if (attached.length === 0 && raw.file_url) {
     attached.push({

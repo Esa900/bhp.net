@@ -7,6 +7,7 @@ import {
 import { AttachedDoc } from '../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig } from '../types/canada';
 import { UploadAuthRequiredError, uploadDataUrlDocument } from './fileUpload';
+import { sortAttachedDocsBySlot, upsertAttachedDocInSlot } from './attachedDocSorting';
 import {
   canadaRecordToFirestoreDoc,
   deleteAllCountryDocumentsFromFirestore,
@@ -300,7 +301,7 @@ async function sanitizeAndUploadCanadaDocFiles(docRec: CanadaDocumentRecord): Pr
         };
       })
     );
-    cleanDoc.attachedDocuments = cleanAttached;
+    cleanDoc.attachedDocuments = sortAttachedDocsBySlot(cleanAttached);
   }
 
   return cleanDoc;
@@ -379,18 +380,22 @@ export async function addAttachedDocToCanadaAsync(params: {
   const existingTarget = canadaMemoryCache.find((d) => d.id === docId) || cleanFullDocument;
   const baseAttachedDocs =
     cleanFullDocument?.attachedDocuments ?? existingTarget?.attachedDocuments ?? [];
+  const mergedAttached = upsertAttachedDocInSlot(baseAttachedDocs, sanitizedNewDoc);
   const updatedTargetDoc: CanadaDocumentRecord | null = existingTarget
     ? {
         ...existingTarget,
         ...(cleanFullDocument || {}),
         documentFileName:
-          cleanFullDocument?.documentFileName || existingTarget.documentFileName || sanitizedNewDoc.name,
+          cleanFullDocument?.documentFileName ||
+          existingTarget.documentFileName ||
+          mergedAttached[0]?.name ||
+          sanitizedNewDoc.name,
         documentFileUrl:
-          cleanFullDocument?.documentFileUrl || existingTarget.documentFileUrl || sanitizedNewDoc.dataUrl,
-        attachedDocuments: [
-          ...baseAttachedDocs.filter((a) => a.id !== sanitizedNewDoc.id),
-          sanitizedNewDoc,
-        ],
+          cleanFullDocument?.documentFileUrl ||
+          existingTarget.documentFileUrl ||
+          mergedAttached[0]?.dataUrl ||
+          sanitizedNewDoc.dataUrl,
+        attachedDocuments: mergedAttached,
         updatedAt: Date.now(),
       }
     : null;

@@ -1,41 +1,33 @@
 import React, { useState, useEffect } from 'react';
 import {
-  ZoomIn,
-  ZoomOut,
   RotateCcw,
   Maximize2,
-  Minimize2,
   Copy,
   Check,
   ShieldCheck,
   FileText,
-  Paperclip,
-  Lock,
   Calendar,
-  Building,
-  MapPin,
-  Briefcase,
   Globe,
   Award,
   Layers,
   User,
-  Hash,
   ArrowLeft,
-  Printer,
-  Eye,
-  Download,
-  ExternalLink,
 } from 'lucide-react';
 import { AdminPost, AttachedDoc } from '../types';
 import { CanadaDocumentRecord } from '../types/canada';
 import { ApplicantProfile } from '../types/portal';
 import { PdfCanvasRenderer } from './PdfCanvasRenderer';
-import { OfficialAttachedPdfSheet } from './OfficialAttachedPdfSheet';
+import { PinchZoomSurface } from './PinchZoomSurface';
 import {
   isFirestoreBlobUrl,
   resolveFileUrlForDisplay,
-  triggerBrowserFileAction,
 } from '../utils/fileUpload';
+import {
+  isSectionMatch as sharedIsSectionMatch,
+  normalizeSlotNumber,
+  sortAttachedDocsBySlot,
+  sortAttachedDocsForClientViewer,
+} from '../utils/attachedDocSorting';
 
 const ResolvedDocImage: React.FC<{
   src: string;
@@ -88,6 +80,8 @@ const ResolvedDocImage: React.FC<{
       alt={alt}
       style={style}
       className={className}
+      draggable={false}
+      onContextMenu={(e) => e.preventDefault()}
       onError={() => setFailed(true)}
     />
   );
@@ -129,7 +123,11 @@ const ResolvedDocIframe: React.FC<{
       </div>
     );
   }
-  return <iframe src={resolvedSrc} title={title} className={className} />;
+  const cleanEmbedSrc =
+    resolvedSrc.includes('#') || resolvedSrc.startsWith('data:')
+      ? resolvedSrc
+      : `${resolvedSrc}#view=FitH&toolbar=0&navpanes=0&scrollbar=0`;
+  return <iframe src={cleanEmbedSrc} title={title} className={className} />;
 };
 
 export interface UnifiedDocumentData {
@@ -167,9 +165,9 @@ export function postToUnifiedDoc(
 ): UnifiedDocumentData {
   const attached: AttachedDoc[] = [];
 
-  // 1. Add all uploaded PDF & document attachments
+  // 1. Add all uploaded PDF & document attachments in strict Slot 1..10 serial order
   if (post.attachedDocuments && post.attachedDocuments.length > 0) {
-    attached.push(...post.attachedDocuments);
+    attached.push(...sortAttachedDocsBySlot(post.attachedDocuments));
   }
 
   // 2. Add any additional gallery images uploaded as document pages
@@ -298,7 +296,7 @@ export function canadaRecordToUnifiedDoc(rec: CanadaDocumentRecord): UnifiedDocu
     lmiaNumber: rec.lmiaNumber,
     descriptionOrNotes: rec.notes || 'Officially verified and authenticated under Canadian immigration and employer sponsorship regulations.',
     featuredImageUrl: clientPhoto,
-    attachedDocuments: attachedDocs,
+    attachedDocuments: sortAttachedDocsBySlot(attachedDocs),
     author: 'Immigration, Refugees and Citizenship Canada (IRCC) & BHP Canada',
   };
 }
@@ -340,87 +338,8 @@ export function profileToUnifiedDoc(profile: ApplicantProfile): UnifiedDocumentD
   };
 }
 
-// Semantic category matcher to match client search section with attached document sectionTag
-export function isSectionMatch(tagOrName?: string, targetSection?: string): boolean {
-  if (!tagOrName || !targetSection) return false;
-  const tagLower = tagOrName.toLowerCase();
-  const targetLower = targetSection.toLowerCase();
-
-  // Direct substring or inclusion
-  const cleanTag = tagLower.replace(/[-\s_./#:]/g, '');
-  const cleanTarget = targetLower.replace(/[-\s_./#:]/g, '');
-  if (cleanTag.includes(cleanTarget) || cleanTarget.includes(cleanTag)) {
-    return true;
-  }
-
-  // Semantic category groupings
-  const rules: { keywords: string[]; synonyms: string[] }[] = [
-    {
-      keywords: ['offer', 'letter', 'contract', 'appointment', 'অফার'],
-      synonyms: ['offer', 'letter', 'contract', 'job-confirmation', 'appointment', 'অফার'],
-    },
-    {
-      keywords: ['biometric', 'vfs', 'fingerprint', 'বায়োমেট্রিক', 'ভিএফএস'],
-      synonyms: ['biometric', 'vfs', 'enrollment', 'facial', 'biometric-vfs', 'বায়োমেট্রিক', 'ভিএফএস'],
-    },
-    {
-      keywords: ['acceptance', 'job acceptance', 'accept', 'অ্যাকসেপ্টেন্স'],
-      synonyms: ['acceptance', 'job acceptance', 'job-acceptance', 'accept', 'অ্যাকসেপ্টেন্স'],
-    },
-    {
-      keywords: ['confirmation', 'job confirmation', 'sponsorship'],
-      synonyms: ['confirmation', 'job-confirmation', 'sponsor', 'conformation'],
-    },
-    {
-      keywords: ['work permit', 'permit', 'application', 'wpd', 'ওয়ার্ক পারমিট'],
-      synonyms: ['work-permit', 'permit', 'employment application', 'work permit', 'ওয়ার্ক পারমিট'],
-    },
-    {
-      keywords: ['medical', 'health', 'clinic', 'hospital', 'examination', 'মেডিকেল'],
-      synonyms: ['medical', 'health', 'clinic', 'clearance', 'examination', 'doctor', 'মেডিকেল'],
-    },
-    {
-      keywords: ['flight', 'ticket', 'air', 'pnr', 'airline', 'transit', 'বুকিং'],
-      synonyms: ['flight', 'ticket', 'airline', 'itinerary', 'air-ticket', 'transit', 'booking', 'বুকিং'],
-    },
-    {
-      keywords: ['tax', 'tfn', 'superannuation', 'revenue'],
-      synonyms: ['tax', 'tfn', 'tin', 'superannuation', 'revenue', 'tax-cert'],
-    },
-    {
-      keywords: ['insurance', 'bupa', 'medibank', 'ovhc', 'cover'],
-      synonyms: ['insurance', 'bupa', 'medibank', 'health cover', 'ovhc', 'policy'],
-    },
-    {
-      keywords: ['immi', 'immicard', 'card', 'evidence of immigration'],
-      synonyms: ['immi', 'card', 'immicard', 'status'],
-    },
-    {
-      keywords: ['visa', 'grant', 'vevo', 'approval', 'ভিসা'],
-      synonyms: ['visa', 'grant', 'vevo', 'approval', 'authorized', 'ভিসা'],
-    },
-    {
-      keywords: ['identity', 'passport', 'dossier', 'আইডেন্টিটি'],
-      synonyms: ['identity', 'passport', 'dossier', 'particulars', 'আইডেন্টিটি'],
-    },
-  ];
-
-  for (const rule of rules) {
-    const targetHas = rule.keywords.some((k) => targetLower.includes(k));
-    if (targetHas) {
-      const tagHas = rule.synonyms.some((s) => tagLower.includes(s));
-      if (tagHas) return true;
-    }
-  }
-
-  const targetWords = targetLower.split(/[\s_./#:,()\-]+/).filter((w) => w.length >= 4);
-  const tagWords = tagLower.split(/[\s_./#:,()\-]+/).filter((w) => w.length >= 4);
-  for (const tw of targetWords) {
-    if (tagWords.includes(tw)) return true;
-  }
-
-  return false;
-}
+// Semantic category matcher exported for shared callers
+export const isSectionMatch = sharedIsSectionMatch;
 
 interface FullPdfDocumentViewerProps {
   document: UnifiedDocumentData;
@@ -437,11 +356,9 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
   defaultFullScreen = true,
   targetSectionTag,
 }) => {
-  const [zoom, setZoom] = useState<number>(100);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(defaultFullScreen);
   const [copiedRef, setCopiedRef] = useState<boolean>(false);
 
-  const hasAttachedDocs = Boolean(document.attachedDocuments && document.attachedDocuments.length > 0);
   const hasCandidateDetails = Boolean(document.candidateName || document.passportNumber);
 
   // Handle ESC key to exit fullscreen
@@ -461,44 +378,12 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
     setTimeout(() => setCopiedRef(false), 2000);
   };
 
-  const handleZoomIn = () => setZoom((z) => Math.min(z + 25, 250));
-  const handleZoomOut = () => setZoom((z) => Math.max(z - 25, 50));
-  const handleZoomReset = () => setZoom(100);
-
-  // Check if real attached uploads exist (not empty or dummy '#'), placing primary/section-matched first
+  // Order uploaded PDFs strictly by Slot 1..10, promoting only matching-section Primary (and section matches) when targetSectionTag is active
   const rawValidAttachedDocs = (document.attachedDocuments || []).filter(
     (d) => d.dataUrl && d.dataUrl !== '#' && d.dataUrl.length > 5
   );
-  const validAttachedDocs = [...rawValidAttachedDocs].sort((a, b) => {
-    const aSec = targetSectionTag
-      ? isSectionMatch(a.sectionTag, targetSectionTag) || isSectionMatch(a.name, targetSectionTag)
-      : false;
-    const bSec = targetSectionTag
-      ? isSectionMatch(b.sectionTag, targetSectionTag) || isSectionMatch(b.name, targetSectionTag)
-      : false;
-    if (aSec !== bSec) return aSec ? -1 : 1;
-    if (Boolean(a.isPrimary) !== Boolean(b.isPrimary)) return a.isPrimary ? -1 : 1;
-    return 0;
-  });
+  const validAttachedDocs = sortAttachedDocsForClientViewer(rawValidAttachedDocs, targetSectionTag);
   const hasRealAttachedDocs = validAttachedDocs.length > 0;
-
-  // Auto-scroll to matching section if targetSectionTag is provided
-  useEffect(() => {
-    if (targetSectionTag && validAttachedDocs.length > 0) {
-      const matchedIdx = validAttachedDocs.findIndex(
-        (d) => isSectionMatch(d.sectionTag, targetSectionTag) || isSectionMatch(d.name, targetSectionTag)
-      );
-      if (matchedIdx !== -1) {
-        const timer = setTimeout(() => {
-          const el = typeof window !== 'undefined' ? window.document.getElementById(`doc-serial-${matchedIdx}`) : null;
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }
-        }, 400);
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [targetSectionTag, document.id, validAttachedDocs.length]);
 
   return (
     <div
@@ -549,55 +434,11 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
           </div>
         </div>
 
-        {/* Right: Controls (Zoom - Visible on Mobile, Fullscreen, Search Another, Back) */}
+        {/* Right: View-only Pinch Indicator, Fullscreen, Search Another, Back */}
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
-          {/* Zoom Controls - ALWAYS VISIBLE ON MOBILE & DESKTOP */}
-          <div className="flex items-center gap-1 bg-[#111317] p-1 rounded-xl border border-[#2B2F38]">
-            <button
-              type="button"
-              onClick={handleZoomOut}
-              className="p-1.5 sm:p-2 text-gray-300 hover:text-white rounded-lg hover:bg-[#252830] transition-colors cursor-pointer active:scale-95"
-              title="Zoom Out (-)"
-              aria-label="Zoom Out"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleZoomReset}
-              className="px-2 py-1 text-xs font-mono font-bold text-white bg-[#1F2430] hover:bg-[#2B3344] rounded-md transition-colors cursor-pointer border border-[#343F54]"
-              title="Reset Zoom (100%)"
-            >
-              {zoom}%
-            </button>
-            <button
-              type="button"
-              onClick={handleZoomIn}
-              className="p-1.5 sm:p-2 text-gray-300 hover:text-white rounded-lg hover:bg-[#252830] transition-colors cursor-pointer active:scale-95"
-              title="Zoom In (+)"
-              aria-label="Zoom In"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Quick Zoom Presets */}
-          <div className="hidden xs:flex items-center gap-1">
-            {[100, 150, 200].map((level) => (
-              <button
-                key={level}
-                type="button"
-                onClick={() => setZoom(level)}
-                className={`px-2 py-1 text-[11px] font-bold rounded-lg border transition-all cursor-pointer ${
-                  zoom === level
-                    ? 'bg-[#FF5500] text-white border-[#FF5500] shadow-xs'
-                    : 'bg-[#181B22] text-gray-400 hover:text-white border-[#272B35]'
-                }`}
-                title={`Zoom to ${level}%`}
-              >
-                {level}%
-              </button>
-            ))}
+          {/* Pinch-to-Zoom Hint (No +/- Zoom Buttons, No Download) */}
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-[#111317] text-gray-300 rounded-xl text-[11px] font-semibold border border-[#2B2F38]">
+            <span>Pinch PDF to Zoom</span>
           </div>
 
           {/* Official Verification Badge */}
@@ -606,42 +447,6 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
             <span className="hidden md:inline">Authenticated Record</span>
             <span className="md:hidden">Verified</span>
           </div>
-
-          {/* Direct View / Download Primary File URL Buttons */}
-          {validAttachedDocs[0]?.dataUrl && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  triggerBrowserFileAction(
-                    validAttachedDocs[0].dataUrl,
-                    validAttachedDocs[0].name || 'Document.pdf',
-                    'view'
-                  )
-                }
-                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm cursor-pointer"
-                title="Open primary document in browser"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>View File</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  triggerBrowserFileAction(
-                    validAttachedDocs[0].dataUrl,
-                    validAttachedDocs[0].name || 'Document.pdf',
-                    'download'
-                  )
-                }
-                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-[#222733] hover:bg-[#2C3344] text-gray-100 border border-[#343C4F] cursor-pointer"
-                title="Download primary document"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="hidden md:inline">Download</span>
-              </button>
-            </div>
-          )}
 
           {/* Full Screen Toggle (Only needed if NOT already in full screen) */}
           {!isFullScreen && (
@@ -693,30 +498,48 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
       {/* =========================================================================
           CONTINUOUS SERIAL NAVIGATION BAR & DOCUMENT JUMP STRIP
          ========================================================================= */}
-      {hasRealAttachedDocs && (
-        <div className="w-full max-w-[900px] mx-auto bg-[#13161C] border border-[#262A34] rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xl no-print">
-          <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-[#F25C05]/15 text-[#F25C05] border border-[#F25C05]/30">
-              <Layers className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black uppercase text-white tracking-wider">
-                  Continuous Document Serial
-                </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold border border-emerald-500/30">
-                  {validAttachedDocs.length} PDF{validAttachedDocs.length > 1 ? 's' : ''} Open
-                </span>
-              </div>
-              <p className="text-[11px] text-gray-400 mt-0.5">
-                সবগুলো সংযুক্ত ডকুমেন্ট এক সিরিয়ালে নিচে সরাসরি ওপেন অবস্থায় দেখতে পারবেন
-              </p>
-            </div>
+      <div className="w-full max-w-[900px] mx-auto bg-[#13161C] border border-[#262A34] rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xl no-print">
+        <div className="flex items-center gap-2.5">
+          <div className="p-1.5 rounded-lg bg-[#F25C05]/15 text-[#F25C05] border border-[#F25C05]/30">
+            <Layers className="w-4 h-4" />
           </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-black uppercase text-white tracking-wider">
+                Continuous Document Serial
+              </span>
+              {hasRealAttachedDocs && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold border border-emerald-500/30">
+                  BHP Official + {validAttachedDocs.length} PDF{validAttachedDocs.length > 1 ? 's' : ''}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              সবার উপরে BHP অফিসিয়াল ডকুমেন্ট এবং এর নিচে সিরিয়াল অনুযায়ী আপলোড করা পিডিএফ দেখতে পারবেন (হাত দিয়ে পিঞ্চ করে জুম করুন)
+            </p>
+          </div>
+        </div>
 
-          {/* Quick Jump Buttons */}
-          <div className="flex items-center gap-1.5 flex-wrap justify-center sm:justify-end w-full sm:w-auto">
-            {validAttachedDocs.map((doc, idx) => (
+        {/* Quick Jump Buttons: BHP Official First, then Slot Serial PDFs */}
+        <div className="flex items-center gap-1.5 flex-wrap justify-center sm:justify-end w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.document.getElementById('doc-serial-certificate')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }}
+            className="px-2.5 py-1 text-xs font-bold rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-xs"
+            title="BHP Official Document"
+          >
+            <Award className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <span>BHP Official</span>
+          </button>
+
+          {validAttachedDocs.map((doc, idx) => {
+            const slotNum = normalizeSlotNumber(doc.slotNumber);
+            const slotPrefix = slotNum !== undefined ? `Slot ${String(slotNum).padStart(2, '0')} · ` : '';
+            return (
               <button
                 key={doc.id || idx}
                 type="button"
@@ -729,213 +552,34 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                 title={`${doc.name} (${doc.sectionTag || 'Attached PDF'})`}
               >
                 <FileText className="w-3.5 h-3.5 text-[#FF5500] shrink-0" />
-                <span className="truncate max-w-[130px] sm:max-w-[160px]">
-                  {doc.sectionTag || `Doc ${idx + 1}`}
+                <span className="truncate max-w-[140px] sm:max-w-[175px]">
+                  {slotPrefix}{doc.sectionTag || `Doc ${idx + 1}`}
                 </span>
               </button>
-            ))}
-
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window !== 'undefined') {
-                  window.document.getElementById('doc-serial-certificate')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
-              }}
-              className="px-2.5 py-1 text-xs font-bold rounded-xl bg-[#1C2028] hover:bg-[#252A36] text-blue-300 hover:text-white border border-[#2D3340] transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-xs"
-              title="Official Certificate"
-            >
-              <Award className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-              <span>Certificate</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================================
-          ALL ATTACHED DOCUMENTS RENDERED DIRECTLY OPEN IN ONE CONTINUOUS SERIAL
-         ========================================================================= */}
-      {hasRealAttachedDocs && (
-        <div className="w-full flex flex-col items-center space-y-10">
-          {validAttachedDocs.map((doc, idx) => {
-            const isImage = Boolean(doc.dataUrl) && (
-              doc.type === 'image' ||
-              doc.dataUrl.startsWith('data:image') ||
-              Boolean(doc.name.toLowerCase().match(/\.(jpg|jpeg|png|webp|gif)$/)) ||
-              Boolean(doc.dataUrl.toLowerCase().match(/\.(jpg|jpeg|png|webp|gif)(\?|$)/))
-            );
-            const isPdf = Boolean(doc.dataUrl) && !isImage && (
-              doc.type === 'pdf' ||
-              doc.name.toLowerCase().endsWith('.pdf') ||
-              doc.dataUrl.startsWith('data:application/pdf') ||
-              doc.dataUrl.includes('application/pdf') ||
-              doc.dataUrl.includes('JVBERi') ||
-              doc.dataUrl.startsWith('blob:') ||
-              isFirestoreBlobUrl(doc.dataUrl) ||
-              doc.dataUrl.toLowerCase().includes('.pdf') ||
-              doc.dataUrl.includes('/uploads/') ||
-              doc.dataUrl.includes('firebasestorage.googleapis.com')
-            );
-
-            return (
-              <div
-                key={doc.id || idx}
-                id={`doc-serial-${idx}`}
-                className="w-full flex flex-col items-center scroll-mt-24"
-              >
-                {/* Document Serial Header Strip */}
-                <div className="w-full max-w-[900px] mb-2 px-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-2.5 py-1 rounded-lg bg-[#F25C05] text-white font-black uppercase text-[11px] shadow-sm flex items-center gap-1.5 shrink-0">
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>DOCUMENT {String(idx + 1).padStart(2, '0')} OF {String(validAttachedDocs.length).padStart(2, '0')}</span>
-                    </span>
-                    {doc.sectionTag && (
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30 text-xs">
-                        {doc.sectionTag}
-                      </span>
-                    )}
-                    <span className="text-white font-bold text-sm truncate max-w-xs sm:max-w-md">
-                      {doc.name || `Document ${idx + 1}`}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-[11px] text-gray-400 font-mono">
-                    <span className="px-2 py-0.5 rounded bg-[#1B1F27] border border-[#2B313E] text-gray-300">
-                      {doc.size || 'Verified Record'}
-                    </span>
-                    {doc.dataUrl && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            triggerBrowserFileAction(
-                              doc.dataUrl,
-                              doc.name || `Document_${idx + 1}.pdf`,
-                              'view'
-                            )
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                          title="View Document in New Tab"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>View</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            triggerBrowserFileAction(
-                              doc.dataUrl,
-                              doc.name || `Document_${idx + 1}.pdf`,
-                              'download'
-                            )
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-200 hover:text-white font-bold flex items-center gap-1 transition-colors border border-[#343C4F] cursor-pointer"
-                          title="Download PDF"
-                        >
-                          <Download className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Download</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Render PDF Canvas or Image Directly OPEN */}
-                <div className="w-full overflow-x-auto overflow-y-visible flex flex-col items-center touch-pan-x touch-pan-y scrollbar-thin">
-                  {isPdf ? (
-                    <div className="w-full flex items-center justify-center min-h-[450px]">
-                      <PdfCanvasRenderer
-                        dataUrl={doc.dataUrl}
-                        docName={doc.name}
-                        zoom={zoom}
-                      />
-                    </div>
-                  ) : isImage ? (
-                    <div className="p-3 sm:p-6 flex items-center justify-center w-full max-w-[900px] bg-[#14161C] rounded-2xl border-2 border-[#2B2F38] shadow-2xl">
-                      <ResolvedDocImage
-                        src={doc.dataUrl}
-                        alt={doc.name}
-                        style={{
-                          transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
-                          transformOrigin: 'top center',
-                        }}
-                        className="max-w-full h-auto rounded-lg shadow-2xl transition-transform"
-                      />
-                    </div>
-                  ) : doc.dataUrl ? (
-                    <div className="w-full max-w-[900px] bg-[#14161C] rounded-2xl border-2 border-[#2B2F38] shadow-2xl p-4 sm:p-6 space-y-4">
-                      <ResolvedDocIframe
-                        src={doc.dataUrl}
-                        title={doc.name || `Document ${idx + 1}`}
-                        className="w-full h-[550px] sm:h-[750px] rounded-xl bg-white border border-[#2B2F38]"
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-300">
-                        <span className="truncate font-semibold">{doc.name}</span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              triggerBrowserFileAction(
-                                doc.dataUrl,
-                                doc.name || `Document_${idx + 1}`,
-                                'view'
-                              )
-                            }
-                            className="px-3 py-1.5 rounded-lg bg-[#FF5500] hover:bg-[#E04B00] text-white font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Open Full File</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              triggerBrowserFileAction(
-                                doc.dataUrl,
-                                doc.name || `Document_${idx + 1}`,
-                                'download'
-                              )
-                            }
-                            className="px-3 py-1.5 rounded-lg bg-[#222733] hover:bg-[#2C3344] text-gray-200 font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>Download</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
             );
           })}
         </div>
-      )}
+      </div>
 
       {/* =========================================================================
-          OFFICIAL STATUTORY CERTIFICATE & SEAL SHEET (ALWAYS VISIBLE IN SERIAL)
+          1. BHP OFFICIAL STATUTORY CERTIFICATE & SEAL SHEET (ALWAYS FIRST AT TOP)
          ========================================================================= */}
-      <div id="doc-serial-certificate" className="w-full flex flex-col items-center scroll-mt-24 pt-2">
+      <div id="doc-serial-certificate" className="w-full flex flex-col items-center scroll-mt-24 pt-1">
         <div className="w-full max-w-[900px] mb-2 px-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-black uppercase text-[11px] shadow-sm flex items-center gap-1.5">
             <Award className="w-3.5 h-3.5" />
-            <span>OFFICIAL STATUTORY CERTIFICATE & SEAL</span>
+            <span>BHP OFFICIAL DOCUMENT · STATUTORY CERTIFICATE &amp; SEAL</span>
           </span>
           <span className="text-gray-400 font-mono text-[11px]">
             REF: <strong className="text-orange-400 font-bold">{document.referenceNumber}</strong>
           </span>
         </div>
 
-        <div className="w-full overflow-x-auto overflow-y-visible pb-4 pt-1 flex flex-col items-center touch-pan-x touch-pan-y scrollbar-thin">
+        <PinchZoomSurface className="w-full pb-4 pt-1">
           <div
             id="printable-pdf-document"
             onContextMenu={(e) => e.preventDefault()}
-            style={{
-              transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
-              transformOrigin: 'top center',
-              marginBottom: zoom > 100 ? `${(zoom - 100) * 8}px` : undefined,
-            }}
-            className="w-full max-w-[850px] bg-white text-[#111] p-5 sm:p-10 rounded-2xl shadow-2xl border-4 border-[#202530] relative select-none transition-transform duration-150 shrink-0"
+            className="w-full max-w-[850px] bg-white text-[#111] p-5 sm:p-10 rounded-2xl shadow-2xl border-4 border-[#202530] relative select-none shrink-0"
           >
             {/* Official Registry Watermark Grid */}
             <div className="absolute inset-0 pointer-events-none opacity-[0.04] flex flex-wrap items-center justify-around select-none overflow-hidden p-6 gap-8 z-20">
@@ -1136,11 +780,11 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </PinchZoomSurface>
       </div>
 
       {/* =========================================================================
-          TERTIARY VIEW: PRISTINE EXECUTIVE DOSSIER CARD (COMPLETE METADATA OVERVIEW)
+          BHP EXECUTIVE DOSSIER CARD (COMPLETE METADATA OVERVIEW)
          ========================================================================= */}
       <div className="w-full max-w-[900px] mx-auto bg-[#14171E] border border-[#272B36] rounded-2xl p-4 sm:p-7 shadow-xl space-y-4">
         {/* Title & Status */}
@@ -1235,6 +879,114 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
           <span>{document.author || 'BHP Global Operations Desk'}</span>
         </div>
       </div>
+
+      {/* =========================================================================
+          2. ALL ADMIN UPLOADED DOCUMENTS IN SLOT SERIAL ORDER (BELOW BHP OFFICIAL)
+         ========================================================================= */}
+      {hasRealAttachedDocs && (
+        <div className="w-full flex flex-col items-center space-y-10 pt-2">
+          {validAttachedDocs.map((doc, idx) => {
+            const slotNum = normalizeSlotNumber(doc.slotNumber);
+            const isSectionPrimary = Boolean(
+              doc.isPrimary &&
+                targetSectionTag &&
+                (sharedIsSectionMatch(doc.sectionTag, targetSectionTag) ||
+                  sharedIsSectionMatch(doc.name, targetSectionTag))
+            );
+            const isImage = Boolean(doc.dataUrl) && (
+              doc.type === 'image' ||
+              doc.dataUrl.startsWith('data:image') ||
+              Boolean(doc.name.toLowerCase().match(/\.(jpg|jpeg|png|webp|gif)$/)) ||
+              Boolean(doc.dataUrl.toLowerCase().match(/\.(jpg|jpeg|png|webp|gif)(\?|$)/))
+            );
+            const isPdf = Boolean(doc.dataUrl) && !isImage && (
+              doc.type === 'pdf' ||
+              doc.name.toLowerCase().endsWith('.pdf') ||
+              doc.dataUrl.startsWith('data:application/pdf') ||
+              doc.dataUrl.includes('application/pdf') ||
+              doc.dataUrl.includes('JVBERi') ||
+              doc.dataUrl.startsWith('blob:') ||
+              isFirestoreBlobUrl(doc.dataUrl) ||
+              doc.dataUrl.toLowerCase().includes('.pdf') ||
+              doc.dataUrl.includes('/uploads/') ||
+              doc.dataUrl.includes('firebasestorage.googleapis.com')
+            );
+
+            return (
+              <div
+                key={doc.id || idx}
+                id={`doc-serial-${idx}`}
+                className="w-full flex flex-col items-center scroll-mt-24"
+              >
+                {/* Document Serial Header Strip (View Only — Zero Download Buttons) */}
+                <div className="w-full max-w-[900px] mb-2 px-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#F25C05] text-white font-black uppercase text-[11px] shadow-sm flex items-center gap-1.5 shrink-0">
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>
+                        {slotNum !== undefined
+                          ? `SLOT ${String(slotNum).padStart(2, '0')} • DOC ${String(idx + 1).padStart(2, '0')}/${String(validAttachedDocs.length).padStart(2, '0')}`
+                          : `DOCUMENT ${String(idx + 1).padStart(2, '0')} OF ${String(validAttachedDocs.length).padStart(2, '0')}`}
+                      </span>
+                    </span>
+                    {isSectionPrimary && (
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40 text-xs">
+                        Primary Section PDF
+                      </span>
+                    )}
+                    {doc.sectionTag && (
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30 text-xs">
+                        {doc.sectionTag}
+                      </span>
+                    )}
+                    <span className="text-white font-bold text-sm truncate max-w-xs sm:max-w-md">
+                      {doc.name || `Document ${idx + 1}`}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-[11px] text-gray-400 font-mono">
+                    <span className="px-2 py-0.5 rounded bg-[#1B1F27] border border-[#2B313E] text-gray-300">
+                      {doc.size || 'Verified Record'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Render PDF Canvas or Image Directly OPEN with Pinch-to-Zoom */}
+                <div className="w-full flex flex-col items-center">
+                  {isPdf ? (
+                    <div className="w-full flex items-center justify-center min-h-[450px]">
+                      <PdfCanvasRenderer
+                        dataUrl={doc.dataUrl}
+                        docName={doc.name}
+                      />
+                    </div>
+                  ) : isImage ? (
+                    <PinchZoomSurface className="w-full max-w-[900px]">
+                      <div className="p-3 sm:p-6 flex items-center justify-center w-full bg-[#14161C] rounded-2xl border-2 border-[#2B2F38] shadow-2xl">
+                        <ResolvedDocImage
+                          src={doc.dataUrl}
+                          alt={doc.name}
+                          className="max-w-full h-auto rounded-lg shadow-2xl pointer-events-none select-none"
+                        />
+                      </div>
+                    </PinchZoomSurface>
+                  ) : doc.dataUrl ? (
+                    <PinchZoomSurface className="w-full max-w-[900px]">
+                      <div className="w-full bg-[#14161C] rounded-2xl border-2 border-[#2B2F38] shadow-2xl p-4 sm:p-6">
+                        <ResolvedDocIframe
+                          src={doc.dataUrl}
+                          title={doc.name || `Document ${idx + 1}`}
+                          className="w-full h-[550px] sm:h-[750px] rounded-xl bg-white border border-[#2B2F38]"
+                        />
+                      </div>
+                    </PinchZoomSurface>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

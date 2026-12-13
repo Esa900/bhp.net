@@ -63,8 +63,9 @@ export interface AttachedDoc {
   type: 'pdf' | 'image' | 'other';
   dataUrl: string; // Base64 or external URL
   uploadDate: string;
+  slotNumber?: number; // Serial slot 1..10 chosen by admin
   sectionTag?: string; // e.g. "Work Permit", "Offer Letter", "Job Confirmation", "Biometrics VFS", "Medical Record", "Statutory Notice"
-  isPrimary?: boolean; // When true, rendered as the top primary PDF view
+  isPrimary?: boolean; // When true, prioritized right below BHP Official Document when searching that section
 }
 
 export interface AdminPost {

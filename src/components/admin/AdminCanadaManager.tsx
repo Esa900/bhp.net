@@ -62,6 +62,14 @@ import {
   FullPdfDocumentViewer,
   canadaRecordToUnifiedDoc,
 } from '../FullPdfDocumentViewer';
+import { PdfSlotManager, SectionOption } from './PdfSlotManager';
+import {
+  PDF_SLOT_NUMBERS,
+  getNextAvailablePdfSlot,
+  normalizeSlotNumber,
+  sortAttachedDocsBySlot,
+  upsertAttachedDocInSlot,
+} from '../../utils/attachedDocSorting';
 
 interface AdminCanadaManagerProps {
   showToast: (msg: string) => void;
@@ -176,6 +184,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
   const [quickPdfDoc, setQuickPdfDoc] = useState<CanadaDocumentRecord | null>(null);
   const [quickSectionTag, setQuickSectionTag] = useState<string>('Work Permit Documents (ওয়ার্ক পারমিট)');
   const [customSectionTag, setCustomSectionTag] = useState<string>('');
+  const [quickSlotNumber, setQuickSlotNumber] = useState<number>(1);
   const [quickIsPrimary, setQuickIsPrimary] = useState<boolean>(false);
   const [quickSelectedFiles, setQuickSelectedFiles] = useState<{ name: string; size: string; type: 'pdf' | 'image' | 'other'; dataUrl: string; rawFile?: File }[]>([]);
   const [isUploadingQuickPdf, setIsUploadingQuickPdf] = useState<boolean>(false);
@@ -458,10 +467,13 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       docForm.verificationIdNo?.trim() ||
       `REF-CA-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    const normalizedAttached = docForm.attachedDocuments.map((att) => ({
-      ...att,
-      sectionTag: att.sectionTag || docForm.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)',
-    }));
+    const normalizedAttached = sortAttachedDocsBySlot(
+      docForm.attachedDocuments.map((att, idx) => ({
+        ...att,
+        slotNumber: normalizeSlotNumber(att.slotNumber) ?? (idx < 10 ? idx + 1 : undefined),
+        sectionTag: att.sectionTag || docForm.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)',
+      }))
+    );
     const primaryPdf = normalizedAttached[0];
 
     const postPayload = {
@@ -536,13 +548,10 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
     }
   };
 
-  // Multi-PDF and document upload handler
-  const handleMultiPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const inputEl = e.currentTarget;
-    const files = inputEl.files;
-    if (!files || files.length === 0) return;
+  // Slot-based PDF and document upload handler (Slots 1..10)
+  const handleUploadToSlot = async (startSlotNumber: number, filesList: File[]) => {
+    if (!filesList || filesList.length === 0) return;
 
-    const filesList = Array.from(files) as File[];
     const newDocs: AttachedDoc[] = [];
     const defaultSection = docForm.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)';
     const targetRef =
@@ -553,12 +562,38 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       'CA_DOC';
     let lastError = '';
 
+    // Determine exact slot assignment for single or multi-file pick
+    const occupied = new Set<number>(
+      docForm.attachedDocuments
+        .map((d) => normalizeSlotNumber(d.slotNumber))
+        .filter((n): n is number => n !== undefined)
+    );
+    const assignSlot = (fileIdx: number): number => {
+      if (fileIdx === 0) return Math.max(1, Math.min(10, startSlotNumber));
+      for (const n of PDF_SLOT_NUMBERS) {
+        if (n > startSlotNumber && !occupied.has(n)) {
+          occupied.add(n);
+          return n;
+        }
+      }
+      for (const n of PDF_SLOT_NUMBERS) {
+        if (!occupied.has(n)) {
+          occupied.add(n);
+          return n;
+        }
+      }
+      return Math.min(10, startSlotNumber + fileIdx);
+    };
+
     setIsUploadingFiles(true);
     setFormUploadError(null);
-    showToast(`Uploading ${filesList.length} PDF file(s)...`);
+    showToast(`Uploading ${filesList.length} PDF file(s) to Slot ${String(startSlotNumber).padStart(2, '0')}...`);
 
     try {
-      for (const file of filesList) {
+      for (let i = 0; i < filesList.length; i++) {
+        const file = filesList[i];
+        const targetSlot = assignSlot(i);
+        occupied.add(targetSlot);
         const docType = inferDocumentType(file.name, file.type);
         try {
           const uploaded = await uploadBinaryDocument(file, docType, targetRef);
@@ -568,6 +603,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
             size: uploaded.sizeStr || formatFileSize(file.size),
             type: uploaded.type,
             dataUrl: uploaded.fileUrl,
+            slotNumber: targetSlot,
             sectionTag: defaultSection,
             uploadDate: new Date().toISOString().split('T')[0],
           };
@@ -579,6 +615,11 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       }
 
       if (newDocs.length > 0) {
+        let updatedFormList = [...docForm.attachedDocuments];
+        for (const nd of newDocs) {
+          updatedFormList = upsertAttachedDocInSlot(updatedFormList, nd);
+        }
+
         const editingRecord = editingDocId ? documents.find((d) => d.id === editingDocId) : null;
         if (editingDocId && editingRecord) {
           const persistRef =
@@ -609,17 +650,23 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
         }
 
         setDocForm((prev) => {
-          const updated = [...prev.attachedDocuments, ...newDocs];
+          let nextAttached = [...prev.attachedDocuments];
+          for (const nd of newDocs) {
+            nextAttached = upsertAttachedDocInSlot(nextAttached, {
+              ...nd,
+              sectionTag: nd.sectionTag || prev.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)',
+            });
+          }
           showToast(
             editingDocId
-              ? `Added & saved ${newDocs.length} PDF(s) to database! Total: ${updated.length} PDFs.`
-              : `Uploaded ${newDocs.length} PDF(s)! Total: ${updated.length} PDFs (Click Publish/Save to finalize)`
+              ? `Slot ${String(startSlotNumber).padStart(2, '0')} saved to database! Total: ${nextAttached.length} PDFs.`
+              : `Slot ${String(startSlotNumber).padStart(2, '0')} ready! Total: ${nextAttached.length} PDFs (Click Publish/Save)`
           );
           return {
             ...prev,
-            attachedDocuments: updated,
-            documentFileName: updated[0]?.name || prev.documentFileName,
-            documentFileUrl: updated[0]?.dataUrl || prev.documentFileUrl,
+            attachedDocuments: nextAttached,
+            documentFileName: nextAttached[0]?.name || prev.documentFileName,
+            documentFileUrl: nextAttached[0]?.dataUrl || prev.documentFileUrl,
           };
         });
         if (lastError) {
@@ -635,7 +682,6 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       showToast(`Upload failed: ${msg}`);
     } finally {
       setIsUploadingFiles(false);
-      if (inputEl) inputEl.value = '';
     }
   };
 
@@ -649,14 +695,15 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
         documentFileUrl: updated[0]?.dataUrl || '',
       };
     });
-    showToast('Document removed.');
+    showToast('Document removed from slot.');
   };
 
   // Quick PDF Add Handlers (All Posts table quick action)
   const handleOpenQuickAddPdf = (doc: CanadaDocumentRecord) => {
     setQuickPdfDoc(doc);
-    setQuickSectionTag('Work Permit Documents (ওয়ার্ক পারমিট)');
+    setQuickSectionTag(doc.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)');
     setCustomSectionTag('');
+    setQuickSlotNumber(getNextAvailablePdfSlot(doc.attachedDocuments || []));
     setQuickIsPrimary(false);
     setQuickSelectedFiles([]);
     setQuickUploadError(null);
@@ -770,12 +817,14 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
 
         setQuickUploadStatus(`Saving ${i + 1} of ${total} to database...`);
 
+        const assignedSlot = Math.max(1, Math.min(10, quickSlotNumber + i));
         const newDoc: AttachedDoc = {
           id: `att-ca-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           name: resolvedName,
           size: resolvedSize,
           type: resolvedType,
           dataUrl: uploadedUrl,
+          slotNumber: assignedSlot,
           sectionTag: finalSection,
           isPrimary: i === 0 ? quickIsPrimary : false,
           uploadDate: new Date().toISOString().split('T')[0],
@@ -1466,220 +1515,52 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
               />
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-white flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-red-400" />
-                  <span>Attached PDF Documents & Scans (পিডিএফ ফাইলসমূহ)</span>
-                </label>
-                <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30">
-                  {docForm.attachedDocuments.length} PDF{docForm.attachedDocuments.length !== 1 ? 's' : ''} Attached (Up to 8)
-                </span>
-              </div>
-
-              {/* Prominent Add New PDF Button & Controls */}
-              <div className="p-3 bg-[#141517] rounded-xl border border-[#2D313A] space-y-3">
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  multiple
-                  accept=".pdf, application/pdf, image/*"
-                  onChange={handleMultiPdfUpload}
-                  className="hidden"
-                  id="ca-doc-upload"
-                />
-
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <button
-                    type="button"
-                    disabled={isUploadingFiles}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-[#FF5500] hover:from-red-500 hover:to-[#FF6B1A] text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-md shadow-red-600/20 ${
-                      isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
-                    }`}
-                  >
-                    {isUploadingFiles ? (
-                      <>
-                        <RotateCcw className="w-4 h-4 animate-spin" />
-                        <span>Uploading...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-4 h-4" />
-                        <span>➕ Add New PDF (নতুন পিডিএফ যোগ করুন)</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {isUploadingFiles && (
-                  <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-800/50 text-blue-200 text-xs flex items-center gap-2">
-                    <RotateCcw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
-                    <span>Uploading file(s)...</span>
-                  </div>
-                )}
-
-                {formUploadError && (
-                  <div className="p-3 rounded-lg bg-red-950/40 border border-red-800/60 text-red-200 text-xs space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2">
-                        <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                        <span className="break-words">{formUploadError}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setFormUploadError(null)}
-                        className="text-red-400 hover:text-white cursor-pointer shrink-0"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    {shouldOfferVerify(formUploadError) && (
-                      <button
-                        type="button"
-                        onClick={handleInlineVerify}
-                        disabled={isVerifyingInline}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        <Shield className="w-3.5 h-3.5" />
-                        <span>
-                          {isVerifyingInline
-                            ? 'Verifying...'
-                            : 'Verify Admin Email'}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                <p className="text-[11px] text-gray-400 leading-normal">
-                  💡 <strong>Edit অপশন থেকে একাধিক পিডিএফ যুক্ত করুন:</strong> পূর্বে পোস্ট করা ডকুমেন্টে Edit-এ গিয়ে 'Add New PDF' চেপে ৭ বা ৮ টি পর্যন্ত পিডিএফ ফাইল বা স্ক্যান কপি যোগ করতে পারবেন।
-                </p>
-
-                {/* List of Attached PDFs */}
-                {docForm.attachedDocuments.length > 0 ? (
-                  <div className="space-y-2 pt-2 border-t border-[#23262E]">
-                    {docForm.attachedDocuments.map((doc, idx) => (
-                      <div
-                        key={doc.id}
-                        className="flex items-center justify-between p-2.5 rounded-lg bg-[#191C22] border border-[#2B303C] hover:border-red-500/40 transition-colors"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <span className="px-2 py-0.5 rounded bg-red-500/20 text-red-300 font-mono text-[10px] font-bold shrink-0">
-                            PDF {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-white truncate max-w-[200px] sm:max-w-xs">
-                              {doc.name}
-                            </div>
-                            <div className="flex items-center gap-2 mt-1 flex-wrap">
-                              <select
-                                value={doc.sectionTag || 'Work Permit Documents (ওয়ার্ক পারমিট)'}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setDocForm((prev) => ({
-                                    ...prev,
-                                    attachedDocuments: prev.attachedDocuments.map((d) =>
-                                      d.id === doc.id ? { ...d, sectionTag: val } : d
-                                    ),
-                                  }));
-                                }}
-                                className="bg-[#121317] border border-[#2D313A] rounded px-1.5 py-0.5 text-[10px] text-amber-300 focus:outline-none"
-                              >
-                                <option value="Work Permit Documents (ওয়ার্ক পারমিট)">Work Permit</option>
-                                <option value="Job Confirmation & Offer Letter (অফার লেটার)">Offer Letter</option>
-                                <option value="Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)">Biometrics VFS</option>
-                                <option value="Medical Examination (মেডিকেল রিপোর্ট)">Medical Report</option>
-                                <option value="IRCC Visa Approval / Statutory (ভিসা অনুমোদন)">Visa Approval</option>
-                                <option value="Identity & Passport Dossier (আইডেন্টিটি রেকর্ড)">Identity Record</option>
-                                <option value="Other Official Document (অন্যান্য নথি)">Other Document</option>
-                              </select>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setDocForm((prev) => ({
-                                    ...prev,
-                                    attachedDocuments: prev.attachedDocuments.map((d) => ({
-                                      ...d,
-                                      isPrimary: d.id === doc.id ? !d.isPrimary : false,
-                                    })),
-                                  }));
-                                }}
-                                className={`px-2 py-0.5 text-[10px] font-bold rounded cursor-pointer transition-colors ${
-                                  doc.isPrimary
-                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                    : 'text-gray-400 hover:text-white bg-[#222630]'
-                                }`}
-                              >
-                                {doc.isPrimary ? '★ Primary View' : 'Set as Primary'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => {
-                              setDocForm((prev) => {
-                                const arr = [...prev.attachedDocuments];
-                                if (idx <= 0) return prev;
-                                [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
-                                return { ...prev, attachedDocuments: arr };
-                              });
-                            }}
-                            className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#252A36] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                            title="Move Up (সিরিয়াল উপরে)"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === docForm.attachedDocuments.length - 1}
-                            onClick={() => {
-                              setDocForm((prev) => {
-                                const arr = [...prev.attachedDocuments];
-                                if (idx >= arr.length - 1) return prev;
-                                [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
-                                return { ...prev, attachedDocuments: arr };
-                              });
-                            }}
-                            className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#252A36] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                            title="Move Down (সিরিয়াল নিচে)"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                          {doc.dataUrl && doc.dataUrl !== '#' && (
-                            <button
-                              type="button"
-                              onClick={() => triggerBrowserFileAction(doc.dataUrl, doc.name, 'view')}
-                              className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-[#252A36] transition-colors cursor-pointer"
-                              title="View / Open PDF"
-                            >
-                              <File className="w-3.5 h-3.5 text-[#38bdf8]" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveAttachedDoc(doc.id)}
-                            className="p-1.5 rounded-md text-gray-400 hover:text-red-400 hover:bg-red-950/40 transition-colors cursor-pointer"
-                            title="Remove this PDF"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-lg bg-[#101216] text-center text-[11px] text-gray-500 border border-[#22252C]">
-                    কোনো পিডিএফ ফাইল এখনো যুক্ত করা হয়নি। 'Add New PDF' বাটনে ক্লিক করে ফাইল নির্বাচন করুন।
-                  </div>
-                )}
-              </div>
-            </div>
+            <PdfSlotManager
+              attachedDocuments={docForm.attachedDocuments}
+              defaultSectionTag={docForm.mainTitle || 'Work Permit Documents (ওয়ার্ক পারমিট)'}
+              sectionOptions={(() => {
+                const seen = new Set<string>();
+                const opts: SectionOption[] = [];
+                const pushOpt = (value: string, label: string) => {
+                  if (!seen.has(value)) {
+                    seen.add(value);
+                    opts.push({ value, label });
+                  }
+                };
+                menuConfigs.forEach((cfg) => pushOpt(cfg.mainTitle, cfg.mainTitle));
+                pushOpt('Work Permit Documents (ওয়ার্ক পারমিট)', 'Work Permit');
+                pushOpt('Job Confirmation & Offer Letter (অফার লেটার)', 'Offer Letter');
+                pushOpt('Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)', 'Biometrics VFS');
+                pushOpt('LMIA Documents (LMIA ডকুমেন্টস)', 'LMIA Documents');
+                pushOpt('Use of Representative Documents (রিপ্রেজেন্টেটিভ ফর্ম)', 'Use of Representative');
+                pushOpt('Family Information Documents (ফ্যামিলি ইনফরমেশন)', 'Family Information');
+                pushOpt('Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)', 'Insurance Documents');
+                pushOpt('Plane Ticket Documents (প্লেন টিকেট)', 'Plane Ticket');
+                pushOpt('Visa Documents (ভিসা ডকুমেন্টস)', 'Visa Documents');
+                pushOpt('Medical Examination (মেডিকেল রিপোর্ট)', 'Medical Report');
+                pushOpt('IRCC Visa Approval / Statutory (ভিসা অনুমোদন)', 'Visa Approval');
+                pushOpt('Identity & Passport Dossier (আইডেন্টিটি রেকর্ড)', 'Identity Record');
+                pushOpt('Other Official Document (অন্যান্য নথি)', 'Other Document');
+                return opts;
+              })()}
+              themeColor="red"
+              isUploadingFiles={isUploadingFiles}
+              uploadError={formUploadError}
+              onClearUploadError={() => setFormUploadError(null)}
+              shouldOfferVerify={shouldOfferVerify(formUploadError)}
+              isVerifyingInline={isVerifyingInline}
+              onInlineVerify={handleInlineVerify}
+              onUploadToSlot={handleUploadToSlot}
+              onUpdateDocuments={(nextDocs) =>
+                setDocForm((prev) => ({
+                  ...prev,
+                  attachedDocuments: nextDocs,
+                  documentFileName: nextDocs[0]?.name || prev.documentFileName,
+                  documentFileUrl: nextDocs[0]?.dataUrl || prev.documentFileUrl,
+                }))
+              }
+              onRemoveDoc={handleRemoveAttachedDoc}
+            />
           </div>
 
           {formSaveError && (
@@ -2107,6 +1988,52 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
               )}
             </div>
 
+            {/* Slot 1..10 Serial Selection */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-white flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-red-400" />
+                  <span>Select PDF Slot Serial (১ থেকে ১০ স্লট নির্বাচন করুন):</span>
+                </span>
+                <span className="text-[11px] font-mono text-amber-300">
+                  Selected: Slot {String(quickSlotNumber).padStart(2, '0')}
+                </span>
+              </label>
+              <div className="grid grid-cols-5 gap-1.5">
+                {PDF_SLOT_NUMBERS.map((slotNum) => {
+                  const existingInSlot = (quickPdfDoc.attachedDocuments || []).find(
+                    (d, idx) =>
+                      (normalizeSlotNumber(d.slotNumber) ?? (idx < 10 ? idx + 1 : undefined)) === slotNum
+                  );
+                  const isSelected = quickSlotNumber === slotNum;
+                  return (
+                    <button
+                      key={slotNum}
+                      type="button"
+                      onClick={() => setQuickSlotNumber(slotNum)}
+                      title={
+                        existingInSlot
+                          ? `Slot ${slotNum}: ${existingInSlot.name} (সিলেক্ট করলে রিপ্লেস হবে)`
+                          : `Slot ${slotNum}: খালি আছে`
+                      }
+                      className={`py-2 px-1 rounded-lg text-[11px] font-mono font-bold border transition-all cursor-pointer flex flex-col items-center justify-center ${
+                        isSelected
+                          ? 'bg-red-600 text-white border-red-400 shadow-md'
+                          : existingInSlot
+                          ? 'bg-[#1D222D] text-amber-300 border-amber-500/40 hover:border-amber-400'
+                          : 'bg-[#111316] text-gray-300 border-[#2D313A] hover:border-gray-500'
+                      }`}
+                    >
+                      <span>Slot {String(slotNum).padStart(2, '0')}</span>
+                      <span className="text-[9px] font-sans font-normal opacity-80 truncate max-w-full px-1">
+                        {existingInSlot ? 'Occupied' : 'Empty'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Set as Primary toggle */}
             <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#111316] border border-[#262A34] cursor-pointer hover:border-[#353A48] transition-colors">
               <input
@@ -2117,10 +2044,10 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
               />
               <div className="text-xs">
                 <span className="font-bold text-white block">
-                  Set as Primary View (ওপরে মূল পিডিএফ হিসেবে সরাসরি দেখান)
+                  Set as Primary in This Section (এই সেকশনে প্রাইমারি সেট করুন)
                 </span>
                 <span className="text-gray-400 text-[11px]">
-                  সার্চ রেজাল্টে সবার ওপরে এই পিডিএফটি পূর্ণ পর্দায় দেখাবে, বাকিগুলো নিচে গ্যালারিতে থাকবে।
+                  ক্লায়েন্ট এই সেকশনে সার্চ দিলে সবার ওপরে BHP অফিসিয়াল ডকুমেন্টের ঠিক পরেই এটি দেখাবে।
                 </span>
               </div>
             </label>

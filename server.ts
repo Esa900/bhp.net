@@ -1307,14 +1307,12 @@ async function startServer() {
           );
           if (!alreadyHas) {
             caChanged = true;
-            if (attachedDoc.isPrimary) {
-              existingList.forEach((d) => (d.isPrimary = false));
-            }
+            const merged = upsertServerAttachedInSlot(existingList, attachedDoc);
             return {
               ...c,
-              attachedDocuments: [...existingList, attachedDoc],
-              documentFileUrl: attachedDoc.isPrimary ? attachedDoc.dataUrl : (c.documentFileUrl || attachedDoc.dataUrl),
-              documentFileName: attachedDoc.isPrimary ? attachedDoc.name : (c.documentFileName || attachedDoc.name),
+              attachedDocuments: merged,
+              documentFileUrl: attachedDoc.isPrimary ? attachedDoc.dataUrl : (c.documentFileUrl || merged[0]?.dataUrl || attachedDoc.dataUrl),
+              documentFileName: attachedDoc.isPrimary ? attachedDoc.name : (c.documentFileName || merged[0]?.name || attachedDoc.name),
               updatedAt: Date.now(),
             };
           }
@@ -1355,12 +1353,10 @@ async function startServer() {
           );
           if (!alreadyHas) {
             pChanged = true;
-            if (attachedDoc.isPrimary) {
-              existingList.forEach((d) => (d.isPrimary = false));
-            }
+            const merged = upsertServerAttachedInSlot(existingList, attachedDoc);
             return {
               ...p,
-              attachedDocuments: [...existingList, attachedDoc],
+              attachedDocuments: merged,
               updatedAt: Date.now(),
             };
           }
@@ -1373,6 +1369,52 @@ async function startServer() {
     } catch (e) {
       console.warn('Cross sync to Australia error:', e);
     }
+  }
+
+  function normalizeSlotNum(val: any): number | undefined {
+    const parsed = Number(val);
+    if (!Number.isFinite(parsed)) return undefined;
+    const rounded = Math.round(parsed);
+    return rounded >= 1 && rounded <= 10 ? rounded : undefined;
+  }
+
+  function sortServerAttachedBySlot(list: any[] = []): any[] {
+    return (Array.isArray(list) ? list : [])
+      .map((doc, idx) => ({ doc, idx, slot: normalizeSlotNum(doc?.slotNumber) }))
+      .sort((a, b) => {
+        const slotA = a.slot ?? 1000 + a.idx;
+        const slotB = b.slot ?? 1000 + b.idx;
+        if (slotA !== slotB) return slotA - slotB;
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.doc);
+  }
+
+  function upsertServerAttachedInSlot(existingList: any[] = [], incoming: any): any[] {
+    const targetSlot = normalizeSlotNum(incoming?.slotNumber);
+    const incSec = String(incoming?.sectionTag || '').trim().toLowerCase();
+    const newSig = `${incSec || 'default'}::${String(incoming?.name || '').trim().toLowerCase()}`;
+
+    let filtered = (Array.isArray(existingList) ? existingList : []).filter((d) => {
+      if (!d) return false;
+      if (incoming.id && d.id === incoming.id) return false;
+      if (targetSlot !== undefined && normalizeSlotNum(d.slotNumber) === targetSlot) return false;
+      const dSig = `${String(d.sectionTag || 'default').trim().toLowerCase()}::${String(d.name || '').trim().toLowerCase()}`;
+      if (dSig === newSig && d.dataUrl === incoming.dataUrl) return false;
+      return true;
+    });
+
+    if (incoming?.isPrimary) {
+      filtered = filtered.map((d) => {
+        const dSec = String(d.sectionTag || '').trim().toLowerCase();
+        if (!incSec || !dSec || dSec === incSec || isSectionMatch(dSec, incSec)) {
+          return { ...d, isPrimary: false };
+        }
+        return d;
+      });
+    }
+
+    return deduplicateAttachedDocs(sortServerAttachedBySlot([...filtered, incoming]));
   }
 
   // Direct endpoint to attach a new PDF to an existing Canada post with section tag
@@ -1453,26 +1495,13 @@ async function startServer() {
     }
     getAttachmentSignatureKeys(attachedDoc).forEach((k) => clearDeletedId('attachments', k));
 
-    if (attachedDoc.isPrimary) {
-      currentAttached.forEach((d) => (d.isPrimary = false));
-    }
-
-    const newSig = `${String(attachedDoc.sectionTag || 'default').trim().toLowerCase()}::${String(attachedDoc.name || '').trim().toLowerCase()}`;
-    const filteredExisting = currentAttached.filter((d) => {
-      if (d.id && d.id === attachedDoc.id) return false;
-      const dSig = `${String(d.sectionTag || 'default').trim().toLowerCase()}::${String(d.name || '').trim().toLowerCase()}`;
-      if (dSig === newSig && d.dataUrl === attachedDoc.dataUrl) return false;
-      return true;
-    });
-    const updatedAttached = deduplicateAttachedDocs(
-      attachedDoc.isPrimary ? [attachedDoc, ...filteredExisting] : [...filteredExisting, attachedDoc]
-    );
+    const updatedAttached = upsertServerAttachedInSlot(currentAttached, attachedDoc);
 
     docs[targetIdx] = {
       ...currentDoc,
       attachedDocuments: updatedAttached,
-      documentFileUrl: attachedDoc.isPrimary ? attachedDoc.dataUrl : (currentDoc.documentFileUrl || attachedDoc.dataUrl),
-      documentFileName: attachedDoc.isPrimary ? attachedDoc.name : (currentDoc.documentFileName || attachedDoc.name),
+      documentFileUrl: updatedAttached[0]?.dataUrl || currentDoc.documentFileUrl || attachedDoc.dataUrl,
+      documentFileName: updatedAttached[0]?.name || currentDoc.documentFileName || attachedDoc.name,
       updatedAt: Date.now(),
     };
 
@@ -1557,20 +1586,7 @@ async function startServer() {
     }
     getAttachmentSignatureKeys(attachedDoc).forEach((k) => clearDeletedId('attachments', k));
 
-    if (attachedDoc.isPrimary) {
-      currentAttached.forEach((d) => (d.isPrimary = false));
-    }
-
-    const newSig = `${String(attachedDoc.sectionTag || 'default').trim().toLowerCase()}::${String(attachedDoc.name || '').trim().toLowerCase()}`;
-    const filteredExisting = currentAttached.filter((d) => {
-      if (d.id && d.id === attachedDoc.id) return false;
-      const dSig = `${String(d.sectionTag || 'default').trim().toLowerCase()}::${String(d.name || '').trim().toLowerCase()}`;
-      if (dSig === newSig && d.dataUrl === attachedDoc.dataUrl) return false;
-      return true;
-    });
-    const updatedAttached = deduplicateAttachedDocs(
-      attachedDoc.isPrimary ? [attachedDoc, ...filteredExisting] : [...filteredExisting, attachedDoc]
-    );
+    const updatedAttached = upsertServerAttachedInSlot(currentAttached, attachedDoc);
 
     posts[targetIdx] = {
       ...currentPost,
@@ -1776,28 +1792,40 @@ async function startServer() {
         synonyms: ['work-permit', 'permit', 'employment application', 'work permit', 'ওয়ার্ক পারমিট'],
       },
       {
+        keywords: ['lmia', 'labour market'],
+        synonyms: ['lmia', 'labour market', 'employment and social development'],
+      },
+      {
+        keywords: ['representative', 'imm 5476', 'imm5476', 'রিপ্রেজেন্টেটিভ'],
+        synonyms: ['representative', 'imm 5476', 'imm5476', 'রিপ্রেজেন্টেটিভ'],
+      },
+      {
+        keywords: ['family', 'imm 5645', 'imm 5707', 'ফ্যামিলি'],
+        synonyms: ['family', 'imm 5645', 'imm 5707', 'ফ্যামিলি'],
+      },
+      {
         keywords: ['medical', 'health', 'clinic', 'hospital', 'examination', 'মেডিকেল'],
         synonyms: ['medical', 'health', 'clinic', 'clearance', 'examination', 'doctor', 'মেডিকেল'],
       },
       {
-        keywords: ['flight', 'ticket', 'air', 'pnr', 'airline', 'transit', 'বুকিং'],
-        synonyms: ['flight', 'ticket', 'airline', 'itinerary', 'air-ticket', 'transit', 'booking', 'বুকিং'],
+        keywords: ['flight', 'ticket', 'air', 'pnr', 'airline', 'transit', 'plane', 'বুকিং', 'টিকেট'],
+        synonyms: ['flight', 'ticket', 'airline', 'itinerary', 'air-ticket', 'plane', 'transit', 'booking', 'বুকিং', 'টিকেট'],
       },
       {
         keywords: ['tax', 'tfn', 'superannuation', 'revenue'],
         synonyms: ['tax', 'tfn', 'tin', 'superannuation', 'revenue', 'tax-cert'],
       },
       {
-        keywords: ['insurance', 'bupa', 'medibank', 'ovhc', 'cover'],
-        synonyms: ['insurance', 'bupa', 'medibank', 'health cover', 'ovhc', 'policy'],
+        keywords: ['insurance', 'bupa', 'medibank', 'ovhc', 'cover', 'ইনস্যুরেন্স'],
+        synonyms: ['insurance', 'bupa', 'medibank', 'health cover', 'ovhc', 'policy', 'ইনস্যুরেন্স'],
       },
       {
         keywords: ['immi', 'immicard', 'card', 'evidence of immigration'],
         synonyms: ['immi', 'card', 'immicard', 'status'],
       },
       {
-        keywords: ['visa', 'grant', 'vevo', 'approval', 'ভিসা'],
-        synonyms: ['visa', 'grant', 'vevo', 'approval', 'authorized', 'ভিসা'],
+        keywords: ['visa', 'grant', 'vevo', 'approval', 'trv', 'ভিসা'],
+        synonyms: ['visa', 'grant', 'vevo', 'approval', 'authorized', 'trv', 'ভিসা'],
       },
       {
         keywords: ['identity', 'passport', 'dossier', 'আইডেন্টিটি'],
@@ -2068,27 +2096,26 @@ async function startServer() {
       }
 
       if (chosenRecord) {
-        // 3. If a specific section was targeted, move matching attached document to top while keeping ALL others in serial;
-        //    otherwise keep the admin's exact upload serial order (only honor explicit single primary if set).
-        const orderedAttached = allAttached.map((att) => ({ ...att }));
-        if (targetSection && orderedAttached.length > 0) {
-          let matchedIdx = -1;
-          orderedAttached.forEach((att, idx) => {
-            if (isSectionMatch(att.sectionTag, targetSection) || isSectionMatch(att.name, targetSection)) {
-              if (matchedIdx === -1) matchedIdx = idx;
+        // 3. Keep baseline strictly in slotNumber (1 -> 10) serial order;
+        //    only promote matching section primary (then section matches) when targetSection is provided.
+        const slotSorted = sortServerAttachedBySlot(allAttached.map((att) => ({ ...att })));
+        let orderedAttached = slotSorted;
+        if (targetSection && slotSorted.length > 0) {
+          const primaryInSec: any[] = [];
+          const otherInSec: any[] = [];
+          const rest: any[] = [];
+          slotSorted.forEach((att) => {
+            const matches =
+              isSectionMatch(att.sectionTag, targetSection) || isSectionMatch(att.name, targetSection);
+            if (matches && att.isPrimary) {
+              primaryInSec.push(att);
+            } else if (matches) {
+              otherInSec.push(att);
+            } else {
+              rest.push(att);
             }
           });
-
-          if (matchedIdx > 0) {
-            const [targetDoc] = orderedAttached.splice(matchedIdx, 1);
-            orderedAttached.unshift(targetDoc);
-          }
-        } else if (orderedAttached.length > 1) {
-          const primaryIdx = orderedAttached.findIndex((att) => att && att.isPrimary === true);
-          if (primaryIdx > 0) {
-            const [primaryDoc] = orderedAttached.splice(primaryIdx, 1);
-            orderedAttached.unshift(primaryDoc);
-          }
+          orderedAttached = [...primaryInSec, ...otherInSec, ...rest];
         }
 
         const consolidated = {

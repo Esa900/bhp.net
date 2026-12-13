@@ -1,5 +1,6 @@
 import { AdminPost, AttachedDoc, PostCategory } from '../types';
 import { UploadAuthRequiredError, uploadDataUrlDocument } from './fileUpload';
+import { sortAttachedDocsBySlot, upsertAttachedDocInSlot } from './attachedDocSorting';
 import {
   adminPostToFirestoreDoc,
   deleteAllCountryDocumentsFromFirestore,
@@ -231,7 +232,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
         };
       })
     );
-    cleanPost.attachedDocuments = cleanAttached;
+    cleanPost.attachedDocuments = sortAttachedDocsBySlot(cleanAttached);
   }
 
   return cleanPost;
@@ -312,10 +313,7 @@ export const addAttachedDocToPostAsync = async (params: {
     ? {
         ...existingTarget,
         ...(cleanFullPost || {}),
-        attachedDocuments: [
-          ...baseAttachedDocs.filter((a) => a.id !== sanitizedNewDoc.id),
-          sanitizedNewDoc,
-        ],
+        attachedDocuments: upsertAttachedDocInSlot(baseAttachedDocs, sanitizedNewDoc),
         updatedAt: Date.now(),
       }
     : null;

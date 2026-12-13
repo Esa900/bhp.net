@@ -8,21 +8,14 @@ import {
   Check,
   Eye,
   FileText,
-  Calendar,
-  Image as ImageIcon,
   FolderPlus,
   CheckCircle2,
-  Clock,
   User,
-  ExternalLink,
   Layers,
   Filter,
   Upload,
-  File,
   X,
-  Sparkles,
   Paperclip,
-  AlertCircle,
   AlertTriangle,
   ShieldCheck,
   RotateCcw,
@@ -57,7 +50,6 @@ import {
   uploadBinaryDocument,
   uploadDataUrlDocument,
   compressImageFileToDataUrl,
-  triggerBrowserFileAction,
   inferDocumentType,
   formatFileSize,
   isCloudUploadSessionReady,
@@ -66,6 +58,14 @@ import {
   FullPdfDocumentViewer,
   postToUnifiedDoc,
 } from '../FullPdfDocumentViewer';
+import { PdfSlotManager, SectionOption } from './PdfSlotManager';
+import {
+  PDF_SLOT_NUMBERS,
+  getNextAvailablePdfSlot,
+  normalizeSlotNumber,
+  sortAttachedDocsBySlot,
+  upsertAttachedDocInSlot,
+} from '../../utils/attachedDocSorting';
 
 interface AdminAustraliaManagerProps {
   showToast: (msg: string) => void;
@@ -174,7 +174,6 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     expiryDate: '2028-12-31',
   });
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const candidatePhotoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -226,6 +225,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
   const [quickSectionTag, setQuickSectionTag] = useState<string>('Australia Work Permit Documents');
   const [customSectionTag, setCustomSectionTag] = useState<string>('');
   const [quickIsPrimary, setQuickIsPrimary] = useState<boolean>(false);
+  const [quickSlotNumber, setQuickSlotNumber] = useState<number>(1);
   const [quickSelectedFiles, setQuickSelectedFiles] = useState<{
     name: string;
     size: string;
@@ -271,6 +271,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     setQuickSectionTag(categories[0]?.mainTitle || 'Australia Work Permit Documents');
     setCustomSectionTag('');
     setQuickIsPrimary(false);
+    setQuickSlotNumber(getNextAvailablePdfSlot(post.attachedDocuments || []));
     setQuickSelectedFiles([]);
     setQuickUploadError(null);
     setQuickUploadStatus(null);
@@ -375,6 +376,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
 
         setQuickUploadStatus(`Saving ${i + 1} of ${total} to database...`);
 
+        const assignedSlot = Math.max(1, Math.min(10, quickSlotNumber + i));
         const newDoc: AttachedDoc = {
           id: `att-au-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
           name: resolvedName,
@@ -383,6 +385,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
           dataUrl: uploadedUrl,
           sectionTag: finalSection,
           isPrimary: i === 0 ? quickIsPrimary : false,
+          slotNumber: assignedSlot,
           uploadDate: new Date().toISOString().split('T')[0],
         };
 
@@ -554,7 +557,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       content: post.content,
       imageUrl: post.imageUrl || '',
       galleryImages: post.galleryImages || [],
-      attachedDocuments: post.attachedDocuments || [],
+      attachedDocuments: sortAttachedDocsBySlot(post.attachedDocuments || []),
       readTime: post.readTime || '3 min read',
       badges: post.badges?.join(', ') || 'AUSTRALIA, VERIFIED',
       candidateName: post.candidateName || '',
@@ -591,10 +594,13 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       .filter(Boolean);
 
     const resolvedCategory = postForm.category || categories[0]?.mainTitle || 'Australia Work Permit';
-    const normalizedAttached = postForm.attachedDocuments.map((att) => ({
-      ...att,
-      sectionTag: att.sectionTag || resolvedCategory,
-    }));
+    const normalizedAttached = sortAttachedDocsBySlot(
+      postForm.attachedDocuments.map((att, idx) => ({
+        ...att,
+        slotNumber: normalizeSlotNumber(att.slotNumber) ?? idx + 1,
+        sectionTag: att.sectionTag || resolvedCategory,
+      }))
+    );
 
     const postData: AdminPost = {
       id: editingPostId || `post-au-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -663,13 +669,10 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     }
   };
 
-  // Document attachment handler
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const inputEl = e.currentTarget;
-    const files = inputEl.files;
-    if (!files || files.length === 0) return;
+  // Document attachment handler (Slot 1..10 aware)
+  const handleUploadToSlot = async (startSlotNumber: number, filesList: File[]) => {
+    if (!filesList || filesList.length === 0) return;
 
-    const filesList = Array.from(files) as File[];
     const newDocs: AttachedDoc[] = [];
     let lastError = '';
     const defaultSection =
@@ -678,10 +681,12 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
 
     setIsUploadingFiles(true);
     setFormUploadError(null);
-    showToast(`Uploading ${filesList.length} document(s)...`);
+    showToast(`Uploading ${filesList.length} document(s) to Slot ${String(startSlotNumber).padStart(2, '0')}...`);
 
     try {
-      for (const file of filesList) {
+      for (let idx = 0; idx < filesList.length; idx++) {
+        const file = filesList[idx];
+        const targetSlot = Math.max(1, Math.min(10, startSlotNumber + idx));
         const docType = inferDocumentType(file.name, file.type);
         try {
           const uploaded = await uploadBinaryDocument(file, docType, targetRef);
@@ -692,6 +697,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
             type: uploaded.type,
             dataUrl: uploaded.fileUrl,
             sectionTag: defaultSection,
+            slotNumber: targetSlot,
             uploadDate: new Date().toISOString().split('T')[0],
           });
         } catch (uploadErr: any) {
@@ -726,13 +732,18 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
         }
 
         setPostForm((prev) => {
-          const tagged = newDocs.map((d) => ({
-            ...d,
-            sectionTag: prev.category || categories[0]?.mainTitle || 'Australia Work Permit Documents',
-          }));
+          const sectionFallback =
+            prev.category || categories[0]?.mainTitle || 'Australia Work Permit Documents';
+          let updatedList = [...prev.attachedDocuments];
+          for (const nd of newDocs) {
+            updatedList = upsertAttachedDocInSlot(updatedList, {
+              ...nd,
+              sectionTag: nd.sectionTag || sectionFallback,
+            });
+          }
           return {
             ...prev,
-            attachedDocuments: [...prev.attachedDocuments, ...tagged],
+            attachedDocuments: sortAttachedDocsBySlot(updatedList),
           };
         });
         if (lastError) {
@@ -740,8 +751,8 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
         }
         showToast(
           editingPostId
-            ? `Added & saved ${newDocs.length} document(s) to database!`
-            : `Uploaded ${newDocs.length} document(s)! Click Publish Australia Post to save.`
+            ? `Saved ${newDocs.length} PDF(s) starting at Slot ${String(startSlotNumber).padStart(2, '0')}!`
+            : `Uploaded ${newDocs.length} PDF(s) to Slot ${String(startSlotNumber).padStart(2, '0')}! Click Publish Australia Post to save.`
         );
       } else if (lastError) {
         setFormUploadError(lastError);
@@ -753,7 +764,6 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       showToast(`Upload failed: ${msg}`);
     } finally {
       setIsUploadingFiles(false);
-      if (inputEl) inputEl.value = '';
     }
   };
 
@@ -763,6 +773,24 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       attachedDocuments: prev.attachedDocuments.filter((d) => d.id !== docId),
     }));
   };
+
+  const australiaSectionOptions: SectionOption[] = [
+    ...categories.map((cat) => ({
+      value: cat.mainTitle,
+      label: cat.mainTitle,
+    })),
+    { value: 'Work Permit Documents (ওয়ার্ক পারমিট)', label: 'Work Permit' },
+    { value: 'Job Acceptance Document (জব অ্যাকসেপ্টেন্স)', label: 'Job Acceptance' },
+    { value: 'Job Confirmation & Offer Letter (অফার লেটার)', label: 'Offer Letter' },
+    { value: 'Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)', label: 'Biometrics VFS' },
+    { value: 'Medical Examination (মেডিকেল রিপোর্ট)', label: 'Medical Report' },
+    { value: 'Insurance Documents (ইনস্যুরেন্স ডকুমেন্টস)', label: 'Insurance' },
+    { value: 'Plane Ticket Documents (প্লেন টিকেট)', label: 'Plane Ticket' },
+    { value: 'Visa Grant / Statutory Approval', label: 'Visa Grant' },
+    { value: 'Other Official Document (অন্যান্য নথি)', label: 'Other Document' },
+  ].filter(
+    (opt, idx, arr) => arr.findIndex((x) => x.value === opt.value) === idx
+  );
 
   // Gallery image upload
   const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1453,185 +1481,26 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
             </div>
           </div>
 
-          {/* Attach PDF / Documents upload */}
-          <div className="p-4 bg-[#141517] rounded-xl border border-[#282B33] space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <Paperclip className="w-4 h-4 text-blue-400" />
-                  Attach Official Documents (PDF বা ছবি ফাইল আপলোড)
-                </span>
-                <p className="text-[11px] text-gray-400">PDF, JPG, PNG ফাইলগুলো ক্লায়েন্টরা সরাসরি ডাউনলোড ও দেখতে পারবেন।</p>
-              </div>
-
-              <input
-                type="file"
-                ref={fileInputRef}
-                multiple
-                accept=".pdf,image/*"
-                onChange={handleFileUpload}
-                className="hidden"
-                id="au-doc-upload"
-              />
-              <button
-                type="button"
-                disabled={isUploadingFiles}
-                onClick={() => fileInputRef.current?.click()}
-                className={`px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
-                  isUploadingFiles ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
-                }`}
-              >
-                {isUploadingFiles ? (
-                  <>
-                    <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Uploading...</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload Files</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {isUploadingFiles && (
-              <div className="p-2.5 rounded-lg bg-blue-950/40 border border-blue-800/50 text-blue-200 text-xs flex items-center gap-2">
-                <RotateCcw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
-                <span>Uploading file(s)...</span>
-              </div>
-            )}
-
-            {formUploadError && (
-              <div className="p-3 rounded-lg bg-red-950/40 border border-red-800/60 text-red-200 text-xs space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                    <span className="break-words">{formUploadError}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setFormUploadError(null)}
-                    className="text-red-400 hover:text-white cursor-pointer shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {shouldOfferVerify(formUploadError) && (
-                  <button
-                    type="button"
-                    onClick={handleInlineVerify}
-                    disabled={isVerifyingInline}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>
-                      {isVerifyingInline
-                        ? 'Verifying...'
-                        : 'Verify Admin Email'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {postForm.attachedDocuments.length > 0 && (
-              <div className="space-y-1.5 pt-2">
-                {postForm.attachedDocuments.map((doc, idx) => (
-                  <div
-                    key={doc.id}
-                    className="flex flex-wrap items-center justify-between gap-2 bg-[#1E2026] px-3 py-2 rounded-lg text-xs border border-[#2B2F38]"
-                  >
-                    <div className="flex items-center gap-2 text-gray-200 truncate min-w-0 flex-1">
-                      <span className="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-mono text-[10px] font-bold shrink-0">
-                        PDF {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <File className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                      <span className="font-semibold truncate">{doc.name}</span>
-                      <span className="text-[10px] text-gray-400 shrink-0">({doc.size})</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <select
-                        value={doc.sectionTag || postForm.category || categories[0]?.mainTitle || 'Australia Work Permit Documents'}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setPostForm((prev) => ({
-                            ...prev,
-                            attachedDocuments: prev.attachedDocuments.map((d) =>
-                              d.id === doc.id ? { ...d, sectionTag: val } : d
-                            ),
-                          }));
-                        }}
-                        className="bg-[#121317] border border-[#2D313A] rounded px-2 py-1 text-[10px] text-amber-300 focus:outline-none max-w-[200px]"
-                      >
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={cat.mainTitle}>
-                            {cat.mainTitle}
-                          </option>
-                        ))}
-                        <option value="Work Permit Documents (ওয়ার্ক পারমিট)">Work Permit</option>
-                        <option value="Job Acceptance Document (জব অ্যাকসেপ্টেন্স)">Job Acceptance</option>
-                        <option value="Job Confirmation & Offer Letter (অফার লেটার)">Offer Letter</option>
-                        <option value="Biometrics & VFS Global (বায়োমেট্রিক ও ভিএফএস)">Biometrics VFS</option>
-                        <option value="Medical Examination (মেডিকেল রিপোর্ট)">Medical Report</option>
-                        <option value="Visa Grant / Statutory Approval">Visa Grant</option>
-                        <option value="Other Official Document (অন্যান্য নথি)">Other Document</option>
-                      </select>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => {
-                          setPostForm((prev) => {
-                            const arr = [...prev.attachedDocuments];
-                            if (idx <= 0) return prev;
-                            [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
-                            return { ...prev, attachedDocuments: arr };
-                          });
-                        }}
-                        className="p-1 rounded text-gray-400 hover:text-white hover:bg-[#252A36] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                        title="Move Up (সিরিয়াল উপরে)"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === postForm.attachedDocuments.length - 1}
-                        onClick={() => {
-                          setPostForm((prev) => {
-                            const arr = [...prev.attachedDocuments];
-                            if (idx >= arr.length - 1) return prev;
-                            [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
-                            return { ...prev, attachedDocuments: arr };
-                          });
-                        }}
-                        className="p-1 rounded text-gray-400 hover:text-white hover:bg-[#252A36] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                        title="Move Down (সিরিয়াল নিচে)"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                      {doc.dataUrl && doc.dataUrl !== '#' && (
-                        <button
-                          type="button"
-                          onClick={() => triggerBrowserFileAction(doc.dataUrl, doc.name, 'view')}
-                          className="p-1 rounded text-gray-400 hover:text-white hover:bg-[#252A36] cursor-pointer"
-                          title="View / Open PDF"
-                        >
-                          <File className="w-3.5 h-3.5 text-[#38bdf8]" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveDoc(doc.id)}
-                        className="text-red-400 hover:text-red-300 p-1 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Attach PDF / Documents upload (Numbered Slots 1–10) */}
+          <PdfSlotManager
+            attachedDocuments={postForm.attachedDocuments}
+            defaultSectionTag={
+              postForm.category || categories[0]?.mainTitle || 'Australia Work Permit Documents'
+            }
+            sectionOptions={australiaSectionOptions}
+            themeColor="blue"
+            isUploadingFiles={isUploadingFiles}
+            uploadError={formUploadError}
+            onClearUploadError={() => setFormUploadError(null)}
+            shouldOfferVerify={shouldOfferVerify(formUploadError)}
+            isVerifyingInline={isVerifyingInline}
+            onInlineVerify={handleInlineVerify}
+            onUploadToSlot={handleUploadToSlot}
+            onUpdateDocuments={(nextDocs) =>
+              setPostForm((prev) => ({ ...prev, attachedDocuments: nextDocs }))
+            }
+            onRemoveDoc={handleRemoveDoc}
+          />
 
           {formSaveError && (
             <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/50 text-xs text-red-200 space-y-2">
@@ -2086,6 +1955,50 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               )}
             </div>
 
+            {/* Slot 1 to 10 Selector */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-white flex items-center justify-between gap-2">
+                <span>Select Upload Slot (সিরিয়াল স্লট নির্বাচন করুন: Slot 1 to 10):</span>
+                <span className="text-[11px] font-mono text-blue-400">
+                  Selected: SLOT {String(quickSlotNumber).padStart(2, '0')}
+                </span>
+              </label>
+              <div className="grid grid-cols-5 gap-1.5">
+                {PDF_SLOT_NUMBERS.map((slotNum) => {
+                  const existingInSlot = (quickPdfPost.attachedDocuments || []).find(
+                    (d, idx) => (normalizeSlotNumber(d.slotNumber) ?? idx + 1) === slotNum
+                  );
+                  const isSelected = quickSlotNumber === slotNum;
+                  return (
+                    <button
+                      key={slotNum}
+                      type="button"
+                      onClick={() => setQuickSlotNumber(slotNum)}
+                      className={`py-2 px-1.5 rounded-lg border text-center transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-blue-600 text-white border-blue-400 shadow-md'
+                          : existingInSlot
+                          ? 'bg-[#1D2028] text-amber-300 border-amber-500/40 hover:border-amber-400'
+                          : 'bg-[#111316] text-gray-300 border-[#2D313A] hover:border-gray-500'
+                      }`}
+                      title={
+                        existingInSlot
+                          ? `Slot ${slotNum}: ${existingInSlot.name} (Replace)`
+                          : `Slot ${slotNum}: Empty`
+                      }
+                    >
+                      <span className="block font-mono text-[11px] font-black">
+                        Slot {String(slotNum).padStart(2, '0')}
+                      </span>
+                      <span className="block text-[9px] truncate opacity-85">
+                        {existingInSlot ? 'Filled' : 'Empty'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Set as Primary toggle */}
             <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#111316] border border-[#262A34] cursor-pointer hover:border-[#353A48] transition-colors">
               <input
@@ -2096,10 +2009,10 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               />
               <div className="text-xs">
                 <span className="font-bold text-white block">
-                  Set as Primary View (ওপরে মূল পিডিএফ হিসেবে সরাসরি দেখান)
+                  Set as Primary for This Section (এই সেকশনের প্রাইমারি পিডিএফ হিসেবে সেট করুন)
                 </span>
                 <span className="text-gray-400 text-[11px]">
-                  সার্চ রেজাল্টে সবার ওপরে এই পিডিএফটি পূর্ণ পর্দায় দেখাবে, বাকিগুলো নিচে ট্যাবে থাকবে।
+                  কাস্টমার এই সেকশনে সার্চ দিলে BHP অফিসিয়াল ডকুমেন্টের ঠিক পরেই এটি প্রথমে শো করবে; বাকিগুলো ১–১০ স্লট সিরিয়াল অনুযায়ী দেখাবে।
                 </span>
               </div>
             </label>
@@ -2141,7 +2054,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                     Click to browse PDF files from your computer or phone
                   </p>
                   <p className="text-[11px] text-gray-400 mt-0.5">
-                    Supports high-resolution scanned PDFs, multi-page dossiers (up to 8 files)
+                    Supports high-resolution scanned PDFs, multi-page dossiers (up to 10 slots — Slot 1–10)
                   </p>
                 </div>
               </div>

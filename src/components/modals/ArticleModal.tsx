@@ -22,6 +22,8 @@ import { NewsItem, AdminPost } from '../../types';
 import { getStoredAdminPosts } from '../../utils/postsStorage';
 import { FullPdfDocumentViewer, postToUnifiedDoc } from '../FullPdfDocumentViewer';
 import { PdfCanvasRenderer } from '../PdfCanvasRenderer';
+import { PinchZoomSurface } from '../PinchZoomSurface';
+import { sortAttachedDocsBySlot } from '../../utils/attachedDocSorting';
 
 interface ArticleModalProps {
   article: NewsItem | null;
@@ -103,7 +105,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({ article, onClose }) 
         matchingPost.visaSubclass)
   );
 
-  const attachedDocs = matchingPost?.attachedDocuments || [];
+  const attachedDocs = sortAttachedDocsBySlot(matchingPost?.attachedDocuments || []);
   const galleryImages = matchingPost?.galleryImages || [];
 
   return (
@@ -351,13 +353,15 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({ article, onClose }) 
                             />
                           </div>
                         ) : (
-                          <div className="w-full flex items-center justify-center bg-black/40 rounded-lg p-2 border border-[#252830]">
+                          <PinchZoomSurface className="w-full flex items-center justify-center bg-black/40 rounded-lg p-2 border border-[#252830]">
                             <img
                               src={doc.dataUrl}
                               alt={doc.name}
-                              className="max-h-[750px] w-auto object-contain rounded"
+                              draggable={false}
+                              onContextMenu={(e) => e.preventDefault()}
+                              className="max-h-[750px] w-auto object-contain rounded pointer-events-none select-none"
                             />
-                          </div>
+                          </PinchZoomSurface>
                         )}
                       </div>
                     </div>
