@@ -72,22 +72,22 @@ export const VerificationSearch: React.FC<VerificationSearchProps> = ({
       case 'idNumber':
         return profile.edNumber;
       case 'verificationIdNo':
-        return profile.verificationIdNo || 'VRF-99420-AU';
+        return profile.verificationIdNo || '';
       case 'transitionIdNo':
-        return profile.transitionIdNo || 'VFS-TRN-882190';
+        return profile.transitionIdNo || '';
       case 'referenceNo':
       case 'visaAckRefNo':
         return profile.referenceNumber;
       case 'visaGrantedIdNo':
         return profile.visaGrantNumber || profile.documentNumber;
       case 'insuranceNo':
-        return profile.insuranceNo || 'BUPA-OVHC-7741029';
+        return profile.insuranceNo || '';
       case 'passengerName':
         return profile.fullName;
       case 'cardNo':
-        return profile.immiCardNo || 'IMMI-CARD-492019';
+        return profile.immiCardNo || '';
       case 'subclassVisaNo':
-        return profile.visaSubclass.includes('482') ? '482' : '186';
+        return profile.visaSubclass || '';
       default:
         return profile.referenceNumber;
     }
@@ -251,9 +251,11 @@ export const VerificationSearch: React.FC<VerificationSearchProps> = ({
               <span>
                 Enter the official <strong className="text-gray-800">{activeItem.fieldLabel}</strong> to fetch verified records.
               </span>
-              <span className="font-mono text-[11px] text-[#002B49] bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
-                Sample: {activeItem.sampleValue}
-              </span>
+              {activeItem.sampleValue ? (
+                <span className="font-mono text-[11px] text-[#002B49] bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
+                  Ref: {activeItem.sampleValue}
+                </span>
+              ) : null}
             </div>
           </div>
 

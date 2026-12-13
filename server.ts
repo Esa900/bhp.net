@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -24,8 +25,309 @@ const JOB_CATEGORIES_FILE = path.join(DATA_DIR, 'job_categories.json');
 const JOB_REQUIREMENTS_FILE = path.join(DATA_DIR, 'job_requirements.json');
 const JOB_APPLICATIONS_FILE = path.join(DATA_DIR, 'job_applications.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin_auth.json');
 const APP_CONFIG_FILE = path.join(DATA_DIR, 'app_config.json');
 const DELETED_IDS_FILE = path.join(DATA_DIR, 'deleted_ids.json');
+
+const USER_COOKIE_NAME = 'bhp_session';
+const ADMIN_COOKIE_NAME = 'bhp_admin_session';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const INITIAL_ADMIN_HASH =
+  'scrypt$cc9a7230676353d65e41a5378b83358e$f3cd73385e75fbd2b49ca4f415f436b02565e12f77a1332306a7060463b01dc100b06b91abb88adf0c0291d108cd10510a4cbba6fe272edf2bf90f3ee5d704ac';
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifyPassword(password: string, storedHash?: string): boolean {
+  if (!password || !storedHash || typeof storedHash !== 'string') return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, originalHex] = parts;
+  if (!salt || !originalHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const original = Buffer.from(originalHex, 'hex');
+    if (derived.length !== original.length) return false;
+    return crypto.timingSafeEqual(derived, original);
+  } catch {
+    return false;
+  }
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function parseCookies(req: Request): Record<string, string> {
+  const header = req.headers.cookie;
+  const result: Record<string, string> = {};
+  if (!header) return result;
+  header.split(';').forEach((part) => {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) return;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+  });
+  return result;
+}
+
+function buildCookieString(req: Request, name: string, value: string, maxAgeSeconds: number): string {
+  const protoHeader = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  const isHttps = req.secure || protoHeader.includes('https');
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    'HttpOnly',
+    'Path=/',
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (isHttps) {
+    parts.push('SameSite=None', 'Secure', 'Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+}
+
+function setAuthCookie(req: Request, res: Response, name: string, token: string, maxAgeSeconds = 604800) {
+  res.append('Set-Cookie', buildCookieString(req, name, token, maxAgeSeconds));
+}
+
+function clearAuthCookie(req: Request, res: Response, name: string) {
+  res.append('Set-Cookie', buildCookieString(req, name, '', 0));
+}
+
+function isSameOriginSafe(req: Request): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  if (!host) return true;
+  try {
+    const parsed = new URL(origin);
+    return parsed.host.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
+interface StoredUser {
+  id: string;
+  username: string;
+  email: string;
+  fullName?: string;
+  role: 'admin' | 'user' | 'employee';
+  passwordHash: string;
+  provider?: 'local' | 'google';
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+interface SessionRecord {
+  tokenHash: string;
+  kind: 'user' | 'admin';
+  userId: string;
+  role: string;
+  expiresAt: number;
+  createdAt: number;
+}
+
+function sanitizeUser(u: StoredUser) {
+  return {
+    id: u.id,
+    username: u.username,
+    email: u.email,
+    fullName: u.fullName || u.username,
+    role: u.role || 'user',
+    createdAt: u.createdAt,
+    lastLoginAt: u.lastLoginAt,
+    hasPassword: Boolean(u.passwordHash),
+  };
+}
+
+function loadUsersStore(): StoredUser[] {
+  const raw = readJsonFile<any[]>(USERS_FILE, []);
+  let migrated = false;
+  const normalized: StoredUser[] = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
+    if (!item || !item.id || !item.username) continue;
+    let passwordHash = typeof item.passwordHash === 'string' ? item.passwordHash : '';
+    if (!passwordHash && typeof item.password === 'string' && item.password.length > 0) {
+      passwordHash = hashPassword(item.password);
+      migrated = true;
+    }
+    if (!passwordHash) {
+      passwordHash = hashPassword(crypto.randomBytes(16).toString('hex'));
+      migrated = true;
+    }
+    if ('password' in item) {
+      migrated = true;
+    }
+    normalized.push({
+      id: String(item.id),
+      username: String(item.username),
+      email: String(item.email || `${String(item.username).toLowerCase()}@bhp.com`).toLowerCase(),
+      fullName: String(item.fullName || item.username),
+      role: item.role === 'admin' || item.role === 'employee' ? item.role : 'user',
+      passwordHash,
+      provider: item.provider === 'google' ? 'google' : 'local',
+      createdAt: item.createdAt || new Date().toISOString(),
+      lastLoginAt: item.lastLoginAt,
+    });
+  }
+  if (migrated) {
+    writeJsonFile(USERS_FILE, normalized);
+  }
+  return normalized;
+}
+
+function loadSessionsStore(): SessionRecord[] {
+  const now = Date.now();
+  const raw = readJsonFile<SessionRecord[]>(SESSIONS_FILE, []);
+  const active = (Array.isArray(raw) ? raw : []).filter(
+    (s) => s && typeof s.tokenHash === 'string' && typeof s.expiresAt === 'number' && s.expiresAt > now
+  );
+  if (active.length !== (Array.isArray(raw) ? raw.length : 0)) {
+    writeJsonFile(SESSIONS_FILE, active);
+  }
+  return active;
+}
+
+function createServerSession(kind: 'user' | 'admin', userId: string, role: string): string {
+  const token = crypto.randomBytes(32).toString('hex');
+  const now = Date.now();
+  const sessions = loadSessionsStore();
+  sessions.push({
+    tokenHash: sha256Hex(token),
+    kind,
+    userId,
+    role,
+    createdAt: now,
+    expiresAt: now + SESSION_TTL_MS,
+  });
+  writeJsonFile(SESSIONS_FILE, sessions.slice(-500));
+  return token;
+}
+
+function extractRawToken(req: Request, kind: 'user' | 'admin'): string {
+  if (kind === 'admin') {
+    const adminHeader = String(req.headers['x-admin-authorization'] || '');
+    if (adminHeader.toLowerCase().startsWith('bearer ')) {
+      return adminHeader.slice(7).trim();
+    }
+    const cookies = parseCookies(req);
+    return cookies[ADMIN_COOKIE_NAME] || '';
+  }
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  const cookies = parseCookies(req);
+  return cookies[USER_COOKIE_NAME] || '';
+}
+
+function getActiveSession(req: Request, kind: 'user' | 'admin'): SessionRecord | null {
+  const token = extractRawToken(req, kind);
+  if (!token) return null;
+  const tokenHash = sha256Hex(token);
+  const sessions = loadSessionsStore();
+  return sessions.find((s) => s.kind === kind && s.tokenHash === tokenHash && s.expiresAt > Date.now()) || null;
+}
+
+function revokeToken(req: Request, kind: 'user' | 'admin') {
+  const token = extractRawToken(req, kind);
+  if (!token) return;
+  const tokenHash = sha256Hex(token);
+  const sessions = loadSessionsStore();
+  const next = sessions.filter((s) => !(s.kind === kind && s.tokenHash === tokenHash));
+  if (next.length !== sessions.length) {
+    writeJsonFile(SESSIONS_FILE, next);
+  }
+}
+
+function revokeAllUserSessions(userId: string) {
+  const sessions = loadSessionsStore();
+  const next = sessions.filter((s) => !(s.kind === 'user' && s.userId === userId));
+  if (next.length !== sessions.length) {
+    writeJsonFile(SESSIONS_FILE, next);
+  }
+}
+
+function loadFirebaseAppletConfig(): { apiKey?: string; projectId?: string; firestoreDatabaseId?: string } {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      return JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; email: string; emailVerified: boolean; displayName: string } | null> {
+  if (!idToken) return null;
+  const fbCfg = loadFirebaseAppletConfig();
+  const apiKey = process.env.FIREBASE_WEB_API_KEY || fbCfg.apiKey;
+  if (!apiKey) return null;
+  try {
+    const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    const fbUser = Array.isArray(data?.users) ? data.users[0] : null;
+    if (!fbUser || !fbUser.localId || !fbUser.email) return null;
+    return {
+      uid: String(fbUser.localId),
+      email: String(fbUser.email).toLowerCase(),
+      emailVerified: Boolean(fbUser.emailVerified),
+      displayName: String(fbUser.displayName || fbUser.email.split('@')[0]),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyFirebaseAdminDocExists(uid: string, idToken: string): Promise<boolean> {
+  const fbCfg = loadFirebaseAppletConfig();
+  const projectId = fbCfg.projectId;
+  const dbId = fbCfg.firestoreDatabaseId || '(default)';
+  if (!projectId || !uid || !idToken) return false;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/admins/${encodeURIComponent(uid)}`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function getAdminPasswordHash(): string {
+  const envPass = process.env.ADMIN_PANEL_PASSWORD;
+  if (envPass && envPass.trim()) {
+    return hashPassword(envPass.trim());
+  }
+  const stored = readJsonFile<{ passwordHash?: string }>(ADMIN_AUTH_FILE, {});
+  if (stored?.passwordHash && stored.passwordHash.startsWith('scrypt$')) {
+    return stored.passwordHash;
+  }
+  writeJsonFile(ADMIN_AUTH_FILE, { passwordHash: INITIAL_ADMIN_HASH, updatedAt: new Date().toISOString() });
+  return INITIAL_ADMIN_HASH;
+}
 
 interface DeletedIdsStore {
   posts: string[];
@@ -46,7 +348,7 @@ function recordDeletedIds(type: 'posts' | 'canada' | 'attachments', ids: string[
   if (!ids || ids.length === 0) return;
   const current = getDeletedIds();
   const nextSet = new Set([...current[type], ...ids.filter(Boolean)]);
-  current[type] = Array.from(nextSet).slice(-1000);
+  current[type] = Array.from(nextSet).slice(-5000);
   writeJsonFile(DELETED_IDS_FILE, current);
 }
 
@@ -57,6 +359,13 @@ function clearDeletedId(type: 'posts' | 'canada' | 'attachments', id?: string) {
     current[type] = current[type].filter((item) => item !== id);
     writeJsonFile(DELETED_IDS_FILE, current);
   }
+}
+
+function filterOutDeleted<T extends { id?: string }>(list: T[] = [], deletedList: string[] = []): T[] {
+  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(deletedList) || deletedList.length === 0) return list;
+  const delSet = new Set(deletedList);
+  return list.filter((item) => item && (!item.id || !delSet.has(item.id)));
 }
 
 function getAttachmentSignatureKeys(att: any): string[] {
@@ -314,46 +623,6 @@ const INITIAL_CANADA_DOCUMENTS = [
       },
     ],
   },
-  {
-    id: 'ca-doc-5',
-    categoryType: 'work-permit-pending',
-    mainTitle: 'Work Permit Documents Pending',
-    subMenu: 'Work Permit Documents Pending See',
-    referenceNo: 'WPD-CAN-55102',
-    candidateName: 'Kazi Farhan Ahmed',
-    passportNumber: 'B77410299',
-    nationality: 'Bangladeshi',
-    dateOfBirth: '1993-07-28',
-    jobTitle: 'Commercial Transport Driver',
-    employerName: 'Trans-Canada Logistics Group',
-    workLocation: 'Calgary, Alberta, Canada',
-    hourlyWageOrSalary: '$36.50 CAD / hr',
-    workingHours: '44 hrs / week',
-    status: 'Pending',
-    issueDate: '2026-03-02',
-    expiryDate: '2028-03-01',
-    officialDocNumber: 'WP-IRCC-55102',
-    lmiaNumber: 'LMIA-AB-771204',
-    notes: 'Final statutory work permit issuance under processing by IRCC Edmonton processing centre.',
-    createdAt: '2026-03-02T16:20:00.000Z',
-    tinOrRef: 'WPD-CAN-55102',
-    idNumber: 'WPD-CAN-55102',
-    verificationIdNo: 'VRF-CAN-55102',
-    documentFileName: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER.pdf',
-    documentFileUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-    attachedDocuments: [
-      {
-        id: 'att-ca-wpd55102-pdf',
-        name: 'Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER.pdf',
-        size: '737 KB',
-        type: 'pdf',
-        dataUrl: '/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf',
-        sectionTag: 'Work Permit Documents (ওয়ার্ক পারমিট)',
-        isPrimary: true,
-        uploadDate: '2026-03-02',
-      },
-    ],
-  },
 ];
 
 const INITIAL_CANADA_MENU_ITEMS = [
@@ -363,8 +632,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Employment Application Document See',
     fieldLabel: 'TIN / Reference Number',
     searchFieldKey: 'tinOrRef',
-    placeholder: 'Enter TIN (e.g. TIN-CA-782190) or Reference Number (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter official TIN or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify official Canada Employment Application and Tax File Identification authorization.',
   },
   {
@@ -373,8 +642,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Offer Letter of Employment See',
     fieldLabel: 'ID Number',
     searchFieldKey: 'idNumber',
-    placeholder: 'Enter ID Number (e.g. CA-ED-88412)...',
-    samplePlaceholder: 'CA-ED-88412',
+    placeholder: 'Enter official ID Number...',
+    samplePlaceholder: '',
     description: 'Search official Canadian employer offer letter, compensation schedule, and LMIA approval details.',
   },
   {
@@ -383,8 +652,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Job Confirmation Pending See',
     fieldLabel: 'Verification ID No',
     searchFieldKey: 'verificationIdNo',
-    placeholder: 'Enter Verification ID No (e.g. VRF-CAN-99420)...',
-    samplePlaceholder: 'VRF-CAN-99420',
+    placeholder: 'Enter official Verification ID No...',
+    samplePlaceholder: '',
     description: 'Verify statutory Job Confirmation and Canadian employer sponsorship confirmation certificate.',
   },
   {
@@ -393,8 +662,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Biometric Received Paper of VFS Global Document Pending See',
     fieldLabel: 'Transition ID No',
     searchFieldKey: 'transitionIdNo',
-    placeholder: 'Enter Transition ID No (e.g. VFS-CAN-882190)...',
-    samplePlaceholder: 'VFS-CAN-882190',
+    placeholder: 'Enter official Transition ID No...',
+    samplePlaceholder: '',
     description: 'Confirm VFS Global biometric enrollment collection, facial capture and transition tracking dispatch.',
   },
   {
@@ -403,8 +672,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Work Permit Documents Pending See',
     fieldLabel: 'Reference No',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Reference No (e.g. WPD-CAN-55102)...',
-    samplePlaceholder: 'WPD-CAN-55102',
+    placeholder: 'Enter official Reference Number...',
+    samplePlaceholder: '',
     description: 'Immigration, Refugees and Citizenship Canada (IRCC) work permit status and temporary resident visa verification.',
   },
   {
@@ -413,8 +682,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'LMIA Documents See',
     fieldLabel: 'LMIA / Reference Number',
     searchFieldKey: 'lmiaNumber',
-    placeholder: 'Enter LMIA or Reference No (e.g. LMIA-CA-56RU55)...',
-    samplePlaceholder: 'LMIA-CA-56RU55',
+    placeholder: 'Enter official LMIA or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify official Labour Market Impact Assessment (LMIA) approval and employer authorization documents.',
   },
   {
@@ -423,8 +692,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Use of Representative Documents See',
     fieldLabel: 'Reference / Application No',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Reference No (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter official Reference or Application Number...',
+    samplePlaceholder: '',
     description: 'Verify official IRCC Use of a Representative (IMM 5476) authorization and filing documents.',
   },
   {
@@ -433,8 +702,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Family Information Documents See',
     fieldLabel: 'Reference / ID Number',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Reference No (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter official Reference or ID Number...',
+    samplePlaceholder: '',
     description: 'Verify official IRCC Family Information (IMM 5645 / IMM 5707) declarations and supporting records.',
   },
   {
@@ -443,8 +712,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Insurance Documents See',
     fieldLabel: 'Policy / Reference Number',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Insurance Policy or Reference No (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter Insurance Policy or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify official Canadian travel, medical, and employment insurance coverage certificates.',
   },
   {
@@ -453,8 +722,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Plane Ticket Documents See',
     fieldLabel: 'Ticket / Reference Number',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Ticket PNR or Reference No (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter Ticket PNR or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify confirmed flight itinerary, e-ticket booking reference, and departure schedule documents.',
   },
   {
@@ -463,8 +732,8 @@ const INITIAL_CANADA_MENU_ITEMS = [
     subMenu: 'Visa Documents See',
     fieldLabel: 'Visa / Reference Number',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Visa or Reference No (e.g. EGP56RU55H)...',
-    samplePlaceholder: 'EGP56RU55H',
+    placeholder: 'Enter Visa or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify issued Canada Temporary Resident Visa (TRV), visa approval letter, and IRCC clearance documents.',
   },
 ];
@@ -477,9 +746,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Employment Application Document See',
     fieldLabel: 'TIN / Reference Number',
     fieldKey: 'tinOrRef',
-    placeholder: 'Enter TIN (e.g. 782 190 442) or Reference Number (e.g. REF-928410)...',
+    placeholder: 'Enter official TIN or Reference Number...',
     documentType: 'application-form',
-    sampleValue: 'REF-928410',
+    sampleValue: '',
     description: 'Verify official Employment Application and Tax File Identification with Commonwealth Department of Home Affairs.',
     badge: 'TIN & Reference Verified',
     category: 'Work Permit',
@@ -490,9 +759,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Job Acceptance See',
     fieldLabel: 'Reference / ID Number',
     fieldKey: 'acceptanceRefNo',
-    placeholder: 'Enter Reference No (e.g. REF-928410) or ID Number (e.g. ED-78412-WA)...',
+    placeholder: 'Enter official Reference No or ID Number...',
     documentType: 'job-acceptance',
-    sampleValue: 'REF-928410',
+    sampleValue: '',
     description: 'Verify formal Job Acceptance endorsement, signed candidate consent, and BHP nomination status.',
     badge: 'Job Acceptance Verified',
     category: 'Employment',
@@ -503,9 +772,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Offer Letter of Employment See',
     fieldLabel: 'ID Number',
     fieldKey: 'idNumber',
-    placeholder: 'Enter ID Number (e.g. ED-78412-WA or GBR5829104)...',
+    placeholder: 'Enter official ID Number or Passport Number...',
     documentType: 'employment-offer',
-    sampleValue: 'ED-78412-WA',
+    sampleValue: '',
     description: 'Search official corporate employment agreement, remuneration schedule, and FIFO work allowances.',
     badge: 'Employer Declaration ID',
     category: 'Employment',
@@ -516,9 +785,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Job Confirmation Pending See',
     fieldLabel: 'Verification ID No',
     fieldKey: 'verificationIdNo',
-    placeholder: 'Enter Verification ID No (e.g. VRF-99420-AU)...',
+    placeholder: 'Enter official Verification ID No...',
     documentType: 'job-confirmation',
-    sampleValue: 'VRF-99420-AU',
+    sampleValue: '',
     description: 'Access Department of Home Affairs and nominating sponsor validated Job Confirmation certificate.',
     badge: 'Sponsorship Verified',
     category: 'Employment',
@@ -529,9 +798,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Biometric Received Paper of VFS Global Document Pending See',
     fieldLabel: 'Transition ID No',
     fieldKey: 'transitionIdNo',
-    placeholder: 'Enter Transition ID No (e.g. VFS-TRN-882190)...',
+    placeholder: 'Enter official Transition ID No...',
     documentType: 'biometric-receipt',
-    sampleValue: 'VFS-TRN-882190',
+    sampleValue: '',
     description: 'Track official biometric data collection dispatch and identity transmission receipt.',
     badge: 'VFS Biometrics Registered',
     category: 'Biometrics',
@@ -542,9 +811,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Work Permit Documents Pending See',
     fieldLabel: 'Reference No',
     fieldKey: 'referenceNo',
-    placeholder: 'Enter Reference No (e.g. REF-928410)...',
+    placeholder: 'Enter official Reference Number...',
     documentType: 'work-permit',
-    sampleValue: 'REF-928410',
+    sampleValue: '',
     description: 'Verify Australian Department of Home Affairs Subclass 482 / 186 work authorization validity.',
     badge: 'Commonwealth Visa Status',
     category: 'Immigration',
@@ -555,9 +824,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Work Permit Documents Issued See',
     fieldLabel: 'Visa Grant Number',
     fieldKey: 'visaGrantNumber',
-    placeholder: 'Enter Visa Grant Number (e.g. 0982147612984)...',
+    placeholder: 'Enter official Visa Grant Number...',
     documentType: 'work-permit',
-    sampleValue: '0982147612984',
+    sampleValue: '',
     description: 'Verify issued work permits, ANZSCO nominated code authorizations, and employer compliance certificates.',
     badge: 'Visa Grant Verified',
     category: 'Immigration',
@@ -568,9 +837,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Medical Report Verified See',
     fieldLabel: 'HAP ID / Medical Clearance No',
     fieldKey: 'hapId',
-    placeholder: 'Enter HAP ID (e.g. HAP-8849201)...',
+    placeholder: 'Enter official HAP ID or Medical Clearance No...',
     documentType: 'medical-clearance',
-    sampleValue: 'HAP-8849201',
+    sampleValue: '',
     description: 'Statutory health and fitness verification conducted by accredited Commonwealth medical panels.',
     badge: 'Fit for Remote Mining',
     category: 'Health',
@@ -581,9 +850,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Health Insurance Certificate See',
     fieldLabel: 'Insurance Policy Number',
     fieldKey: 'insuranceNo',
-    placeholder: 'Enter Insurance Policy No (e.g. BUPA-OVHC-7741029)...',
+    placeholder: 'Enter Insurance Policy Number...',
     documentType: 'insurance-certificate',
-    sampleValue: 'BUPA-OVHC-7741029',
+    sampleValue: '',
     description: 'Mandatory 8501 condition compliant private health insurance certificate covering emergency medical care and evacuation.',
     badge: 'Condition 8501 Compliant',
     category: 'Insurance',
@@ -594,9 +863,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'ImmiCard Electronic Record See',
     fieldLabel: 'ImmiCard Number',
     fieldKey: 'immiCardNo',
-    placeholder: 'Enter ImmiCard No (e.g. IMMI-CARD-492019)...',
+    placeholder: 'Enter official ImmiCard Number...',
     documentType: 'immicard-record',
-    sampleValue: 'IMMI-CARD-492019',
+    sampleValue: '',
     description: 'Department of Home Affairs issued electronic identity evidence facilitating Australian government and banking verification.',
     badge: 'VEVO Synced Identity',
     category: 'Identity',
@@ -607,9 +876,9 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Flight Booking E-Ticket See',
     fieldLabel: 'Ticket / Booking Reference (PNR)',
     fieldKey: 'ticketNumber',
-    placeholder: 'Enter Airline Ticket No (e.g. QF-948201)...',
+    placeholder: 'Enter Airline Ticket or Booking Reference...',
     documentType: 'flight-ticket',
-    sampleValue: 'QF-948201',
+    sampleValue: '',
     description: 'Confirmed international transit itinerary and FIFO site transfer scheduling issued by BHP Travel Desk.',
     badge: 'Mobilisation Scheduled',
     category: 'Logistics',
@@ -620,65 +889,12 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Australia Visas Documents See',
     fieldLabel: 'Passport / Reference Number',
     fieldKey: 'passportOrRef',
-    placeholder: 'Enter Passport Number (e.g. GBR5829104) or Reference Number...',
+    placeholder: 'Enter Passport Number or Reference Number...',
     documentType: 'work-permit',
-    sampleValue: 'GBR5829104',
+    sampleValue: '',
     description: 'Search Commonwealth visa records, grant notifications, and VEVO authorization clearances.',
     badge: 'VEVO Direct Lookup',
     category: 'Visa Search',
-  },
-];
-
-// Fallback Commonwealth portal records for cross-device searches
-const SAMPLE_PORTAL_RECORDS = [
-  {
-    id: 'prof-1',
-    referenceNumber: 'REF-928410',
-    edNumber: 'ED-78412-WA',
-    fullName: 'Marcus Sterling',
-    nationality: 'United Kingdom',
-    documentNumber: 'GBR5829104',
-    dateOfBirth: '14 May 1988',
-    visaSubclass: 'Subclass 482 (Temporary Skill Shortage - Medium-term Stream)',
-    nominatedOccupation: 'Mining Operations Engineer',
-    sponsorName: 'BHP Group Limited / Western Australia Iron Ore Pty Ltd',
-    workLocation: 'Pilbara Operations, Newman Hub, Western Australia',
-    status: 'VERIFIED_ACTIVE',
-    verificationIdNo: 'VRF-99420-AU',
-    transitionIdNo: 'VFS-TRN-882190',
-    insuranceNo: 'BUPA-OVHC-7741029',
-    immiCardNo: 'IMMI-CARD-492019',
-    ticketNumber: 'QF-948201',
-  },
-  {
-    id: 'prof-2',
-    referenceNumber: 'REF-663201',
-    edNumber: 'ED-55104-QLD',
-    fullName: 'Dr. Ananya Sharma',
-    nationality: 'India',
-    documentNumber: 'IND9021482',
-    dateOfBirth: '08 Aug 1991',
-    visaSubclass: 'Subclass 186 (Employer Nomination Scheme - Direct Entry)',
-    nominatedOccupation: 'Materials & Metallurgical Research Specialist',
-    sponsorName: 'BHP Mitsubishi Alliance (BMA) Queensland Coal Operations',
-    workLocation: 'Brisbane Technology Centre & Bowen Basin, Queensland',
-    status: 'VERIFIED_ACTIVE',
-    verificationIdNo: 'VRF-55104-AU',
-  },
-  {
-    id: 'prof-3',
-    referenceNumber: 'REF-114920',
-    edNumber: 'ED-11492-VIC',
-    fullName: 'Kasper Lindqvist',
-    nationality: 'Sweden',
-    documentNumber: 'SWE4412095',
-    dateOfBirth: '29 Nov 1985',
-    visaSubclass: 'Subclass 482 (Temporary Skill Shortage - Labour Agreement Stream)',
-    nominatedOccupation: 'Senior Geotechnical & Mine Safety Assessor',
-    sponsorName: 'BHP Group Limited - Olympic Dam Division',
-    workLocation: 'Olympic Dam Underground Mine, Roxby Downs, South Australia',
-    status: 'VERIFIED_ACTIVE',
-    verificationIdNo: 'VRF-11492-AU',
   },
 ];
 
@@ -794,13 +1010,16 @@ function processBase64InDoc(doc: any) {
 
 // Auto-seed files ONLY on initial boot when JSON files do not exist yet (never resurrect deleted records!)
 function seedServerStorageIfEmpty() {
+  const deleted = getDeletedIds();
   if (!fs.existsSync(POSTS_FILE)) {
-    writeJsonFile(POSTS_FILE, INITIAL_DEFAULT_POSTS);
+    const initialPosts = filterOutDeleted(INITIAL_DEFAULT_POSTS, deleted.posts);
+    writeJsonFile(POSTS_FILE, initialPosts);
     console.log('[Server Storage] Seeded posts.json with initial records');
   }
 
   if (!fs.existsSync(CANADA_DOCS_FILE)) {
-    writeJsonFile(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
+    const initialCa = filterOutDeleted(INITIAL_CANADA_DOCUMENTS, deleted.canada);
+    writeJsonFile(CANADA_DOCS_FILE, initialCa);
     console.log('[Server Storage] Seeded canada_documents.json with initial records');
   }
 
@@ -849,16 +1068,27 @@ function mergeAttachedDocsLists(serverAtt: any[] = [], incomingAtt: any[] = [], 
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
 
   // Allow up to 60MB for posts containing attached documents / scanned PDFs
   app.use(express.json({ limit: '60mb' }));
   app.use(express.urlencoded({ extended: true, limit: '60mb' }));
 
-  // CORS headers & no-cache for APIs for multi-device cross-origin support
+  // CORS headers (credentials-safe) & no-cache for APIs
   app.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
+    const reqOrigin = req.headers.origin;
+    if (reqOrigin) {
+      res.header('Access-Control-Allow-Origin', reqOrigin);
+      res.header('Access-Control-Allow-Credentials', 'true');
+      res.header('Vary', 'Origin');
+    } else {
+      res.header('Access-Control-Allow-Origin', '*');
+    }
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    res.header(
+      'Access-Control-Allow-Headers',
+      'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Admin-Authorization'
+    );
     if (req.path.startsWith('/api/')) {
       res.header('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.header('Pragma', 'no-cache');
@@ -967,8 +1197,8 @@ async function startServer() {
   // API: AUSTRALIA POSTS (Atomic upsert + Merge-safe multi-device persistence)
   // =========================================================================
   app.get('/api/posts', (_req: Request, res: Response) => {
-    const posts = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
     const deleted = getDeletedIds();
+    const posts = filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, []), deleted.posts);
     res.json({ success: true, posts, deletedIds: deleted.posts });
   });
 
@@ -985,7 +1215,7 @@ async function startServer() {
     };
     clearDeletedId('posts', processed.id);
 
-    const existingPosts = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
+    const existingPosts = readJsonFile<any[]>(POSTS_FILE, []);
     const prevPost = existingPosts.find((p) => p.id === processed.id);
 
     // Detect any attachedDocuments that the admin explicitly removed
@@ -1023,23 +1253,25 @@ async function startServer() {
       console.warn('Cross sync from post upsert error:', e);
     }
 
-    const latestPosts = readJsonFile<any[]>(POSTS_FILE, updatedPosts);
-    res.json({ success: saved, post: processed, posts: latestPosts });
+    const deleted = getDeletedIds();
+    const latestPosts = filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, updatedPosts), deleted.posts);
+    res.json({ success: saved, post: processed, posts: latestPosts, deletedIds: deleted.posts });
   });
 
   // Delete a single Australia post safely across all devices
   app.delete('/api/posts/:id', (req: Request, res: Response) => {
     const targetId = req.params.id;
-    const existingPosts = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
-    const filtered = existingPosts.filter((p) => p.id !== targetId);
+    const existingPosts = readJsonFile<any[]>(POSTS_FILE, []);
     recordDeletedIds('posts', [targetId]);
+    const deleted = getDeletedIds();
+    const filtered = filterOutDeleted(existingPosts.filter((p) => p.id !== targetId), deleted.posts);
     const saved = writeJsonFile(POSTS_FILE, filtered);
-    res.json({ success: saved, posts: filtered, deletedIds: getDeletedIds().posts });
+    res.json({ success: saved, posts: filtered, deletedIds: deleted.posts });
   });
 
   // Delete all Australia posts explicitly
   app.post('/api/posts/delete-all', (_req: Request, res: Response) => {
-    const existingPosts = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
+    const existingPosts = readJsonFile<any[]>(POSTS_FILE, []);
     recordDeletedIds('posts', existingPosts.map((p) => p.id).filter(Boolean));
     const saved = writeJsonFile(POSTS_FILE, []);
     res.json({ success: saved, posts: [], deletedIds: getDeletedIds().posts });
@@ -1057,9 +1289,20 @@ async function startServer() {
 
     let finalPosts: any[];
     if (forceReplace) {
+      const existingBefore = readJsonFile<any[]>(POSTS_FILE, []);
+      const incomingIds = new Set(incoming.map((p) => p?.id).filter(Boolean));
+      const omittedIds = existingBefore
+        .map((p) => p?.id)
+        .filter((id) => Boolean(id) && !incomingIds.has(id));
+      if (omittedIds.length > 0) {
+        recordDeletedIds('posts', omittedIds);
+      }
+      incoming.forEach((p) => {
+        if (p?.id) clearDeletedId('posts', p.id);
+      });
       finalPosts = incoming;
     } else {
-      const existing = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
+      const existing = readJsonFile<any[]>(POSTS_FILE, []);
       const deleted = getDeletedIds();
       const deletedSet = new Set(deleted.posts);
       const mergedMap = new Map<string, any>();
@@ -1111,15 +1354,21 @@ async function startServer() {
       console.warn('Cross sync from posts error:', e);
     }
 
-    res.json({ success: saved, count: finalPosts.length, posts: readJsonFile<any[]>(POSTS_FILE, finalPosts) });
+    const deletedNow = getDeletedIds();
+    res.json({
+      success: saved,
+      count: finalPosts.length,
+      posts: filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, finalPosts), deletedNow.posts),
+      deletedIds: deletedNow.posts,
+    });
   });
 
   // =========================================================================
   // API: CANADA DOCUMENTS (Atomic upsert + Merge-safe multi-device persistence)
   // =========================================================================
   app.get('/api/canada-documents', (_req: Request, res: Response) => {
-    const docs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
     const deleted = getDeletedIds();
+    const docs = filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, []), deleted.canada);
     res.json({ success: true, documents: docs, deletedIds: deleted.canada });
   });
 
@@ -1136,7 +1385,7 @@ async function startServer() {
     };
     clearDeletedId('canada', processed.id);
 
-    const existingDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
+    const existingDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, []);
     const prevDoc = existingDocs.find((d) => d.id === processed.id);
 
     const nextAttList = Array.isArray(processed.attachedDocuments) ? processed.attachedDocuments : [];
@@ -1180,23 +1429,25 @@ async function startServer() {
       console.warn('Cross sync from canada upsert error:', e);
     }
 
-    const latestDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, updatedDocs);
-    res.json({ success: saved, document: processed, documents: latestDocs });
+    const deleted = getDeletedIds();
+    const latestDocs = filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, updatedDocs), deleted.canada);
+    res.json({ success: saved, document: processed, documents: latestDocs, deletedIds: deleted.canada });
   });
 
   // Delete a single Canada document safely across all devices
   app.delete('/api/canada-documents/:id', (req: Request, res: Response) => {
     const targetId = req.params.id;
-    const existingDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
-    const filtered = existingDocs.filter((d) => d.id !== targetId);
+    const existingDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, []);
     recordDeletedIds('canada', [targetId]);
+    const deleted = getDeletedIds();
+    const filtered = filterOutDeleted(existingDocs.filter((d) => d.id !== targetId), deleted.canada);
     const saved = writeJsonFile(CANADA_DOCS_FILE, filtered);
-    res.json({ success: saved, documents: filtered, deletedIds: getDeletedIds().canada });
+    res.json({ success: saved, documents: filtered, deletedIds: deleted.canada });
   });
 
   // Delete all Canada documents explicitly
   app.post('/api/canada-documents/delete-all', (_req: Request, res: Response) => {
-    const existingDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
+    const existingDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, []);
     recordDeletedIds('canada', existingDocs.map((d) => d.id).filter(Boolean));
     const saved = writeJsonFile(CANADA_DOCS_FILE, []);
     res.json({ success: saved, documents: [], deletedIds: getDeletedIds().canada });
@@ -1214,9 +1465,20 @@ async function startServer() {
 
     let finalDocs: any[];
     if (forceReplace) {
+      const existingBefore = readJsonFile<any[]>(CANADA_DOCS_FILE, []);
+      const incomingIds = new Set(incoming.map((d) => d?.id).filter(Boolean));
+      const omittedIds = existingBefore
+        .map((d) => d?.id)
+        .filter((id) => Boolean(id) && !incomingIds.has(id));
+      if (omittedIds.length > 0) {
+        recordDeletedIds('canada', omittedIds);
+      }
+      incoming.forEach((d) => {
+        if (d?.id) clearDeletedId('canada', d.id);
+      });
       finalDocs = incoming;
     } else {
-      const existing = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
+      const existing = readJsonFile<any[]>(CANADA_DOCS_FILE, []);
       const deleted = getDeletedIds();
       const deletedSet = new Set(deleted.canada);
       const mergedMap = new Map<string, any>();
@@ -1264,7 +1526,13 @@ async function startServer() {
       console.warn('Cross sync from canada docs error:', e);
     }
 
-    res.json({ success: saved, count: finalDocs.length, documents: readJsonFile<any[]>(CANADA_DOCS_FILE, finalDocs) });
+    const deletedNow = getDeletedIds();
+    res.json({
+      success: saved,
+      count: finalDocs.length,
+      documents: filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, finalDocs), deletedNow.canada),
+      deletedIds: deletedNow.canada,
+    });
   });
 
   // Helper to sync an attached document to both Canada documents and Australia posts
@@ -1275,13 +1543,14 @@ async function startServer() {
     passportNo?: string
   ) {
     if (!refNumberOrTin && !clientName && !passportNo) return;
+    const deleted = getDeletedIds();
     const cleanRef = String(refNumberOrTin || '').toLowerCase().replace(/[-\s_./#:]/g, '');
     const cleanName = String(clientName || '').toLowerCase().replace(/[-\s_./#:]/g, '');
     const cleanPass = String(passportNo || '').toLowerCase().replace(/[-\s_./#:]/g, '');
 
     // 1. Sync to Canada Documents
     try {
-      const caDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
+      const caDocs = filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, []), deleted.canada);
       let caChanged = false;
       const updatedCa = caDocs.map((c) => {
         const cTin = (c.tinOrRef || '').toLowerCase().replace(/[-\s_./#:]/g, '');
@@ -1328,7 +1597,7 @@ async function startServer() {
 
     // 2. Sync to Australia Posts
     try {
-      const posts = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
+      const posts = filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, []), deleted.posts);
       let pChanged = false;
       const updatedPosts = posts.map((p) => {
         const pRef = (p.refNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
@@ -1435,7 +1704,7 @@ async function startServer() {
       attachedDoc.id = `att-ca-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     }
 
-    const docs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
+    const docs = filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, []), getDeletedIds().canada);
     const cleanRef = String(referenceNo || '').toLowerCase().replace(/[-\s_./#:]/g, '');
 
     let targetIdx = docs.findIndex((d) => {
@@ -1537,7 +1806,7 @@ async function startServer() {
       attachedDoc.id = `att-au-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     }
 
-    const posts = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
+    const posts = filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, []), getDeletedIds().posts);
     const cleanRef = String(refNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
 
     let targetIdx = posts.findIndex((p) => {
@@ -1701,21 +1970,462 @@ async function startServer() {
   });
 
   // =========================================================================
-  // API: REGISTERED USERS & SITE/SEO SETTINGS
+  // API: WEBSITE USER AUTHENTICATION & SESSIONS
   // =========================================================================
-  app.get('/api/users', (_req: Request, res: Response) => {
-    const users = readJsonFile<any[]>(USERS_FILE, []);
+  app.get('/api/auth/me', (req: Request, res: Response) => {
+    const session = getActiveSession(req, 'user');
+    if (!session) {
+      res.json({ authenticated: false, user: null });
+      return;
+    }
+    const users = loadUsersStore();
+    const matched = users.find((u) => u.id === session.userId);
+    if (!matched) {
+      revokeToken(req, 'user');
+      clearAuthCookie(req, res, USER_COOKIE_NAME);
+      res.json({ authenticated: false, user: null });
+      return;
+    }
+    res.json({ authenticated: true, user: sanitizeUser(matched) });
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    if (!isSameOriginSafe(req)) {
+      res.status(403).json({ success: false, message: 'Invalid request origin.' });
+      return;
+    }
+    const usernameInput = String(req.body?.username || '').trim().toLowerCase();
+    const passwordInput = String(req.body?.password || '');
+    if (!usernameInput || !passwordInput.trim()) {
+      res.status(400).json({ success: false, message: 'Username and password are required.' });
+      return;
+    }
+
+    const users = loadUsersStore();
+    const matched = users.find(
+      (u) => u.username.toLowerCase() === usernameInput || u.email.toLowerCase() === usernameInput
+    );
+    if (!matched || !verifyPassword(passwordInput, matched.passwordHash)) {
+      res.status(401).json({ success: false, message: 'Invalid username/email or password.' });
+      return;
+    }
+
+    matched.lastLoginAt = new Date().toISOString();
+    writeJsonFile(USERS_FILE, users);
+
+    const sessionToken = createServerSession('user', matched.id, matched.role);
+    setAuthCookie(req, res, USER_COOKIE_NAME, sessionToken);
+    res.json({
+      success: true,
+      message: 'Login successful!',
+      user: sanitizeUser(matched),
+      sessionToken,
+    });
+  });
+
+  app.post('/api/auth/register', (req: Request, res: Response) => {
+    if (!isSameOriginSafe(req)) {
+      res.status(403).json({ success: false, message: 'Invalid request origin.' });
+      return;
+    }
+    const cleanUsername = String(req.body?.username || '').trim();
+    const cleanPassword = String(req.body?.password || '').trim();
+    const rawEmail = String(req.body?.email || '').trim().toLowerCase();
+    const cleanFullName = String(req.body?.fullName || cleanUsername).trim();
+
+    if (!cleanUsername || cleanUsername.length < 3 || cleanUsername.length > 64) {
+      res.status(400).json({ success: false, message: 'Username must be between 3 and 64 characters.' });
+      return;
+    }
+    if (!cleanPassword || cleanPassword.length < 4 || cleanPassword.length > 128) {
+      res.status(400).json({ success: false, message: 'Password must be at least 4 characters long.' });
+      return;
+    }
+
+    const cleanEmail = rawEmail || `${cleanUsername.toLowerCase().replace(/[^a-z0-9_.-]/g, '')}@user.bhp.com`;
+    if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
+      res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
+      return;
+    }
+
+    const users = loadUsersStore();
+    if (users.some((u) => u.username.toLowerCase() === cleanUsername.toLowerCase())) {
+      res.status(409).json({ success: false, message: `Username "${cleanUsername}" is already taken.` });
+      return;
+    }
+    if (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      res.status(409).json({ success: false, message: `Email "${cleanEmail}" is already registered.` });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const newUser: StoredUser = {
+      id: `user_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      username: cleanUsername,
+      email: cleanEmail,
+      fullName: cleanFullName || cleanUsername,
+      role: 'user',
+      passwordHash: hashPassword(cleanPassword),
+      provider: 'local',
+      createdAt: nowIso,
+      lastLoginAt: nowIso,
+    };
+
+    const nextUsers = [newUser, ...users];
+    writeJsonFile(USERS_FILE, nextUsers);
+
+    const sessionToken = createServerSession('user', newUser.id, newUser.role);
+    setAuthCookie(req, res, USER_COOKIE_NAME, sessionToken);
+    res.status(201).json({
+      success: true,
+      message: 'Account created successfully.',
+      user: sanitizeUser(newUser),
+      sessionToken,
+    });
+  });
+
+  app.post('/api/auth/social', (req: Request, res: Response) => {
+    if (!isSameOriginSafe(req)) {
+      res.status(403).json({ success: false, message: 'Invalid request origin.' });
+      return;
+    }
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const customPassword = String(req.body?.customPassword || '').trim();
+    const cleanFullName = String(req.body?.fullName || '').trim();
+
+    if (!cleanEmail || !cleanEmail.includes('@') || cleanEmail.length < 5) {
+      res.status(400).json({ success: false, message: 'Please enter a valid Google email address.' });
+      return;
+    }
+
+    const users = loadUsersStore();
+    const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
+
+    if (existing) {
+      if (!customPassword || !verifyPassword(customPassword, existing.passwordHash)) {
+        res.status(401).json({
+          success: false,
+          message: 'An account with this email already exists. Please enter its password.',
+        });
+        return;
+      }
+      existing.lastLoginAt = new Date().toISOString();
+      writeJsonFile(USERS_FILE, users);
+      const sessionToken = createServerSession('user', existing.id, existing.role);
+      setAuthCookie(req, res, USER_COOKIE_NAME, sessionToken);
+      res.json({
+        success: true,
+        isNew: false,
+        user: sanitizeUser(existing),
+        sessionToken,
+      });
+      return;
+    }
+
+    const rawBase = cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user';
+    let candidateUsername = rawBase;
+    let suffix = 1;
+    while (users.some((u) => u.username.toLowerCase() === candidateUsername.toLowerCase())) {
+      candidateUsername = `${rawBase}${suffix}`;
+      suffix += 1;
+    }
+
+    const effectivePassword =
+      customPassword.length >= 4 ? customPassword : crypto.randomBytes(12).toString('base64url');
+    const nowIso = new Date().toISOString();
+    const newUser: StoredUser = {
+      id: `user_google_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      username: candidateUsername,
+      email: cleanEmail,
+      fullName: cleanFullName || candidateUsername,
+      role: 'user',
+      passwordHash: hashPassword(effectivePassword),
+      provider: 'google',
+      createdAt: nowIso,
+      lastLoginAt: nowIso,
+    };
+
+    const nextUsers = [newUser, ...users];
+    writeJsonFile(USERS_FILE, nextUsers);
+
+    const sessionToken = createServerSession('user', newUser.id, newUser.role);
+    setAuthCookie(req, res, USER_COOKIE_NAME, sessionToken);
+    res.json({
+      success: true,
+      isNew: true,
+      user: sanitizeUser(newUser),
+      sessionToken,
+    });
+  });
+
+  app.post('/api/auth/firebase-google', async (req: Request, res: Response) => {
+    if (!isSameOriginSafe(req)) {
+      res.status(403).json({ success: false, message: 'Invalid request origin.' });
+      return;
+    }
+    const idToken = String(req.body?.idToken || '').trim();
+    const verified = await verifyFirebaseIdToken(idToken);
+    if (!verified || !verified.emailVerified) {
+      res.status(401).json({ success: false, message: 'Verified Google Sign-In is required.' });
+      return;
+    }
+
+    const users = loadUsersStore();
+    let matched = users.find((u) => u.email.toLowerCase() === verified.email);
+    const nowIso = new Date().toISOString();
+
+    if (!matched) {
+      const rawBase = verified.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user';
+      let candidateUsername = rawBase;
+      let suffix = 1;
+      while (users.some((u) => u.username.toLowerCase() === candidateUsername.toLowerCase())) {
+        candidateUsername = `${rawBase}${suffix}`;
+        suffix += 1;
+      }
+      matched = {
+        id: `user_g_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        username: candidateUsername,
+        email: verified.email,
+        fullName: verified.displayName || candidateUsername,
+        role: 'user',
+        passwordHash: hashPassword(crypto.randomBytes(16).toString('hex')),
+        provider: 'google',
+        createdAt: nowIso,
+        lastLoginAt: nowIso,
+      };
+      users.unshift(matched);
+    } else {
+      matched.lastLoginAt = nowIso;
+    }
+
+    writeJsonFile(USERS_FILE, users);
+    const sessionToken = createServerSession('user', matched.id, matched.role);
+    setAuthCookie(req, res, USER_COOKIE_NAME, sessionToken);
+    res.json({
+      success: true,
+      user: sanitizeUser(matched),
+      sessionToken,
+    });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    revokeToken(req, 'user');
+    clearAuthCookie(req, res, USER_COOKIE_NAME);
+    res.json({ success: true });
+  });
+
+  // =========================================================================
+  // API: ADMIN PANEL AUTHENTICATION & REGISTERED USERS MANAGEMENT
+  // =========================================================================
+  app.get('/api/admin/me', (req: Request, res: Response) => {
+    const session = getActiveSession(req, 'admin');
+    res.json({ authenticated: Boolean(session) });
+  });
+
+  app.post('/api/admin/login', (req: Request, res: Response) => {
+    if (!isSameOriginSafe(req)) {
+      res.status(403).json({ success: false, message: 'Invalid request origin.' });
+      return;
+    }
+    const password = String(req.body?.password || '');
+    const currentHash = getAdminPasswordHash();
+    if (!verifyPassword(password, currentHash)) {
+      res.status(401).json({ success: false, message: 'Incorrect admin password.' });
+      return;
+    }
+    const adminToken = createServerSession('admin', 'primary_admin', 'admin');
+    setAuthCookie(req, res, ADMIN_COOKIE_NAME, adminToken);
+    res.json({ success: true, adminToken });
+  });
+
+  app.post('/api/admin/firebase-session', async (req: Request, res: Response) => {
+    if (!isSameOriginSafe(req)) {
+      res.status(403).json({ success: false, message: 'Invalid request origin.' });
+      return;
+    }
+    const idToken = String(req.body?.idToken || '').trim();
+    const verified = await verifyFirebaseIdToken(idToken);
+    if (!verified || !verified.emailVerified) {
+      res.status(401).json({ success: false, message: 'Verified Google admin session required.' });
+      return;
+    }
+    const isAdminInFirestore = await verifyFirebaseAdminDocExists(verified.uid, idToken);
+    if (!isAdminInFirestore) {
+      res.status(403).json({ success: false, message: 'Google account does not hold the active Admin lock.' });
+      return;
+    }
+    const adminToken = createServerSession('admin', verified.uid, 'admin');
+    setAuthCookie(req, res, ADMIN_COOKIE_NAME, adminToken);
+    res.json({ success: true, adminToken });
+  });
+
+  app.post('/api/admin/change-password', (req: Request, res: Response) => {
+    const adminSession = getActiveSession(req, 'admin');
+    if (!adminSession) {
+      res.status(401).json({ success: false, message: 'Admin authentication required.' });
+      return;
+    }
+    const oldPass = String(req.body?.oldPassword || '');
+    const newPass = String(req.body?.newPassword || '').trim();
+    if (!verifyPassword(oldPass, getAdminPasswordHash())) {
+      res.status(400).json({ success: false, message: 'Current password does not match.' });
+      return;
+    }
+    if (!newPass || newPass.length < 4) {
+      res.status(400).json({ success: false, message: 'New password must be at least 4 characters.' });
+      return;
+    }
+    writeJsonFile(ADMIN_AUTH_FILE, {
+      passwordHash: hashPassword(newPass),
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({ success: true, message: 'Admin password updated successfully.' });
+  });
+
+  app.post('/api/admin/logout', (req: Request, res: Response) => {
+    revokeToken(req, 'admin');
+    clearAuthCookie(req, res, ADMIN_COOKIE_NAME);
+    res.json({ success: true });
+  });
+
+  app.get('/api/users', (req: Request, res: Response) => {
+    const adminSession = getActiveSession(req, 'admin');
+    if (!adminSession) {
+      res.status(401).json({ error: 'Admin authentication required' });
+      return;
+    }
+    const users = loadUsersStore().map(sanitizeUser);
     res.json({ success: true, users });
   });
 
-  app.post('/api/users', (req: Request, res: Response) => {
-    const users = Array.isArray(req.body) ? req.body : req.body?.users;
-    if (!Array.isArray(users)) {
-      res.status(400).json({ error: 'Expected an array of users' });
+  app.post('/api/users/create', (req: Request, res: Response) => {
+    const adminSession = getActiveSession(req, 'admin');
+    if (!adminSession) {
+      res.status(401).json({ success: false, message: 'Admin authentication required.' });
       return;
     }
-    const saved = writeJsonFile(USERS_FILE, users);
-    res.json({ success: saved, count: users.length, users });
+    const cleanUsername = String(req.body?.username || '').trim();
+    const cleanPassword = String(req.body?.password || '').trim();
+    const cleanEmail = (
+      String(req.body?.email || '').trim() || `${cleanUsername.toLowerCase()}@bhp.com`
+    ).toLowerCase();
+    const cleanFullName = String(req.body?.fullName || cleanUsername).trim();
+    const role: 'admin' | 'user' | 'employee' =
+      req.body?.role === 'admin' || req.body?.role === 'employee' ? req.body.role : 'user';
+
+    if (!cleanUsername || cleanUsername.length < 3) {
+      res.status(400).json({ success: false, message: 'Username must be at least 3 characters long' });
+      return;
+    }
+    if (!cleanPassword || cleanPassword.length < 4) {
+      res.status(400).json({ success: false, message: 'Password must be at least 4 characters long' });
+      return;
+    }
+
+    const users = loadUsersStore();
+    if (users.some((u) => u.username.toLowerCase() === cleanUsername.toLowerCase())) {
+      res.status(409).json({ success: false, message: `Username "${cleanUsername}" is already in use.` });
+      return;
+    }
+
+    const id = `user_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const newUser: StoredUser = {
+      id,
+      username: cleanUsername,
+      email: cleanEmail,
+      fullName: cleanFullName || cleanUsername,
+      role,
+      passwordHash: hashPassword(cleanPassword),
+      provider: 'local',
+      createdAt: new Date().toISOString(),
+    };
+
+    const nextUsers = [newUser, ...users];
+    writeJsonFile(USERS_FILE, nextUsers);
+    res.json({
+      success: true,
+      message: `User "${cleanUsername}" created successfully!`,
+      user: sanitizeUser(newUser),
+      users: nextUsers.map(sanitizeUser),
+    });
+  });
+
+  app.put('/api/users/:id', (req: Request, res: Response) => {
+    const adminSession = getActiveSession(req, 'admin');
+    if (!adminSession) {
+      res.status(401).json({ success: false, message: 'Admin authentication required.' });
+      return;
+    }
+    const targetId = String(req.params.id || '').trim();
+    const users = loadUsersStore();
+    const idx = users.findIndex((u) => u.id === targetId);
+    if (idx === -1) {
+      res.status(404).json({ success: false, message: 'User not found in database.' });
+      return;
+    }
+
+    const existing = users[idx];
+    const nextUsername = String(req.body?.username || '').trim() || existing.username;
+    const nextEmail = String(req.body?.email || '').trim().toLowerCase() || existing.email;
+    const nextFullName = String(req.body?.fullName || '').trim() || existing.fullName;
+    const nextRole: 'admin' | 'user' | 'employee' =
+      req.body?.role === 'admin' || req.body?.role === 'employee' || req.body?.role === 'user'
+        ? req.body.role
+        : existing.role;
+    const nextPasswordRaw = String(req.body?.password || '').trim();
+    if (nextPasswordRaw && nextPasswordRaw.length < 4) {
+      res.status(400).json({ success: false, message: 'Password must be at least 4 characters long' });
+      return;
+    }
+
+    const duplicate = users.some(
+      (u) => u.id !== targetId && u.username.toLowerCase() === nextUsername.toLowerCase()
+    );
+    if (duplicate) {
+      res.status(409).json({ success: false, message: `Username "${nextUsername}" is already in use.` });
+      return;
+    }
+
+    const updated: StoredUser = {
+      ...existing,
+      username: nextUsername,
+      email: nextEmail,
+      fullName: nextFullName,
+      role: nextRole,
+      passwordHash: nextPasswordRaw ? hashPassword(nextPasswordRaw) : existing.passwordHash,
+    };
+
+    const nextUsers = users.map((u) => (u.id === targetId ? updated : u));
+    writeJsonFile(USERS_FILE, nextUsers);
+    res.json({
+      success: true,
+      message: 'User credentials updated successfully!',
+      user: sanitizeUser(updated),
+      users: nextUsers.map(sanitizeUser),
+    });
+  });
+
+  app.delete('/api/users/:id', (req: Request, res: Response) => {
+    const adminSession = getActiveSession(req, 'admin');
+    if (!adminSession) {
+      res.status(401).json({ success: false, message: 'Admin authentication required.' });
+      return;
+    }
+    const targetId = String(req.params.id || '').trim();
+    const users = loadUsersStore();
+    const target = users.find((u) => u.id === targetId);
+    if (!target) {
+      res.status(404).json({ success: false, message: 'User not found.' });
+      return;
+    }
+    const nextUsers = users.filter((u) => u.id !== targetId);
+    writeJsonFile(USERS_FILE, nextUsers);
+    revokeAllUserSessions(targetId);
+    res.json({
+      success: true,
+      message: `User "${target.username}" removed successfully.`,
+      users: nextUsers.map(sanitizeUser),
+    });
   });
 
   app.get('/api/app-config/:key', (req: Request, res: Response) => {
@@ -1740,13 +2450,13 @@ async function startServer() {
   // API: SYNC ALL DATA IN ONE CALL (Used by mobile clients on boot & search)
   // =========================================================================
   app.get('/api/sync-all', (_req: Request, res: Response) => {
-    const posts = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
-    const canadaDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
+    const deletedIds = getDeletedIds();
+    const posts = filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, []), deletedIds.posts);
+    const canadaDocs = filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, []), deletedIds.canada);
     const menuItems = readJsonFile<any[]>(MENU_ITEMS_FILE, INITIAL_MENU_ITEMS);
     const canadaMenuItems = readJsonFile<any[]>(CANADA_MENU_ITEMS_FILE, INITIAL_CANADA_MENU_ITEMS);
     const jobCategories = readJsonFile<any[]>(JOB_CATEGORIES_FILE, []);
     const jobRequirements = readJsonFile<any[]>(JOB_REQUIREMENTS_FILE, []);
-    const deletedIds = getDeletedIds();
     res.json({
       success: true,
       timestamp: Date.now(),
@@ -1857,8 +2567,10 @@ async function startServer() {
   // =========================================================================
   app.get('/api/search', (req: Request, res: Response) => {
     const rawQuery = String(req.query.q || '').trim();
+    const deleted = getDeletedIds();
+    const deletedPayload = { posts: deleted.posts, canada: deleted.canada };
     if (!rawQuery) {
-      res.json({ found: false, result: null });
+      res.json({ found: false, result: null, deletedIds: deletedPayload });
       return;
     }
     const targetSection = String(req.query.section || req.query.targetSection || '').trim().toLowerCase();
@@ -1867,8 +2579,8 @@ async function startServer() {
     const cleanQuery = rawQuery.toLowerCase().replace(/[-\s_./#:]/g, '');
     const queryLower = rawQuery.toLowerCase();
 
-    const posts = readJsonFile<any[]>(POSTS_FILE, INITIAL_DEFAULT_POSTS);
-    const canadaDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, INITIAL_CANADA_DOCUMENTS);
+    const posts = filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, []), deleted.posts);
+    const canadaDocs = filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, []), deleted.canada);
 
     const digitsQuery = cleanQuery.replace(/\D/g, '');
 
@@ -2130,34 +2842,13 @@ async function startServer() {
           source: chosenSource,
           record: consolidated,
           totalAttachments: allAttached.length,
+          deletedIds: deletedPayload,
         });
         return;
       }
     }
 
-    // 3. Search Commonwealth sample records (fallback for REF-928410, ED-78412-WA, GBR5829104, etc.)
-    const matchPortal = SAMPLE_PORTAL_RECORDS.find((pr) => {
-      const name = (pr.fullName || '').toLowerCase();
-      return (
-        matchesClean(pr.referenceNumber) ||
-        matchesClean(pr.edNumber) ||
-        matchesClean(pr.documentNumber) ||
-        matchesClean(pr.verificationIdNo) ||
-        matchesClean(pr.transitionIdNo) ||
-        matchesClean(pr.insuranceNo) ||
-        matchesClean(pr.immiCardNo) ||
-        matchesClean(pr.ticketNumber) ||
-        name.includes(queryLower) ||
-        matchesClean(name)
-      );
-    });
-
-    if (matchPortal) {
-      res.json({ found: true, source: 'portal', record: matchPortal });
-      return;
-    }
-
-    res.json({ found: false, result: null });
+    res.json({ found: false, result: null, deletedIds: deletedPayload });
   });
 
   // =========================================================================

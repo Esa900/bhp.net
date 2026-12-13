@@ -4,11 +4,13 @@
     "post-e2e-2",
     "post-e2e-1794754044661",
     "__test_post_verify__",
-    "verify_test_1796981363780"
+    "verify_test_1796981363780",
+    "post-test-device2"
   ],
   "canada": [
     "ca-e2e-1794754044630",
-    "ca-smoke-1796914082048"
+    "ca-smoke-1796914082048",
+    "ca-doc-5"
   ],
   "attachments": []
 }

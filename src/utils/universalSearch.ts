@@ -9,8 +9,8 @@ import {
   firestoreDocToCanadaRecord,
   queryDocumentsByReferenceAsync,
 } from './documentsFirestore';
-import { getStoredAdminPosts } from './postsStorage';
-import { getStoredCanadaDocuments } from './canadaStorage';
+import { getKnownDeletedPostIds, getStoredAdminPosts } from './postsStorage';
+import { getKnownDeletedCanadaIds, getStoredCanadaDocuments } from './canadaStorage';
 import { AttachedDoc } from '../types';
 import { sortAttachedDocsBySlot } from './attachedDocSorting';
 
@@ -36,8 +36,11 @@ export function searchUniversalDocument(rawQuery: string): UniversalSearchResult
     return clean === cleanQuery || (cleanQuery.length >= 4 && clean.includes(cleanQuery));
   };
 
-  const adminPosts = getStoredAdminPosts();
-  const canadaDocs = getStoredCanadaDocuments();
+  const deletedPostIds = getKnownDeletedPostIds();
+  const deletedCanadaIds = getKnownDeletedCanadaIds();
+
+  const adminPosts = getStoredAdminPosts().filter((p) => p && (!p.id || !deletedPostIds.has(p.id)));
+  const canadaDocs = getStoredCanadaDocuments().filter((c) => c && (!c.id || !deletedCanadaIds.has(c.id)));
 
   const matchedPosts = adminPosts.filter(
     (p) =>
@@ -154,12 +157,32 @@ export async function searchUniversalDocumentAsync(
     queryDocumentsByReferenceAsync(trimmed).catch(() => []),
   ]);
 
+  const deletedPostIds = getKnownDeletedPostIds();
+  if (Array.isArray(serverRes?.deletedIds?.posts)) {
+    serverRes.deletedIds.posts.forEach((id: string) => {
+      if (id) deletedPostIds.add(id);
+    });
+  }
+  const deletedCanadaIds = getKnownDeletedCanadaIds();
+  if (Array.isArray(serverRes?.deletedIds?.canada)) {
+    serverRes.deletedIds.canada.forEach((id: string) => {
+      if (id) deletedCanadaIds.add(id);
+    });
+  }
+
   let firestoreResult: UniversalSearchResult | null = null;
   if (Array.isArray(firestoreDocs) && firestoreDocs.length > 0) {
-    const canadaRecords = firestoreDocs
+    const activeFirestoreDocs = firestoreDocs.filter((d) => {
+      if (!d || !d.id) return false;
+      return d.country === 'canada'
+        ? !deletedCanadaIds.has(d.id)
+        : !deletedPostIds.has(d.id);
+    });
+
+    const canadaRecords = activeFirestoreDocs
       .filter((d) => d.country === 'canada')
       .map(firestoreDocToCanadaRecord);
-    const australiaPosts = firestoreDocs
+    const australiaPosts = activeFirestoreDocs
       .filter((d) => d.country !== 'canada')
       .map(firestoreDocToAdminPost);
 

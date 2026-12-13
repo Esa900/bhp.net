@@ -9,7 +9,7 @@ import { VevoCheckSection } from './VevoCheckSection';
 import { SecurityStandardSection } from './SecurityStandardSection';
 import { DocumentViewerModal } from './DocumentViewerModal';
 import { ImmiFooter } from './ImmiFooter';
-import { ArrowLeft, ShieldCheck, Lock, Award, Building2, CheckCircle2, Sliders } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Lock, Award, Building2, CheckCircle2 } from 'lucide-react';
 
 import { DOCUMENT_MENU_ITEMS, DocumentMenuItem } from '../../data/menuNavigationItems';
 import { searchUniversalDocument, searchUniversalDocumentAsync } from '../../utils/universalSearch';
@@ -17,7 +17,6 @@ import { FullPdfDocumentViewer, UnifiedDocumentData } from '../FullPdfDocumentVi
 
 interface DocumentVerificationPortalProps {
   onBackToWebsite?: () => void;
-  onOpenAdmin?: () => void;
   initialMenuItemId?: string;
 }
 
@@ -56,7 +55,6 @@ const EMPTY_APPLICANT_PROFILE: ApplicantProfile = {
 
 export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProps> = ({
   onBackToWebsite,
-  onOpenAdmin,
   initialMenuItemId = 'australia-work-permit',
 }) => {
   const [activeTab, setActiveTab] = useState<'verification' | 'positive-list' | 'vevo' | 'security'>('verification');
@@ -183,17 +181,6 @@ export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProp
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {onOpenAdmin && (
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="flex items-center gap-1.5 px-2.5 py-1 bg-[#C88A24] hover:bg-[#b0781e] text-black font-bold text-xs rounded cursor-pointer transition-colors"
-              title="Open Admin Panel to add, edit or remove Positive List items"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Admin Panel (Positive List CRUD)</span>
-            </button>
-          )}
           <div className="hidden lg:flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-950/60 text-emerald-400 border border-emerald-500/30 text-[11px] font-semibold">
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Encrypted DVS Gateway</span>

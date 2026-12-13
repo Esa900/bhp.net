@@ -8,6 +8,7 @@ import {
   subscribeAdminAuth,
   ensureAdminLockClaimed,
 } from '../firebase';
+import { getAdminHeaders, setAdminSessionToken } from '../utils/authStorage';
 import { CommodityItem, NewsItem, ReportItem, EventItem, StockMarketData } from '../types';
 import { COMMODITIES, NEWS_ARTICLES, REPORTS, UPCOMING_EVENTS, STOCK_DATA } from '../data';
 import { PositiveListOccupation } from '../types/portal';
@@ -91,11 +92,10 @@ export type AdminRole = 'Super Admin' | 'Editor' | 'HR Manager';
 interface AdminDataContextType {
   isAuthenticated: boolean;
   firebaseAdminUser: User | null;
-  loginAdmin: (password: string) => boolean;
-  unlockAdminSession: () => void;
+  loginAdmin: (password: string) => Promise<boolean>;
+  unlockAdminSession: (idToken?: string) => Promise<void>;
   logoutAdmin: () => void;
-  adminPassword: string;
-  changeAdminPassword: (oldPass: string, newPass: string) => { success: boolean; message: string };
+  changeAdminPassword: (oldPass: string, newPass: string) => Promise<{ success: boolean; message: string }>;
 
   commodities: CommodityItem[];
   addCommodity: (item: CommodityItem) => void;
@@ -237,7 +237,11 @@ async function saveConfigDoc(configId: string, payload: Record<string, any>, isP
 
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return;
-  await ensureAdminLockClaimed(user).catch(() => false);
+  const adminSnap = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
+  if (!adminSnap?.exists()) {
+    const claimed = await ensureAdminLockClaimed(user).catch(() => false);
+    if (!claimed) return;
+  }
   const docRef = doc(db, 'app_config', configId);
   try {
     const snap = await getDoc(docRef);
@@ -271,18 +275,47 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [stockData, setStockData] = useState<Record<string, StockMarketData>>(STOCK_DATA);
 
   const [adminRole, setAdminRole] = useState<AdminRole>('Super Admin');
-  const [adminPassword, setAdminPassword] = useState<string>('ESA006##');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [firebaseAdminUser, setFirebaseAdminUser] = useState<User | null>(() => auth.currentUser);
 
-  // Sync app_config from Express server & Firestore on boot
+  // Sync app_config & verify existing admin session on boot
   useEffect(() => {
-    const unsub = subscribeAdminAuth((user) => {
-      setFirebaseAdminUser(user);
+    fetch('/api/admin/me', { credentials: 'include', cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.authenticated) {
+          setIsAuthenticated(true);
+        }
+      })
+      .catch(() => {});
+
+    const unsub = subscribeAdminAuth(async (user) => {
       if (user && user.emailVerified) {
-        ensureAdminLockClaimed(user).catch(() => {});
-        setIsAuthenticated(true);
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
+          if (adminSnap && adminSnap.exists()) {
+            setFirebaseAdminUser(user);
+            const idToken = await user.getIdToken().catch(() => '');
+            if (idToken) {
+              const res = await fetch('/api/admin/firebase-session', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idToken }),
+              }).catch(() => null);
+              const data = res && res.ok ? await res.json().catch(() => null) : null;
+              if (data?.adminToken) {
+                setAdminSessionToken(data.adminToken);
+              }
+            }
+            setIsAuthenticated(true);
+            return;
+          }
+        } catch {
+          // Non-admin user signed in via Google on public site
+        }
       }
+      setFirebaseAdminUser(null);
     });
 
     (async () => {
@@ -333,20 +366,53 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => unsub();
   }, []);
 
-  const loginAdmin = (password: string): boolean => {
-    if (password === adminPassword) {
-      setIsAuthenticated(true);
-      return true;
+  const loginAdmin = async (password: string): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        if (data.adminToken) {
+          setAdminSessionToken(data.adminToken);
+        }
+        setIsAuthenticated(true);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
-    return false;
   };
 
-  const unlockAdminSession = () => {
+  const unlockAdminSession = async (idToken?: string): Promise<void> => {
+    if (idToken) {
+      const res = await fetch('/api/admin/firebase-session', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }).catch(() => null);
+      const data = res && res.ok ? await res.json().catch(() => null) : null;
+      if (data?.adminToken) {
+        setAdminSessionToken(data.adminToken);
+      }
+    }
     setIsAuthenticated(true);
   };
 
   const logoutAdmin = () => {
+    fetch('/api/admin/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: getAdminHeaders(),
+    }).catch(() => {});
+    setAdminSessionToken(null);
     setIsAuthenticated(false);
+    setFirebaseAdminUser(null);
     signOutFirebaseAdmin().catch(() => {});
   };
 
@@ -526,16 +592,25 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   };
 
-  const changeAdminPassword = (oldPass: string, newPass: string) => {
-    if (oldPass !== adminPassword) {
-      return { success: false, message: 'Current password does not match.' };
+  const changeAdminPassword = async (
+    oldPass: string,
+    newPass: string
+  ): Promise<{ success: boolean; message: string }> => {
+    try {
+      const res = await fetch('/api/admin/change-password', {
+        method: 'POST',
+        credentials: 'include',
+        headers: getAdminHeaders(),
+        body: JSON.stringify({ oldPassword: oldPass, newPassword: newPass }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        return { success: true, message: data.message || 'Admin password updated.' };
+      }
+      return { success: false, message: data?.message || 'Unable to change admin password.' };
+    } catch {
+      return { success: false, message: 'Network error updating password.' };
     }
-    if (!newPass || newPass.trim().length < 4) {
-      return { success: false, message: 'New password must be at least 4 characters.' };
-    }
-    const cleanPass = newPass.trim();
-    setAdminPassword(cleanPass);
-    return { success: true, message: 'Admin password updated for this session.' };
   };
 
   const analytics = {
@@ -553,7 +628,6 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         loginAdmin,
         unlockAdminSession,
         logoutAdmin,
-        adminPassword,
         changeAdminPassword,
         commodities,
         addCommodity,

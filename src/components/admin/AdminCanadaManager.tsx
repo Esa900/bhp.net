@@ -1411,7 +1411,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                 <label className="block text-xs font-semibold text-gray-300 mb-1">Verification ID / WPD No</label>
                 <input
                   type="text"
-                  placeholder="VRF-CAN-99420 / WPD-CAN-55102"
+                  placeholder="Enter Verification ID / WPD No"
                   value={docForm.verificationIdNo || docForm.referenceNo}
                   onChange={(e) =>
                     setDocForm({

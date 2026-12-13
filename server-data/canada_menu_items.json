@@ -5,8 +5,8 @@
     "subMenu": "Employment Application Document See",
     "fieldLabel": "TIN / Reference Number",
     "searchFieldKey": "tinOrRef",
-    "placeholder": "Enter TIN (e.g. TIN-CA-782190) or Reference Number (e.g. REF-CA-928410)...",
-    "samplePlaceholder": "REF-CA-928410",
+    "placeholder": "Enter official TIN or Reference Number...",
+    "samplePlaceholder": "",
     "description": "Verify official Canada Employment Application and Tax File Identification authorization."
   },
   {
@@ -15,8 +15,8 @@
     "subMenu": "Offer Letter of Employment See",
     "fieldLabel": "ID Number",
     "searchFieldKey": "idNumber",
-    "placeholder": "Enter ID Number (e.g. CA-ED-88412)...",
-    "samplePlaceholder": "CA-ED-88412",
+    "placeholder": "Enter official ID Number...",
+    "samplePlaceholder": "",
     "description": "Search official Canadian employer offer letter, compensation schedule, and LMIA approval details."
   },
   {
@@ -25,8 +25,8 @@
     "subMenu": "Job Confirmation Pending See",
     "fieldLabel": "Verification ID No",
     "searchFieldKey": "verificationIdNo",
-    "placeholder": "Enter Verification ID No (e.g. VRF-CAN-99420)...",
-    "samplePlaceholder": "VRF-CAN-99420",
+    "placeholder": "Enter official Verification ID No...",
+    "samplePlaceholder": "",
     "description": "Verify statutory Job Confirmation and Canadian employer sponsorship confirmation certificate."
   },
   {
@@ -35,8 +35,8 @@
     "subMenu": "Biometric Received Paper of VFS Global Document Pending See",
     "fieldLabel": "Transition ID No",
     "searchFieldKey": "transitionIdNo",
-    "placeholder": "Enter Transition ID No (e.g. VFS-CAN-882190)...",
-    "samplePlaceholder": "VFS-CAN-882190",
+    "placeholder": "Enter official Transition ID No...",
+    "samplePlaceholder": "",
     "description": "Confirm VFS Global biometric enrollment collection, facial capture and transition tracking dispatch."
   },
   {
@@ -45,8 +45,8 @@
     "subMenu": "Work Permit Documents Pending See",
     "fieldLabel": "Reference No",
     "searchFieldKey": "referenceNo",
-    "placeholder": "Enter Reference No (e.g. WPD-CAN-55102)...",
-    "samplePlaceholder": "WPD-CAN-55102",
+    "placeholder": "Enter official Reference Number...",
+    "samplePlaceholder": "",
     "description": "Immigration, Refugees and Citizenship Canada (IRCC) work permit status and temporary resident visa verification."
   },
   {
@@ -55,8 +55,8 @@
     "subMenu": "LMIA Documents See",
     "fieldLabel": "LMIA / Reference Number",
     "searchFieldKey": "lmiaNumber",
-    "placeholder": "Enter LMIA or Reference No (e.g. LMIA-CA-56RU55)...",
-    "samplePlaceholder": "LMIA-CA-56RU55",
+    "placeholder": "Enter official LMIA or Reference Number...",
+    "samplePlaceholder": "",
     "description": "Verify official Labour Market Impact Assessment (LMIA) approval and employer authorization documents."
   },
   {
@@ -65,8 +65,8 @@
     "subMenu": "Use of Representative Documents See",
     "fieldLabel": "Reference / Application No",
     "searchFieldKey": "referenceNo",
-    "placeholder": "Enter Reference No (e.g. REF-CA-928410)...",
-    "samplePlaceholder": "REF-CA-928410",
+    "placeholder": "Enter official Reference or Application Number...",
+    "samplePlaceholder": "",
     "description": "Verify official IRCC Use of a Representative (IMM 5476) authorization and filing documents."
   },
   {
@@ -75,8 +75,8 @@
     "subMenu": "Family Information Documents See",
     "fieldLabel": "Reference / ID Number",
     "searchFieldKey": "referenceNo",
-    "placeholder": "Enter Reference No (e.g. REF-CA-928410)...",
-    "samplePlaceholder": "REF-CA-928410",
+    "placeholder": "Enter official Reference or ID Number...",
+    "samplePlaceholder": "",
     "description": "Verify official IRCC Family Information (IMM 5645 / IMM 5707) declarations and supporting records."
   },
   {
@@ -85,8 +85,8 @@
     "subMenu": "Insurance Documents See",
     "fieldLabel": "Policy / Reference Number",
     "searchFieldKey": "referenceNo",
-    "placeholder": "Enter Insurance Policy or Reference No (e.g. REF-CA-928410)...",
-    "samplePlaceholder": "REF-CA-928410",
+    "placeholder": "Enter Insurance Policy or Reference Number...",
+    "samplePlaceholder": "",
     "description": "Verify official Canadian travel, medical, and employment insurance coverage certificates."
   },
   {
@@ -95,8 +95,8 @@
     "subMenu": "Plane Ticket Documents See",
     "fieldLabel": "Ticket / Reference Number",
     "searchFieldKey": "referenceNo",
-    "placeholder": "Enter Ticket PNR or Reference No (e.g. REF-CA-928410)...",
-    "samplePlaceholder": "REF-CA-928410",
+    "placeholder": "Enter Ticket PNR or Reference Number...",
+    "samplePlaceholder": "",
     "description": "Verify confirmed flight itinerary, e-ticket booking reference, and departure schedule documents."
   },
   {
@@ -105,8 +105,8 @@
     "subMenu": "Visa Documents See",
     "fieldLabel": "Visa / Reference Number",
     "searchFieldKey": "referenceNo",
-    "placeholder": "Enter Visa or Reference No (e.g. EGP56RU55H)...",
-    "samplePlaceholder": "EGP56RU55H",
+    "placeholder": "Enter Visa or Reference Number...",
+    "samplePlaceholder": "",
     "description": "Verify issued Canada Temporary Resident Visa (TRV), visa approval letter, and IRCC clearance documents."
   }
 ]

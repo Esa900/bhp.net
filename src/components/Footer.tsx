@@ -12,7 +12,6 @@ interface FooterProps {
   onOpenCareers?: () => void;
   onOpenSuppliers?: () => void;
   onOpenContact?: () => void;
-  onOpenAdmin?: () => void;
   onOpenPortal?: () => void;
 }
 
@@ -26,7 +25,6 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenCareers,
   onOpenSuppliers,
   onOpenContact,
-  onOpenAdmin,
   onOpenPortal,
 }) => {
   const scrollToTop = () => {

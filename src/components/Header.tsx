@@ -20,7 +20,6 @@ interface HeaderProps {
   onSupplierClick: () => void;
   onProductClick: (commodityId: string) => void;
   onLegalClick?: (type: 'code-of-conduct' | 'bhp-foundation') => void;
-  onAdminClick?: () => void;
   onPortalClick?: () => void;
   onSelectMenuItem?: (menuItemId: string) => void;
   onSelectCanadaItem?: (config: CanadaMenuItemConfig) => void;
@@ -36,7 +35,6 @@ export const Header: React.FC<HeaderProps> = ({
   onSupplierClick,
   onProductClick,
   onLegalClick,
-  onAdminClick,
   onPortalClick,
   onSelectMenuItem,
   onSelectCanadaItem,

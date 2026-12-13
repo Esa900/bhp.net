@@ -28,8 +28,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Employment Application Document See',
     fieldLabel: 'TIN / Reference Number',
     searchFieldKey: 'tinOrRef',
-    placeholder: 'Enter TIN (e.g. TIN-CA-782190) or Reference Number (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter official TIN or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify official Canada Employment Application and Tax File Identification authorization.',
   },
   {
@@ -38,8 +38,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Offer Letter of Employment See',
     fieldLabel: 'ID Number',
     searchFieldKey: 'idNumber',
-    placeholder: 'Enter ID Number (e.g. CA-ED-88412)...',
-    samplePlaceholder: 'CA-ED-88412',
+    placeholder: 'Enter official ID Number...',
+    samplePlaceholder: '',
     description: 'Search official Canadian employer offer letter, compensation schedule, and LMIA approval details.',
   },
   {
@@ -48,8 +48,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Job Confirmation Pending See',
     fieldLabel: 'Verification ID No',
     searchFieldKey: 'verificationIdNo',
-    placeholder: 'Enter Verification ID No (e.g. VRF-CAN-99420)...',
-    samplePlaceholder: 'VRF-CAN-99420',
+    placeholder: 'Enter official Verification ID No...',
+    samplePlaceholder: '',
     description: 'Verify statutory Job Confirmation and Canadian employer sponsorship confirmation certificate.',
   },
   {
@@ -58,8 +58,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Biometric Received Paper of VFS Global Document Pending See',
     fieldLabel: 'Transition ID No',
     searchFieldKey: 'transitionIdNo',
-    placeholder: 'Enter Transition ID No (e.g. VFS-CAN-882190)...',
-    samplePlaceholder: 'VFS-CAN-882190',
+    placeholder: 'Enter official Transition ID No...',
+    samplePlaceholder: '',
     description: 'Confirm VFS Global biometric enrollment collection, facial capture and transition tracking dispatch.',
   },
   {
@@ -68,8 +68,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Work Permit Documents Pending See',
     fieldLabel: 'Reference No',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Reference No (e.g. WPD-CAN-55102)...',
-    samplePlaceholder: 'WPD-CAN-55102',
+    placeholder: 'Enter official Reference Number...',
+    samplePlaceholder: '',
     description: 'Immigration, Refugees and Citizenship Canada (IRCC) work permit status and temporary resident visa verification.',
   },
   {
@@ -78,8 +78,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'LMIA Documents See',
     fieldLabel: 'LMIA / Reference Number',
     searchFieldKey: 'lmiaNumber',
-    placeholder: 'Enter LMIA or Reference No (e.g. LMIA-CA-56RU55)...',
-    samplePlaceholder: 'LMIA-CA-56RU55',
+    placeholder: 'Enter official LMIA or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify official Labour Market Impact Assessment (LMIA) approval and employer authorization documents.',
   },
   {
@@ -88,8 +88,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Use of Representative Documents See',
     fieldLabel: 'Reference / Application No',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Reference No (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter official Reference or Application Number...',
+    samplePlaceholder: '',
     description: 'Verify official IRCC Use of a Representative (IMM 5476) authorization and filing documents.',
   },
   {
@@ -98,8 +98,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Family Information Documents See',
     fieldLabel: 'Reference / ID Number',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Reference No (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter official Reference or ID Number...',
+    samplePlaceholder: '',
     description: 'Verify official IRCC Family Information (IMM 5645 / IMM 5707) declarations and supporting records.',
   },
   {
@@ -108,8 +108,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Insurance Documents See',
     fieldLabel: 'Policy / Reference Number',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Insurance Policy or Reference No (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter Insurance Policy or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify official Canadian travel, medical, and employment insurance coverage certificates.',
   },
   {
@@ -118,8 +118,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Plane Ticket Documents See',
     fieldLabel: 'Ticket / Reference Number',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Ticket PNR or Reference No (e.g. REF-CA-928410)...',
-    samplePlaceholder: 'REF-CA-928410',
+    placeholder: 'Enter Ticket PNR or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify confirmed flight itinerary, e-ticket booking reference, and departure schedule documents.',
   },
   {
@@ -128,8 +128,8 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
     subMenu: 'Visa Documents See',
     fieldLabel: 'Visa / Reference Number',
     searchFieldKey: 'referenceNo',
-    placeholder: 'Enter Visa or Reference No (e.g. EGP56RU55H)...',
-    samplePlaceholder: 'EGP56RU55H',
+    placeholder: 'Enter Visa or Reference Number...',
+    samplePlaceholder: '',
     description: 'Verify issued Canada Temporary Resident Visa (TRV), visa approval letter, and IRCC clearance documents.',
   },
 ];
@@ -137,6 +137,11 @@ export const CANADA_MENU_CONFIGS: CanadaMenuItemConfig[] = [
 let canadaMemoryCache: CanadaDocumentRecord[] = [];
 let canadaMenuMemoryCache: CanadaMenuItemConfig[] = [...CANADA_MENU_CONFIGS];
 let canadaMutationEpoch = 0;
+const knownDeletedCanadaIds = new Set<string>();
+
+export function getKnownDeletedCanadaIds(): Set<string> {
+  return new Set(knownDeletedCanadaIds);
+}
 
 export function bumpCanadaMutationEpoch(): number {
   canadaMutationEpoch += 1;
@@ -144,7 +149,10 @@ export function bumpCanadaMutationEpoch(): number {
 }
 
 function updateMemoryCanadaCache(docs: CanadaDocumentRecord[]) {
-  canadaMemoryCache = Array.isArray(docs) ? docs : [];
+  const safeList = Array.isArray(docs)
+    ? docs.filter((d) => d && (!d.id || !knownDeletedCanadaIds.has(d.id)))
+    : [];
+  canadaMemoryCache = safeList;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent(CANADA_DOCUMENTS_UPDATED_EVENT, { detail: canadaMemoryCache })
@@ -212,12 +220,22 @@ export async function syncCanadaDocumentsFromServer(): Promise<CanadaDocumentRec
       return canadaMemoryCache;
     }
 
+    if (Array.isArray(serverRes?.deletedIds)) {
+      serverRes.deletedIds.forEach((id: string) => {
+        if (id) knownDeletedCanadaIds.add(id);
+      });
+    }
+
+    // Do not merge stale Firestore documents if Express response failed transiently
+    if (!serverRes) {
+      updateMemoryCanadaCache(canadaMemoryCache);
+      return canadaMemoryCache;
+    }
+
     const serverDocs: CanadaDocumentRecord[] = Array.isArray(serverRes?.documents)
       ? serverRes.documents
       : [];
-    const deletedSet = new Set<string>(
-      Array.isArray(serverRes?.deletedIds) ? serverRes.deletedIds : []
-    );
+    const deletedSet = new Set<string>(knownDeletedCanadaIds);
     const firestoreDocs: CanadaDocumentRecord[] = Array.isArray(firestoreRaw)
       ? firestoreRaw.map(firestoreDocToCanadaRecord)
       : [];
@@ -311,6 +329,7 @@ export async function upsertCanadaDocumentAsync(
   docRec: CanadaDocumentRecord
 ): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
+  if (docRec?.id) knownDeletedCanadaIds.delete(docRec.id);
   const sanitized: CanadaDocumentRecord = {
     ...(await sanitizeAndUploadCanadaDocFiles(docRec)),
     updatedAt: Date.now(),
@@ -334,6 +353,12 @@ export async function upsertCanadaDocumentAsync(
     throw new UploadAuthRequiredError(
       'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় সেভ করুন।'
     );
+  }
+
+  if (Array.isArray(expressResult.payload?.deletedIds)) {
+    expressResult.payload.deletedIds.forEach((did: string) => {
+      if (did) knownDeletedCanadaIds.add(did);
+    });
   }
 
   let nextList: CanadaDocumentRecord[];
@@ -445,9 +470,20 @@ export async function addAttachedDocToCanadaAsync(params: {
 
 export async function saveCanadaDocumentsAsync(docs: CanadaDocumentRecord[]): Promise<boolean> {
   canadaMutationEpoch += 1;
+  const incomingIds = new Set(docs.map((d) => d?.id).filter(Boolean));
+  canadaMemoryCache.forEach((d) => {
+    if (d?.id && !incomingIds.has(d.id)) {
+      knownDeletedCanadaIds.add(d.id);
+    }
+  });
   const expressRes = await tryPostJsonExpressCa('/api/canada-documents?replace=true', { documents: docs });
   if (expressRes.isExpressAvailable && !expressRes.ok) {
     throw new Error(`Failed to save Canada documents (${expressRes.payload?.error || 'Server error'})`);
+  }
+  if (Array.isArray(expressRes.payload?.deletedIds)) {
+    expressRes.payload.deletedIds.forEach((did: string) => {
+      if (did) knownDeletedCanadaIds.add(did);
+    });
   }
   updateMemoryCanadaCache(docs);
   return true;
@@ -461,6 +497,9 @@ export function saveCanadaDocuments(docs: CanadaDocumentRecord[]): void {
 
 export async function deleteAllCanadaDocumentsAsync(): Promise<void> {
   canadaMutationEpoch += 1;
+  canadaMemoryCache.forEach((d) => {
+    if (d?.id) knownDeletedCanadaIds.add(d.id);
+  });
   const [expressRes, fsDeleted] = await Promise.all([
     tryPostJsonExpressCa('/api/canada-documents/delete-all', {}),
     deleteAllCountryDocumentsFromFirestore('canada').catch(() => false),
@@ -472,6 +511,11 @@ export async function deleteAllCanadaDocumentsAsync(): Promise<void> {
     throw new Error(
       'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
     );
+  }
+  if (Array.isArray(expressRes.payload?.deletedIds)) {
+    expressRes.payload.deletedIds.forEach((did: string) => {
+      if (did) knownDeletedCanadaIds.add(did);
+    });
   }
   updateMemoryCanadaCache([]);
 }
@@ -502,17 +546,26 @@ export function updateCanadaDocument(id: string, updates: Partial<CanadaDocument
 
 export async function deleteCanadaDocumentAsync(id: string): Promise<CanadaDocumentRecord[]> {
   canadaMutationEpoch += 1;
+  knownDeletedCanadaIds.add(id);
   const [expressRes, fsDeleted] = await Promise.all([
     tryDeleteExpressCa(`/api/canada-documents/${encodeURIComponent(id)}`),
     deleteDocumentFromFirestore(id).catch(() => false),
   ]);
   if (expressRes.isExpressAvailable && !expressRes.ok && !fsDeleted) {
+    knownDeletedCanadaIds.delete(id);
     throw new Error(expressRes.payload?.error || 'Failed to delete Canada post');
   }
   if (!expressRes.ok && !fsDeleted) {
+    knownDeletedCanadaIds.delete(id);
     throw new Error(
       'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
     );
+  }
+
+  if (Array.isArray(expressRes.payload?.deletedIds)) {
+    expressRes.payload.deletedIds.forEach((did: string) => {
+      if (did) knownDeletedCanadaIds.add(did);
+    });
   }
 
   const nextList = expressRes.ok && Array.isArray(expressRes.payload?.documents)

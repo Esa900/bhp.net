@@ -45,7 +45,7 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
     setStep('password');
   };
 
-  const handleFinalSignIn = (e: React.FormEvent) => {
+  const handleFinalSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = emailInput.trim().toLowerCase();
     const finalEmail = cleanEmail.includes('@') ? cleanEmail : `${cleanEmail}@gmail.com`;
@@ -53,23 +53,29 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
     setIsProcessing(true);
     setErrorMsg('');
 
-    setTimeout(() => {
+    try {
       const name = finalEmail.split('@')[0];
-      const res = authenticateWithSocialAccount({
+      const res = await authenticateWithSocialAccount({
         provider: 'google',
         email: finalEmail,
         fullName: name,
         customPassword: passwordInput.trim() || undefined,
       });
 
+      if (!res.success || !res.user) {
+        setErrorMsg(res.message || 'Unable to sign in with this Google account.');
+        return;
+      }
+
       const existing = deviceAccounts.filter((a) => a.email.toLowerCase() !== finalEmail);
       const updated = [{ email: finalEmail, name }, ...existing].slice(0, 5);
       setDeviceAccounts(updated);
 
-      setIsProcessing(false);
       onSuccess(res.user);
       onClose();
-    }, 700);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleSelectSavedAccount = (acc: SavedDeviceAccount) => {
@@ -256,7 +262,10 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
                     autoComplete="current-password"
                     placeholder="Enter password (or leave blank to auto-generate)"
                     value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
+                    onChange={(e) => {
+                      setPasswordInput(e.target.value);
+                      if (errorMsg) setErrorMsg('');
+                    }}
                     className="w-full bg-white border border-gray-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 rounded-xl px-4 py-3 text-sm text-gray-900 placeholder-gray-400 outline-none transition-all pr-10"
                   />
                   <button
@@ -267,6 +276,11 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                {errorMsg && (
+                  <p className="text-xs text-red-600 mt-1.5 flex items-center gap-1">
+                    <span>⚠️</span> {errorMsg}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center justify-between pt-2">

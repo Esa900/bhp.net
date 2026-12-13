@@ -44,6 +44,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
     isAuthenticated,
     firebaseAdminUser,
     loginAdmin,
+    unlockAdminSession,
     logoutAdmin,
     adminRole,
     setAdminRole,
@@ -59,6 +60,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const [registeredUsersCount, setRegisteredUsersCount] = useState<number>(() => getRegisteredUsers().length);
   const [jobCategoriesCount, setJobCategoriesCount] = useState<number>(() => getStoredJobCategories().length);
   const [isVerifyingAccess, setIsVerifyingAccess] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   // Security Auth Gate States
   const [enteredPassword, setEnteredPassword] = useState('');
@@ -104,10 +106,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   }, [seoSettings]);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!isOpen || !isAuthenticated) return;
+    syncRegisteredUsersFromFirestore().catch(() => {});
+    const timer = setInterval(() => {
       syncRegisteredUsersFromFirestore().catch(() => {});
-    }
-  }, [isAuthenticated]);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [isOpen, isAuthenticated, activeTab]);
 
   // Lock page scroll cleanly while Admin Panel modal is open
   useEffect(() => {
@@ -136,6 +141,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
     setIsVerifyingAccess(true);
     try {
       const user = await signInAdminWithGoogle();
+      const idToken = await user.getIdToken().catch(() => '');
+      await unlockAdminSession(idToken);
       showToast(`Admin session verified (${user.email || 'Admin'}).`);
     } catch (err: any) {
       const code = err?.code || '';
@@ -159,6 +166,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
     setIsVerifyingAccess(true);
     try {
       const user = await releaseAndSwitchAdminGoogleAccount();
+      const idToken = await user.getIdToken().catch(() => '');
+      await unlockAdminSession(idToken);
       showToast(`Switched Admin email to ${user.email || 'selected account'}.`);
     } catch (err: any) {
       const code = err?.code || '';
@@ -177,18 +186,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
     }
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loginAdmin(enteredPassword)) {
-      setEnteredPassword('');
-      setAuthError('');
-      showToast('Admin access unlocked successfully.');
-    } else {
-      setAuthError('Incorrect admin password. Please try again.');
+    if (isLoggingIn) return;
+    setIsLoggingIn(true);
+    setAuthError('');
+    try {
+      const ok = await loginAdmin(enteredPassword);
+      if (ok) {
+        setEnteredPassword('');
+        setAuthError('');
+        syncRegisteredUsersFromFirestore().catch(() => {});
+        showToast('Admin access unlocked successfully.');
+      } else {
+        setAuthError('Incorrect admin password. Please try again.');
+      }
+    } finally {
+      setIsLoggingIn(false);
     }
   };
 
-  const handlePasswordChange = (e: React.FormEvent) => {
+  const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pwdForm.newPassword !== pwdForm.confirmPassword) {
       showToast('Error: New password and confirmation do not match.');
@@ -199,7 +217,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
       return;
     }
 
-    const res = changeAdminPassword(pwdForm.oldPassword, pwdForm.newPassword);
+    const res = await changeAdminPassword(pwdForm.oldPassword, pwdForm.newPassword);
     if (res.success) {
       showToast(res.message);
       setPwdForm({ oldPassword: '', newPassword: '', confirmPassword: '' });

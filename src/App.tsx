@@ -43,12 +43,19 @@ import { JobCategory } from './types/jobCircular';
 import { CanadaMenuItemConfig } from './types/canada';
 import { CANADA_MENU_CONFIGS, syncCanadaDocumentsFromServer, syncCanadaMenuConfigsFromServer } from './utils/canadaStorage';
 import { AuthUser } from './types/auth';
-import { getCurrentAuthUser, BHP_AUTH_STATE_EVENT } from './utils/authStorage';
+import { getCurrentAuthUser, restoreAuthSession, BHP_AUTH_STATE_EVENT } from './utils/authStorage';
+import { LoginGate } from './components/auth/LoginGate';
 import { setupSecurityProtection } from './utils/securityProtection';
 import { syncAdminPostsFromServer } from './utils/postsStorage';
 import { syncJobCircularsFromServer } from './utils/jobCircularStorage';
 
-function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) {
+function MainWebsiteContent({
+  currentUser,
+  onAdminRouteChange,
+}: {
+  currentUser?: AuthUser | null;
+  onAdminRouteChange?: (isAdmin: boolean) => void;
+}) {
   const { commodities, siteSettings } = useAdminData();
 
   // Modals state
@@ -160,15 +167,9 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
     };
   }, [checkIsAdminRoute, checkIsPortalRoute, isAdminOpen]);
 
-  const handleOpenAdmin = () => {
-    setIsAdminOpen(true);
-    if (!window.location.pathname.includes('/admin')) {
-      window.history.pushState({ isBhpAdmin: true }, '', '/admin');
-    }
-  };
-
   const handleCloseAdmin = () => {
     setIsAdminOpen(false);
+    onAdminRouteChange?.(false);
     if (window.location.pathname.includes('/admin') || window.location.hash.includes('admin') || window.location.search.includes('admin')) {
       window.history.pushState({}, '', isPortalOpen ? '/portal' : '/');
     }
@@ -244,7 +245,6 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
         <React.Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#0D0F14] text-white">Loading Verification Portal...</div>}>
           <DocumentVerificationPortal
             onBackToWebsite={handleClosePortal}
-            onOpenAdmin={handleOpenAdmin}
             initialMenuItemId={selectedMenuItemId}
           />
           {isAdminOpen && (
@@ -276,7 +276,6 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
         onSupplierClick={() => setIsSupplierOpen(true)}
         onProductClick={handleProductSelectById}
         onLegalClick={(type) => setLegalDoc(type)}
-        onAdminClick={handleOpenAdmin}
         onPortalClick={() => handleOpenPortal()}
         onSelectMenuItem={handleSelectMenuItem}
         onSelectCanadaItem={(cfg) => {
@@ -329,7 +328,6 @@ function MainWebsiteContent({ currentUser }: { currentUser?: AuthUser | null }) 
         onOpenCareers={() => setIsCareersOpen(true)}
         onOpenSuppliers={() => setIsSupplierOpen(true)}
         onOpenContact={() => setIsContactOpen(true)}
-        onOpenAdmin={handleOpenAdmin}
         onOpenPortal={handleOpenPortal}
       />
 
@@ -500,10 +498,19 @@ function checkIsAdminUrl(): boolean {
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => getCurrentAuthUser());
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(() => !getCurrentAuthUser());
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminUrl());
 
   useEffect(() => {
     const cleanupSecurity = setupSecurityProtection();
+
+    restoreAuthSession()
+      .then((user) => {
+        setCurrentUser(user);
+      })
+      .finally(() => {
+        setIsAuthChecking(false);
+      });
 
     const triggerFullSync = () => {
       syncAdminPostsFromServer().catch(() => {});
@@ -556,7 +563,19 @@ export function App() {
   return (
     <LanguageProvider>
       <AdminDataProvider>
-        <MainWebsiteContent currentUser={currentUser} />
+        {!isAdminRoute && isAuthChecking ? (
+          <div className="min-h-screen bg-[#0D0F14] text-white flex flex-col items-center justify-center gap-3">
+            <div className="w-9 h-9 border-3 border-[#FF5500] border-t-transparent rounded-full animate-spin" />
+            <p className="text-xs text-gray-400 font-medium">Verifying portal session...</p>
+          </div>
+        ) : !isAdminRoute && !currentUser ? (
+          <LoginGate onLoginSuccess={(user) => setCurrentUser(user)} />
+        ) : (
+          <MainWebsiteContent
+            currentUser={currentUser}
+            onAdminRouteChange={(active) => setIsAdminRoute(active)}
+          />
+        )}
       </AdminDataProvider>
     </LanguageProvider>
   );

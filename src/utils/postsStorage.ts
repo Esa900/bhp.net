@@ -47,6 +47,9 @@ export const DEFAULT_CATEGORIES: PostCategory[] = [
 
 let postsMemoryCache: AdminPost[] = [];
 let postsMutationEpoch = 0;
+const knownDeletedPostIds = new Set<string>();
+
+export const getKnownDeletedPostIds = (): Set<string> => new Set(knownDeletedPostIds);
 
 export const bumpPostsMutationEpoch = (): number => {
   postsMutationEpoch += 1;
@@ -54,7 +57,10 @@ export const bumpPostsMutationEpoch = (): number => {
 };
 
 function updateMemoryPostsCache(posts: AdminPost[]) {
-  postsMemoryCache = Array.isArray(posts) ? posts : [];
+  const safeList = Array.isArray(posts)
+    ? posts.filter((p) => p && (!p.id || !knownDeletedPostIds.has(p.id)))
+    : [];
+  postsMemoryCache = safeList;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(POSTS_UPDATED_EVENT, { detail: postsMemoryCache }));
   }
@@ -120,10 +126,21 @@ export const syncAdminPostsFromServer = async (): Promise<AdminPost[]> => {
       return postsMemoryCache;
     }
 
+    if (Array.isArray(serverRes?.deletedIds)) {
+      serverRes.deletedIds.forEach((id: string) => {
+        if (id) knownDeletedPostIds.add(id);
+      });
+    }
+
+    // If Express server response failed transiently, do NOT merge stale Firestore docs
+    // (doing so without fresh server deletedIds could resurrect deleted posts).
+    if (!serverRes) {
+      updateMemoryPostsCache(postsMemoryCache);
+      return postsMemoryCache;
+    }
+
     const serverPosts: AdminPost[] = Array.isArray(serverRes?.posts) ? serverRes.posts : [];
-    const deletedSet = new Set<string>(
-      Array.isArray(serverRes?.deletedIds) ? serverRes.deletedIds : []
-    );
+    const deletedSet = new Set<string>(knownDeletedPostIds);
     const firestorePosts: AdminPost[] = Array.isArray(firestoreRaw)
       ? firestoreRaw.map(firestoreDocToAdminPost)
       : [];
@@ -240,6 +257,7 @@ async function sanitizeAndUploadPostFiles(post: AdminPost): Promise<AdminPost> {
 
 export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
+  if (post?.id) knownDeletedPostIds.delete(post.id);
   const sanitized: AdminPost = {
     ...(await sanitizeAndUploadPostFiles(post)),
     updatedAt: Date.now(),
@@ -263,6 +281,12 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
     throw new UploadAuthRequiredError(
       'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় সেভ করুন।'
     );
+  }
+
+  if (Array.isArray(expressResult.payload?.deletedIds)) {
+    expressResult.payload.deletedIds.forEach((did: string) => {
+      if (did) knownDeletedPostIds.add(did);
+    });
   }
 
   let nextList: AdminPost[];
@@ -363,9 +387,20 @@ export const addAttachedDocToPostAsync = async (params: {
 
 export const saveStoredAdminPostsAsync = async (posts: AdminPost[]): Promise<boolean> => {
   postsMutationEpoch += 1;
+  const incomingIds = new Set(posts.map((p) => p?.id).filter(Boolean));
+  postsMemoryCache.forEach((p) => {
+    if (p?.id && !incomingIds.has(p.id)) {
+      knownDeletedPostIds.add(p.id);
+    }
+  });
   const expressRes = await tryPostJsonExpress('/api/posts?replace=true', { posts });
   if (expressRes.isExpressAvailable && !expressRes.ok) {
     throw new Error(`Failed to save posts (${expressRes.payload?.error || 'Server error'})`);
+  }
+  if (Array.isArray(expressRes.payload?.deletedIds)) {
+    expressRes.payload.deletedIds.forEach((did: string) => {
+      if (did) knownDeletedPostIds.add(did);
+    });
   }
   updateMemoryPostsCache(posts);
   return true;
@@ -379,19 +414,28 @@ export const saveStoredAdminPosts = (posts: AdminPost[]): void => {
 
 export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[]> => {
   postsMutationEpoch += 1;
+  knownDeletedPostIds.add(id);
   const [expressRes, fsDeleted] = await Promise.all([
     tryDeleteExpress(`/api/posts/${encodeURIComponent(id)}`),
     deleteDocumentFromFirestore(id).catch(() => false),
   ]);
 
   if (expressRes.isExpressAvailable && !expressRes.ok && !fsDeleted) {
+    knownDeletedPostIds.delete(id);
     throw new Error(expressRes.payload?.error || 'Failed to delete post');
   }
 
   if (!expressRes.ok && !fsDeleted) {
+    knownDeletedPostIds.delete(id);
     throw new Error(
       'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
     );
+  }
+
+  if (Array.isArray(expressRes.payload?.deletedIds)) {
+    expressRes.payload.deletedIds.forEach((did: string) => {
+      if (did) knownDeletedPostIds.add(did);
+    });
   }
 
   const nextList = expressRes.ok && Array.isArray(expressRes.payload?.posts)
@@ -403,6 +447,9 @@ export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[
 
 export const deleteAllStoredAdminPostsAsync = async (): Promise<void> => {
   postsMutationEpoch += 1;
+  postsMemoryCache.forEach((p) => {
+    if (p?.id) knownDeletedPostIds.add(p.id);
+  });
   const [expressRes, fsDeleted] = await Promise.all([
     tryPostJsonExpress('/api/posts/delete-all', {}),
     deleteAllCountryDocumentsFromFirestore('australia').catch(() => false),
@@ -414,6 +461,11 @@ export const deleteAllStoredAdminPostsAsync = async (): Promise<void> => {
     throw new Error(
       'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
     );
+  }
+  if (Array.isArray(expressRes.payload?.deletedIds)) {
+    expressRes.payload.deletedIds.forEach((did: string) => {
+      if (did) knownDeletedPostIds.add(did);
+    });
   }
   updateMemoryPostsCache([]);
 };

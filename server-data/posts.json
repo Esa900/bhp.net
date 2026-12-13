@@ -1,29 +1,5 @@
 [
   {
-    "id": "post-test-device2",
-    "title": "Australia Heavy Haulage Operator Authorization",
-    "refNumber": "REF-AU-778901",
-    "content": "Endorsed FIFO Heavy Haulage Equipment Operator authorization.",
-    "category": "Employment Application & Verification",
-    "author": "BHP Western Australia Operations",
-    "date": "2026-03-02",
-    "status": "Published",
-    "candidateName": "Tariqul Islam",
-    "passportNumber": "B11029481",
-    "attachedDocuments": [
-      {
-        "id": "att-test-1",
-        "name": "Heavy_Haulage_Operator_Verification.pdf",
-        "size": "737 KB",
-        "type": "pdf",
-        "dataUrl": "/uploads/Canada_Visa_Application_MD_IBRAHIM_KHALIL_MOZUMDER.pdf",
-        "isPrimary": true,
-        "sectionTag": "Employment Application & Verification"
-      }
-    ],
-    "updatedAt": 1794584480626
-  },
-  {
     "id": "post-doc-egp56",
     "title": "Canada Visa Application - MD IBRAHIM KHALIL MOZUMDER",
     "refNumber": "EGP56RU55H",
