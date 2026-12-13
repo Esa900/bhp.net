@@ -185,12 +185,6 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
 
   // Handle Delete User
   const handleDeleteUser = async (user: AuthUser) => {
-    const isProtected = user.username.toLowerCase() === 'saymon67' && users.length <= 1;
-    if (isProtected) {
-      showToast('Cannot delete the primary root administrator account.');
-      return;
-    }
-
     const res = await deleteUserByAdmin(user.id);
     if (res.success) {
       showToast(res.message);
@@ -373,8 +367,6 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
               </thead>
               <tbody className="divide-y divide-[#26282E]">
                 {filteredUsers.map((u) => {
-                  const isPrimaryAdmin = u.username.toLowerCase() === 'saymon67';
-
                   return (
                     <tr key={u.id} className="hover:bg-[#22252C] transition-colors">
                       {/* User Details */}
@@ -386,11 +378,6 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                           <div>
                             <div className="font-bold text-white flex items-center gap-1.5">
                               <span>{u.fullName || u.username}</span>
-                              {isPrimaryAdmin && (
-                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                                  Root
-                                </span>
-                              )}
                             </div>
                             <div className="text-[11px] text-gray-400 flex items-center gap-1 mt-0.5">
                               <Mail className="w-3 h-3 text-gray-500" />

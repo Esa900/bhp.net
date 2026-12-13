@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Lock,
   User,
-  Mail,
   Eye,
   EyeOff,
   AlertCircle,
@@ -36,11 +35,10 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
 
   // Sign Up state
   const [regUsername, setRegUsername] = useState('');
-  const [regFullName, setRegFullName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -74,6 +72,15 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
     if (isSubmitting) return;
     setErrorMessage('');
 
+    const cleanUsername = regUsername.trim();
+    if (cleanUsername.length < 3) {
+      setErrorMessage('Username must be at least 3 characters long.');
+      return;
+    }
+    if (regPassword.length < 4) {
+      setErrorMessage('Password must be at least 4 characters long.');
+      return;
+    }
     if (regPassword !== regConfirmPassword) {
       setErrorMessage('Passwords do not match.');
       return;
@@ -81,7 +88,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
 
     setIsSubmitting(true);
     try {
-      const res = await registerUser(regUsername, regEmail, regPassword, regFullName);
+      const res = await registerUser(cleanUsername, undefined, regPassword);
       if (res.success && res.user) {
         onLoginSuccess(res.user);
       } else {
@@ -258,114 +265,89 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
               </button>
             </form>
           ) : (
-            <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1">
-                    Username <span className="text-red-400">*</span>
-                  </label>
-                  <div className="relative">
-                    <User className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required
-                      minLength={3}
-                      autoComplete="username"
-                      placeholder="e.g. user2026"
-                      value={regUsername}
-                      onChange={(e) => {
-                        setRegUsername(e.target.value);
-                        if (errorMessage) setErrorMessage('');
-                      }}
-                      className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] rounded-xl pl-9 pr-3 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1">
-                    Full Name
-                  </label>
+            <form onSubmit={handleRegisterSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  Username (ইউজারনেম) <span className="text-red-400">*</span>
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    autoComplete="name"
-                    placeholder="Full name"
-                    value={regFullName}
-                    onChange={(e) => setRegFullName(e.target.value)}
-                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 outline-none"
+                    required
+                    autoFocus
+                    minLength={3}
+                    autoComplete="username"
+                    placeholder="Enter username (e.g. user2026)..."
+                    value={regUsername}
+                    onChange={(e) => {
+                      setRegUsername(e.target.value);
+                      if (errorMessage) setErrorMessage('');
+                    }}
+                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1">
-                  Email Address <span className="text-red-400">*</span>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  Password (পাসওয়ার্ড) <span className="text-red-400">*</span>
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    placeholder="name@example.com"
-                    value={regEmail}
-                    onChange={(e) => {
-                      setRegEmail(e.target.value);
-                      if (errorMessage) setErrorMessage('');
-                    }}
-                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] rounded-xl pl-9 pr-3 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1">
-                    Password <span className="text-red-400">*</span>
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showRegPassword ? 'text' : 'password'}
-                      required
-                      minLength={4}
-                      autoComplete="new-password"
-                      placeholder="Min 4 chars"
-                      value={regPassword}
-                      onChange={(e) => {
-                        setRegPassword(e.target.value);
-                        if (errorMessage) setErrorMessage('');
-                      }}
-                      className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] rounded-xl pl-9 pr-9 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowRegPassword(!showRegPassword)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white cursor-pointer"
-                      tabIndex={-1}
-                    >
-                      {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1">
-                    Confirm <span className="text-red-400">*</span>
-                  </label>
+                  <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type={showRegPassword ? 'text' : 'password'}
                     required
                     minLength={4}
                     autoComplete="new-password"
-                    placeholder="Repeat password"
+                    placeholder="Enter password (min 4 chars)..."
+                    value={regPassword}
+                    onChange={(e) => {
+                      setRegPassword(e.target.value);
+                      if (errorMessage) setErrorMessage('');
+                    }}
+                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPassword(!showRegPassword)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white cursor-pointer p-1"
+                    tabIndex={-1}
+                    aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  Confirm Password (কনফার্ম পাসওয়ার্ড) <span className="text-red-400">*</span>
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showRegConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    autoComplete="new-password"
+                    placeholder="Confirm password..."
                     value={regConfirmPassword}
                     onChange={(e) => {
                       setRegConfirmPassword(e.target.value);
                       if (errorMessage) setErrorMessage('');
                     }}
-                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 outline-none"
+                    className="w-full bg-[#101217] border border-[#2C313D] focus:border-[#8b5cf6] focus:ring-1 focus:ring-[#8b5cf6] rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 outline-none transition-all"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegConfirmPassword(!showRegConfirmPassword)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white cursor-pointer p-1"
+                    tabIndex={-1}
+                    aria-label={showRegConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  >
+                    {showRegConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 

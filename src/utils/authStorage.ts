@@ -131,6 +131,20 @@ export function getRegisteredUsers(): AuthUser[] {
   return registeredUsersCache;
 }
 
+async function parseApiJson(res: Response): Promise<any> {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  const raw = await res.text().catch(() => '');
+  if (!raw) return null;
+  if (!ct.includes('application/json') && raw.trim().startsWith('<')) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 export async function registerUser(
   username: string,
   emailOrUndefined?: string,
@@ -141,19 +155,27 @@ export async function registerUser(
     const res = await fetch('/api/auth/register', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
       body: JSON.stringify({
-        username,
-        email: emailOrUndefined,
+        username: username.trim(),
+        ...(emailOrUndefined?.trim() ? { email: emailOrUndefined.trim() } : {}),
         password,
-        fullName,
+        ...(fullName?.trim() ? { fullName: fullName.trim() } : {}),
       }),
     });
-    const data = await res.json().catch(() => null);
+    const data = await parseApiJson(res);
     if (!res.ok || !data?.success || !data?.user) {
       return {
         success: false,
-        message: data?.message || 'Unable to create account. Please try again.',
+        message:
+          data?.message ||
+          data?.error ||
+          (res.status === 404 || res.status === 405
+            ? 'Registration API endpoint is unavailable on this server.'
+            : `Unable to create account (HTTP ${res.status}). Please try again.`),
       };
     }
 
@@ -324,14 +346,17 @@ export async function authenticateUser(
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ username: username.trim(), password }),
     });
-    const data = await res.json().catch(() => null);
+    const data = await parseApiJson(res);
     if (!res.ok || !data?.success || !data?.user) {
       return {
         success: false,
-        message: data?.message || 'Invalid username/email or password.',
+        message: data?.message || data?.error || 'Invalid username/email or password.',
       };
     }
     if (data.sessionToken) {

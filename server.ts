@@ -110,11 +110,30 @@ function clearAuthCookie(req: Request, res: Response, name: string) {
 function isSameOriginSafe(req: Request): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
-  if (!host) return true;
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (!rawHost) return true;
   try {
     const parsed = new URL(origin);
-    return parsed.host.toLowerCase() === host;
+    const originHost = parsed.host.toLowerCase();
+    if (originHost === rawHost) return true;
+
+    const originHostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const targetHostname = rawHost.split(':')[0].replace(/^www\./, '');
+    if (originHostname && targetHostname && originHostname === targetHostname) {
+      return true;
+    }
+
+    if (
+      (originHostname === 'localhost' || originHostname === '127.0.0.1') &&
+      (targetHostname === 'localhost' || targetHostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+
+    return false;
   } catch {
     return false;
   }
@@ -2029,7 +2048,7 @@ async function startServer() {
       return;
     }
     const cleanUsername = String(req.body?.username || '').trim();
-    const cleanPassword = String(req.body?.password || '').trim();
+    const rawPassword = String(req.body?.password || '');
     const rawEmail = String(req.body?.email || '').trim().toLowerCase();
     const cleanFullName = String(req.body?.fullName || cleanUsername).trim();
 
@@ -2037,14 +2056,8 @@ async function startServer() {
       res.status(400).json({ success: false, message: 'Username must be between 3 and 64 characters.' });
       return;
     }
-    if (!cleanPassword || cleanPassword.length < 4 || cleanPassword.length > 128) {
+    if (!rawPassword.trim() || rawPassword.length < 4 || rawPassword.length > 128) {
       res.status(400).json({ success: false, message: 'Password must be at least 4 characters long.' });
-      return;
-    }
-
-    const cleanEmail = rawEmail || `${cleanUsername.toLowerCase().replace(/[^a-z0-9_.-]/g, '')}@user.bhp.com`;
-    if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
-      res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
       return;
     }
 
@@ -2053,9 +2066,24 @@ async function startServer() {
       res.status(409).json({ success: false, message: `Username "${cleanUsername}" is already taken.` });
       return;
     }
-    if (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
-      res.status(409).json({ success: false, message: `Email "${cleanEmail}" is already registered.` });
-      return;
+
+    let cleanEmail = rawEmail;
+    if (cleanEmail) {
+      if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
+        res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
+        return;
+      }
+      if (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+        res.status(409).json({ success: false, message: `Email "${cleanEmail}" is already registered.` });
+        return;
+      }
+    } else {
+      const sanitizedBase =
+        cleanUsername.toLowerCase().replace(/[^a-z0-9_.-]/g, '').replace(/^[.-]+|[.-]+$/g, '') || 'member';
+      cleanEmail = `${sanitizedBase}@user.bhp.com`;
+      while (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+        cleanEmail = `${sanitizedBase}.${crypto.randomBytes(2).toString('hex')}@user.bhp.com`;
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -2065,14 +2093,18 @@ async function startServer() {
       email: cleanEmail,
       fullName: cleanFullName || cleanUsername,
       role: 'user',
-      passwordHash: hashPassword(cleanPassword),
+      passwordHash: hashPassword(rawPassword),
       provider: 'local',
       createdAt: nowIso,
       lastLoginAt: nowIso,
     };
 
     const nextUsers = [newUser, ...users];
-    writeJsonFile(USERS_FILE, nextUsers);
+    const saved = writeJsonFile(USERS_FILE, nextUsers);
+    if (!saved) {
+      res.status(500).json({ success: false, message: 'Server failed to save account data. Please try again.' });
+      return;
+    }
 
     const sessionToken = createServerSession('user', newUser.id, newUser.role);
     setAuthCookie(req, res, USER_COOKIE_NAME, sessionToken);
@@ -2305,7 +2337,7 @@ async function startServer() {
       return;
     }
     const cleanUsername = String(req.body?.username || '').trim();
-    const cleanPassword = String(req.body?.password || '').trim();
+    const rawPassword = String(req.body?.password || '');
     const cleanEmail = (
       String(req.body?.email || '').trim() || `${cleanUsername.toLowerCase()}@bhp.com`
     ).toLowerCase();
@@ -2317,7 +2349,7 @@ async function startServer() {
       res.status(400).json({ success: false, message: 'Username must be at least 3 characters long' });
       return;
     }
-    if (!cleanPassword || cleanPassword.length < 4) {
+    if (!rawPassword.trim() || rawPassword.length < 4) {
       res.status(400).json({ success: false, message: 'Password must be at least 4 characters long' });
       return;
     }
@@ -2335,7 +2367,7 @@ async function startServer() {
       email: cleanEmail,
       fullName: cleanFullName || cleanUsername,
       role,
-      passwordHash: hashPassword(cleanPassword),
+      passwordHash: hashPassword(rawPassword),
       provider: 'local',
       createdAt: new Date().toISOString(),
     };
@@ -2372,8 +2404,8 @@ async function startServer() {
       req.body?.role === 'admin' || req.body?.role === 'employee' || req.body?.role === 'user'
         ? req.body.role
         : existing.role;
-    const nextPasswordRaw = String(req.body?.password || '').trim();
-    if (nextPasswordRaw && nextPasswordRaw.length < 4) {
+    const nextPasswordRaw = String(req.body?.password || '');
+    if (nextPasswordRaw.length > 0 && (!nextPasswordRaw.trim() || nextPasswordRaw.length < 4)) {
       res.status(400).json({ success: false, message: 'Password must be at least 4 characters long' });
       return;
     }
@@ -2872,8 +2904,11 @@ async function startServer() {
   app.use((err: any, req: Request, res: Response, next: any) => {
     if (req.path.startsWith('/api/')) {
       const status = err?.status || err?.statusCode || 500;
+      const errMsg = err?.message || 'Server request error';
       res.status(status).json({
-        error: err?.message || 'Server request error',
+        success: false,
+        message: errMsg,
+        error: errMsg,
       });
       return;
     }
