@@ -17,7 +17,7 @@ export const HealthCertificateDoc: React.FC<DocumentProps> = ({ profile }) => {
           </div>
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-sky-800">
-              Department of Home Affairs • eMedical System
+              BHP WORLD • Health Reference Summary
             </div>
             <h1 className="text-xl font-black tracking-tight text-[#002B49]">
               Immigration Health Clearance Certificate
@@ -45,7 +45,7 @@ export const HealthCertificateDoc: React.FC<DocumentProps> = ({ profile }) => {
             MEETS THE AUSTRALIAN HEALTH REQUIREMENT
           </h2>
           <p className="text-xs text-emerald-800">
-            Certified under Section 65 of the Migration Act 1958 and Public Interest Criteria (PIC) 4005 / 4007.
+            Independent reference record summarizing submitted medical clearance details (unofficial).
           </p>
         </div>
 
@@ -113,9 +113,8 @@ export const HealthCertificateDoc: React.FC<DocumentProps> = ({ profile }) => {
       {/* Medical Officer Signoff */}
       <div className="pt-6 border-t-2 border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-xs">
         <div>
-          <div className="font-serif italic text-base font-bold text-gray-900">Dr. Catherine V. Sterling, MBBS, FRACGP</div>
-          <div className="font-bold text-gray-900">Commonwealth Medical Officer of the Commonwealth (MOC) Delegate</div>
-          <div className="text-gray-500">Australian Migration Health Operations Centre</div>
+          <div className="font-bold text-gray-900">BHP WORLD — Health Record Summary</div>
+          <div className="text-gray-500">Independent & unofficial reference copy</div>
         </div>
 
         <div className="border-2 border-sky-800 p-2.5 rounded text-center">

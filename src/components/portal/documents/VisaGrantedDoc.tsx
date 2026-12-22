@@ -13,13 +13,13 @@ export const VisaGrantedDoc: React.FC<DocumentProps> = ({ profile }) => {
       <div className="border-b-4 border-emerald-700 pb-6 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="text-[10px] font-bold uppercase tracking-widest text-[#002B49]">
-            Australian Government • Department of Home Affairs
+            BHP WORLD • Independent Reference Record
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-[#002B49] tracking-tight mt-1">
-            Visa Grant Notice
+            Visa Status Reference Summary
           </h1>
           <p className="text-xs text-gray-600">
-            Official Commonwealth Notice of Visa Grant under Section 65 of the Migration Act 1958
+            Unofficial portal summary — not an official government grant notice
           </p>
         </div>
 
@@ -159,8 +159,8 @@ export const VisaGrantedDoc: React.FC<DocumentProps> = ({ profile }) => {
       {/* Official Signoff */}
       <div className="pt-6 border-t-2 border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-xs">
         <div>
-          <div className="font-bold text-gray-900">Authorised Officer of the Commonwealth</div>
-          <div className="text-gray-500">Department of Home Affairs, Australia • Position Number: 60049102</div>
+          <div className="font-bold text-gray-900">BHP WORLD — Independent Reference Desk</div>
+          <div className="text-gray-500">Unofficial tracking copy • Not affiliated with any government authority</div>
         </div>
 
         <div className="text-right font-mono text-[11px]">

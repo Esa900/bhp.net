@@ -40,7 +40,7 @@ export const InsurancePaperDoc: React.FC<DocumentProps> = ({ profile, variant = 
       <div className="mb-6 p-4 rounded-lg bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-800 block mb-0.5">
-            Department of Home Affairs Regulatory Standard
+            BHP WORLD • Insurance Reference Summary
           </span>
           <h2 className="text-lg font-black text-emerald-950">
             {isTravel ? 'Official Travel Insurance Letter & Transit Guarantee (Condition 8501 Compliant)' : 'Certificate of Health & Insurance Paper (Condition 8501 Compliant)'}

@@ -30,8 +30,8 @@ const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin_auth.json');
 const APP_CONFIG_FILE = path.join(DATA_DIR, 'app_config.json');
 const DELETED_IDS_FILE = path.join(DATA_DIR, 'deleted_ids.json');
 
-const USER_COOKIE_NAME = 'bhp_session';
-const ADMIN_COOKIE_NAME = 'bhp_admin_session';
+const USER_COOKIE_NAME = 'gn_session';
+const ADMIN_COOKIE_NAME = 'gn_admin_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const INITIAL_ADMIN_HASH =
   'scrypt$cc9a7230676353d65e41a5378b83358e$f3cd73385e75fbd2b49ca4f415f436b02565e12f77a1332306a7060463b01dc100b06b91abb88adf0c0291d108cd10510a4cbba6fe272edf2bf90f3ee5d704ac';
@@ -194,7 +194,7 @@ function loadUsersStore(): StoredUser[] {
     normalized.push({
       id: String(item.id),
       username: String(item.username),
-      email: String(item.email || `${String(item.username).toLowerCase()}@bhp.com`).toLowerCase(),
+      email: String(item.email || `${String(item.username).toLowerCase()}@portal.local`).toLowerCase(),
       fullName: String(item.fullName || item.username),
       role: item.role === 'admin' || item.role === 'employee' ? item.role : 'user',
       passwordHash,
@@ -807,8 +807,8 @@ const INITIAL_MENU_ITEMS = [
     placeholder: 'Enter official Verification ID No...',
     documentType: 'job-confirmation',
     sampleValue: '',
-    description: 'Access Department of Home Affairs and nominating sponsor validated Job Confirmation certificate.',
-    badge: 'Sponsorship Verified',
+    description: 'Access uploaded Job Confirmation certificate reference records.',
+    badge: 'Reference Record',
     category: 'Employment',
   },
   {
@@ -817,11 +817,11 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Biometric Received Paper of VFS Global Document Pending See',
     fieldLabel: 'Transition ID No',
     fieldKey: 'transitionIdNo',
-    placeholder: 'Enter official Transition ID No...',
+    placeholder: 'Enter Transition ID No...',
     documentType: 'biometric-receipt',
     sampleValue: '',
-    description: 'Track official biometric data collection dispatch and identity transmission receipt.',
-    badge: 'VFS Biometrics Registered',
+    description: 'Track uploaded biometric appointment and enrollment receipt reference documents.',
+    badge: 'Biometric Reference',
     category: 'Biometrics',
   },
   {
@@ -830,11 +830,11 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Work Permit Documents Pending See',
     fieldLabel: 'Reference No',
     fieldKey: 'referenceNo',
-    placeholder: 'Enter official Reference Number...',
+    placeholder: 'Enter Reference Number...',
     documentType: 'work-permit',
     sampleValue: '',
-    description: 'Verify Australian Department of Home Affairs Subclass 482 / 186 work authorization validity.',
-    badge: 'Commonwealth Visa Status',
+    description: 'Review uploaded work permit and temporary authorization reference documents.',
+    badge: 'Work Permit Reference',
     category: 'Immigration',
   },
   {
@@ -843,11 +843,11 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Work Permit Documents Issued See',
     fieldLabel: 'Visa Grant Number',
     fieldKey: 'visaGrantNumber',
-    placeholder: 'Enter official Visa Grant Number...',
+    placeholder: 'Enter Visa Grant Number...',
     documentType: 'work-permit',
     sampleValue: '',
-    description: 'Verify issued work permits, ANZSCO nominated code authorizations, and employer compliance certificates.',
-    badge: 'Visa Grant Verified',
+    description: 'Review uploaded issued work permit and authorization reference records.',
+    badge: 'Issued Record',
     category: 'Immigration',
   },
   {
@@ -856,63 +856,63 @@ const INITIAL_MENU_ITEMS = [
     subMenu: 'Medical Report Verified See',
     fieldLabel: 'HAP ID / Medical Clearance No',
     fieldKey: 'hapId',
-    placeholder: 'Enter official HAP ID or Medical Clearance No...',
+    placeholder: 'Enter HAP ID or Medical Clearance No...',
     documentType: 'medical-clearance',
     sampleValue: '',
-    description: 'Statutory health and fitness verification conducted by accredited Commonwealth medical panels.',
-    badge: 'Fit for Remote Mining',
+    description: 'Review uploaded medical clearance reference reports.',
+    badge: 'Health Reference',
     category: 'Health',
   },
   {
     id: 'insurance-policy',
-    mainTitle: 'Corporate Overseas Health Cover (OVHC)',
+    mainTitle: 'Health Insurance Cover (OVHC)',
     subMenu: 'Health Insurance Certificate See',
     fieldLabel: 'Insurance Policy Number',
     fieldKey: 'insuranceNo',
     placeholder: 'Enter Insurance Policy Number...',
     documentType: 'insurance-certificate',
     sampleValue: '',
-    description: 'Mandatory 8501 condition compliant private health insurance certificate covering emergency medical care and evacuation.',
-    badge: 'Condition 8501 Compliant',
+    description: 'Review uploaded health insurance certificate reference records.',
+    badge: 'Insurance Reference',
     category: 'Insurance',
   },
   {
     id: 'immi-card',
-    mainTitle: 'Commonwealth ImmiCard & Digital ID',
-    subMenu: 'ImmiCard Electronic Record See',
-    fieldLabel: 'ImmiCard Number',
+    mainTitle: 'Digital Identity Card Reference',
+    subMenu: 'Identity Card Record See',
+    fieldLabel: 'Card Number',
     fieldKey: 'immiCardNo',
-    placeholder: 'Enter official ImmiCard Number...',
+    placeholder: 'Enter Card Number...',
     documentType: 'immicard-record',
     sampleValue: '',
-    description: 'Department of Home Affairs issued electronic identity evidence facilitating Australian government and banking verification.',
-    badge: 'VEVO Synced Identity',
+    description: 'Review uploaded digital identity card reference documents.',
+    badge: 'Identity Reference',
     category: 'Identity',
   },
   {
     id: 'air-ticket',
-    mainTitle: 'Corporate Mobilisation & Flight E-Ticket',
+    mainTitle: 'Travel & Flight E-Ticket Reference',
     subMenu: 'Flight Booking E-Ticket See',
     fieldLabel: 'Ticket / Booking Reference (PNR)',
     fieldKey: 'ticketNumber',
     placeholder: 'Enter Airline Ticket or Booking Reference...',
     documentType: 'flight-ticket',
     sampleValue: '',
-    description: 'Confirmed international transit itinerary and FIFO site transfer scheduling issued by BHP Travel Desk.',
-    badge: 'Mobilisation Scheduled',
+    description: 'Review uploaded flight itinerary and transit scheduling documents.',
+    badge: 'Travel Reference',
     category: 'Logistics',
   },
   {
     id: 'australia-visas',
-    mainTitle: 'Australia Visas Verification',
+    mainTitle: 'Australia Visas Lookup',
     subMenu: 'Australia Visas Documents See',
     fieldLabel: 'Passport / Reference Number',
     fieldKey: 'passportOrRef',
     placeholder: 'Enter Passport Number or Reference Number...',
     documentType: 'work-permit',
     sampleValue: '',
-    description: 'Search Commonwealth visa records, grant notifications, and VEVO authorization clearances.',
-    badge: 'VEVO Direct Lookup',
+    description: 'Search uploaded visa reference records and supporting documents.',
+    badge: 'Visa Lookup',
     category: 'Visa Search',
   },
 ];
@@ -927,38 +927,87 @@ if (!fs.existsSync(PUBLIC_UPLOADS)) {
   fs.mkdirSync(PUBLIC_UPLOADS, { recursive: true });
 }
 
-// Helper to save base64 string to a file on disk
+function detectSafeUploadExt(buffer: Buffer, nameHint = '', metaHeader = ''): { ext: '.pdf' | '.jpg' | '.png' | '.webp' | '.gif'; type: 'pdf' | 'image' } | null {
+  if (!buffer || buffer.length < 8) return null;
+  const lowerName = nameHint.toLowerCase();
+  const lowerMeta = metaHeader.toLowerCase();
+
+  // Check binary signatures (magic bytes) first — never trust filename extension alone
+  if (buffer.subarray(0, 5).toString('latin1') === '%PDF-') {
+    return { ext: '.pdf', type: 'pdf' };
+  }
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { ext: '.jpg', type: 'image' };
+  }
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return { ext: '.png', type: 'image' };
+  }
+  const ascii6 = buffer.subarray(0, 6).toString('latin1');
+  if (ascii6 === 'GIF87a' || ascii6 === 'GIF89a') {
+    return { ext: '.gif', type: 'image' };
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('latin1') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('latin1') === 'WEBP'
+  ) {
+    return { ext: '.webp', type: 'image' };
+  }
+
+  // Strictly reject HTML, SVG, JS, XML, and any unrecognized binary type
+  if (
+    lowerMeta.includes('html') ||
+    lowerMeta.includes('svg') ||
+    lowerMeta.includes('javascript') ||
+    lowerMeta.includes('xml') ||
+    /\.(html?|svg|js|mjs|cjs|xml|xhtml|php|sh|exe)$/.test(lowerName)
+  ) {
+    return null;
+  }
+
+  return null;
+}
+
+// Helper to save base64 string to a file on disk (strictly restricted to verified PDF/image magic bytes)
 function saveBase64ToFile(dataUrl: string, nameHint: string): string {
-  if (!dataUrl || !dataUrl.startsWith('data:') || dataUrl.length < 50) return dataUrl;
+  if (!dataUrl || !dataUrl.startsWith('data:') || dataUrl.length < 50) return '';
   try {
     const commaIdx = dataUrl.indexOf(',');
-    const metaHeader = commaIdx !== -1 ? dataUrl.substring(0, commaIdx).toLowerCase() : '';
-    const base64Str = commaIdx !== -1 ? dataUrl.substring(commaIdx + 1) : dataUrl;
+    if (commaIdx === -1) return '';
+    const metaHeader = dataUrl.substring(0, commaIdx).toLowerCase();
+    const base64Str = dataUrl.substring(commaIdx + 1);
     const buffer = Buffer.from(base64Str, 'base64');
-    const isPdf =
-      metaHeader.includes('application/pdf') ||
-      base64Str.trimStart().startsWith('JVBERi') ||
-      nameHint.toLowerCase().endsWith('.pdf');
-    let ext = '.png';
-    if (isPdf) {
-      ext = '.pdf';
-    } else if (metaHeader.includes('image/jpeg') || metaHeader.includes('image/jpg') || nameHint.toLowerCase().match(/\.(jpg|jpeg)$/)) {
-      ext = '.jpg';
-    } else if (metaHeader.includes('image/webp') || nameHint.toLowerCase().endsWith('.webp')) {
-      ext = '.webp';
-    } else if (metaHeader.includes('image/gif') || nameHint.toLowerCase().endsWith('.gif')) {
-      ext = '.gif';
+    const detected = detectSafeUploadExt(buffer, nameHint, metaHeader);
+    if (!detected) {
+      return '';
     }
-    const safeBase = (nameHint || 'document').replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.[^/.]+$/, '');
-    const finalFileName = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${safeBase}${ext}`;
-    fs.writeFileSync(path.join(UPLOADS_DIR, finalFileName), buffer);
+    const safeBase = (nameHint || 'document')
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .replace(/\.[^/.]+$/, '')
+      .slice(0, 80);
+    const finalFileName = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}_${safeBase}${detected.ext}`;
+    const targetPath = path.resolve(UPLOADS_DIR, finalFileName);
+    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) return '';
+    fs.writeFileSync(targetPath, buffer);
     try {
-      fs.writeFileSync(path.join(PUBLIC_UPLOADS, finalFileName), buffer);
+      const publicPath = path.resolve(PUBLIC_UPLOADS, finalFileName);
+      if (publicPath.startsWith(PUBLIC_UPLOADS + path.sep)) {
+        fs.writeFileSync(publicPath, buffer);
+      }
     } catch (_) {}
     return `/uploads/${finalFileName}`;
   } catch (e) {
     console.error('Error saving base64 to file:', e);
-    return dataUrl;
+    return '';
   }
 }
 
@@ -1093,15 +1142,72 @@ async function startServer() {
   app.use(express.json({ limit: '60mb' }));
   app.use(express.urlencoded({ extended: true, limit: '60mb' }));
 
-  // CORS headers (credentials-safe) & no-cache for APIs
+  // Strict CORS allowlist (never reflect arbitrary origins with credentials)
+  const configuredAllowedOrigins = new Set<string>(
+    [
+      process.env.APP_URL || '',
+      ...(process.env.ALLOWED_ORIGINS || '').split(','),
+    ]
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => {
+        try {
+          return new URL(s).origin.toLowerCase();
+        } catch {
+          return s.toLowerCase();
+        }
+      })
+  );
+
+  function isOriginAllowed(req: Request, originHeader: string): boolean {
+    try {
+      const parsed = new URL(originHeader);
+      const originLower = parsed.origin.toLowerCase();
+      if (configuredAllowedOrigins.has(originLower)) return true;
+
+      const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      if (rawHost && parsed.host.toLowerCase() === rawHost) return true;
+
+      const originHostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
+      const targetHostname = rawHost.split(':')[0].replace(/^www\./, '');
+      if (originHostname && targetHostname && originHostname === targetHostname) return true;
+
+      if (
+        !isProd &&
+        (originHostname === 'localhost' || originHostname === '127.0.0.1') &&
+        (targetHostname === 'localhost' || targetHostname === '127.0.0.1')
+      ) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function requireAdminSession(req: Request, res: Response): boolean {
+    const adminSession = getActiveSession(req, 'admin');
+    if (!adminSession) {
+      res.status(401).json({ success: false, error: 'Admin authentication required.' });
+      return false;
+    }
+    return true;
+  }
+
   app.use((req, res, next) => {
     const reqOrigin = req.headers.origin;
     if (reqOrigin) {
-      res.header('Access-Control-Allow-Origin', reqOrigin);
-      res.header('Access-Control-Allow-Credentials', 'true');
-      res.header('Vary', 'Origin');
-    } else {
-      res.header('Access-Control-Allow-Origin', '*');
+      if (isOriginAllowed(req, reqOrigin)) {
+        res.header('Access-Control-Allow-Origin', reqOrigin);
+        res.header('Access-Control-Allow-Credentials', 'true');
+        res.header('Vary', 'Origin');
+      } else if (req.path.startsWith('/api/')) {
+        res.status(403).json({ success: false, error: 'Cross-origin request blocked by CORS policy.' });
+        return;
+      }
     }
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.header(
@@ -1120,32 +1226,40 @@ async function startServer() {
     next();
   });
 
-  // Static uploads serving for attached PDFs and scanned documents
-  app.use('/uploads', express.static(UPLOADS_DIR));
-  app.use('/uploads', express.static(PUBLIC_UPLOADS));
+  // Static uploads serving with nosniff header so browsers never execute uploaded bytes as HTML/JS
+  const setUploadSecurityHeaders = (res: Response) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  };
+  app.use('/uploads', express.static(UPLOADS_DIR, { setHeaders: setUploadSecurityHeaders }));
+  app.use('/uploads', express.static(PUBLIC_UPLOADS, { setHeaders: setUploadSecurityHeaders }));
   // Explicit 404 for missing /uploads/* so SPA catch-all never returns index.html as PDF bytes
   app.use('/uploads', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'Uploaded document file not found' });
   });
 
   // =========================================================================
-  // API: DIRECT FILE UPLOAD (Fast, persists directly to disk on server)
+  // API: DIRECT FILE UPLOAD (Admin-only, strictly verified PDF/image types)
   // =========================================================================
   app.post('/api/upload-file', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     try {
-      const { fileName, fileData, type } = req.body || {};
+      const { fileName, fileData } = req.body || {};
       if (!fileData || typeof fileData !== 'string') {
         res.status(400).json({ error: 'Missing fileData' });
         return;
       }
-      const safeName = (fileName || `upload_${Date.now()}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const safeName = String(fileName || `upload_${Date.now()}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
       const fileUrl = saveBase64ToFile(fileData, safeName);
-      const isPdf = fileUrl.endsWith('.pdf') || type === 'pdf';
+      if (!fileUrl) {
+        res.status(400).json({ error: 'Unsupported or unsafe file format. Only PDF, JPG, PNG, WEBP, and GIF are allowed.' });
+        return;
+      }
+      const isPdf = fileUrl.endsWith('.pdf');
       res.json({
         success: true,
-        fileName: fileName || safeName,
+        fileName: safeName,
         fileUrl,
-        type: isPdf ? 'pdf' : (type || 'other'),
+        type: isPdf ? 'pdf' : 'image',
       });
     } catch (err) {
       console.error('Upload endpoint error:', err);
@@ -1153,11 +1267,12 @@ async function startServer() {
     }
   });
 
-  // Raw binary file upload (avoids base64 JSON bloat and mobile FileReader memory limits)
+  // Raw binary file upload (Admin-only, magic-byte verified PDF/image only)
   app.post(
     '/api/upload-raw',
     express.raw({ type: '*/*', limit: '60mb' }),
     (req: Request, res: Response) => {
+      if (!requireAdminSession(req, res)) return;
       try {
         const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from([]);
         if (!buffer || buffer.length === 0) {
@@ -1169,41 +1284,34 @@ async function startServer() {
         try {
           decodedName = decodeURIComponent(rawName);
         } catch (_) {}
-        const reqType = String(req.query.type || '');
-        const headAscii = buffer.subarray(0, 8).toString('latin1');
-        const isPdf =
-          headAscii.startsWith('%PDF-') ||
-          decodedName.toLowerCase().endsWith('.pdf') ||
-          reqType === 'pdf';
-        let ext = '.pdf';
-        if (isPdf) {
-          ext = '.pdf';
-        } else if (decodedName.toLowerCase().match(/\.(jpg|jpeg)$/)) {
-          ext = '.jpg';
-        } else if (decodedName.toLowerCase().endsWith('.png')) {
-          ext = '.png';
-        } else if (decodedName.toLowerCase().endsWith('.webp')) {
-          ext = '.webp';
-        } else if (decodedName.toLowerCase().endsWith('.gif')) {
-          ext = '.gif';
-        } else {
-          const match = decodedName.toLowerCase().match(/(\.[a-z0-9]{2,5})$/);
-          if (match) ext = match[1];
+        const detected = detectSafeUploadExt(buffer, decodedName);
+        if (!detected) {
+          res.status(400).json({ error: 'Unsupported or unsafe file format. Only PDF, JPG, PNG, WEBP, and GIF are allowed.' });
+          return;
         }
         const safeBase = (decodedName || 'document')
           .replace(/[^a-zA-Z0-9._-]/g, '_')
-          .replace(/\.[^/.]+$/, '');
-        const finalFileName = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${safeBase}${ext}`;
-        fs.writeFileSync(path.join(UPLOADS_DIR, finalFileName), buffer);
+          .replace(/\.[^/.]+$/, '')
+          .slice(0, 80);
+        const finalFileName = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}_${safeBase}${detected.ext}`;
+        const targetPath = path.resolve(UPLOADS_DIR, finalFileName);
+        if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+          res.status(400).json({ error: 'Invalid upload destination.' });
+          return;
+        }
+        fs.writeFileSync(targetPath, buffer);
         try {
-          fs.writeFileSync(path.join(PUBLIC_UPLOADS, finalFileName), buffer);
+          const publicPath = path.resolve(PUBLIC_UPLOADS, finalFileName);
+          if (publicPath.startsWith(PUBLIC_UPLOADS + path.sep)) {
+            fs.writeFileSync(publicPath, buffer);
+          }
         } catch (_) {}
         const fileUrl = `/uploads/${finalFileName}`;
         res.json({
           success: true,
           fileName: decodedName || finalFileName,
           fileUrl,
-          type: isPdf ? 'pdf' : (reqType === 'image' || ['.jpg', '.png', '.webp', '.gif'].includes(ext) ? 'image' : 'other'),
+          type: detected.type,
         });
       } catch (err) {
         console.error('Raw upload endpoint error:', err);
@@ -1223,6 +1331,7 @@ async function startServer() {
 
   // Atomic single-post create/update endpoint — NEVER overwrites other devices' posts!
   app.post('/api/posts/upsert', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const rawPost = req.body?.post || req.body;
     if (!rawPost || !rawPost.id) {
       res.status(400).json({ error: 'Expected post object with id' });
@@ -1279,6 +1388,7 @@ async function startServer() {
 
   // Delete a single Australia post safely across all devices
   app.delete('/api/posts/:id', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const targetId = req.params.id;
     const existingPosts = readJsonFile<any[]>(POSTS_FILE, []);
     recordDeletedIds('posts', [targetId]);
@@ -1289,7 +1399,8 @@ async function startServer() {
   });
 
   // Delete all Australia posts explicitly
-  app.post('/api/posts/delete-all', (_req: Request, res: Response) => {
+  app.post('/api/posts/delete-all', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const existingPosts = readJsonFile<any[]>(POSTS_FILE, []);
     recordDeletedIds('posts', existingPosts.map((p) => p.id).filter(Boolean));
     const saved = writeJsonFile(POSTS_FILE, []);
@@ -1298,6 +1409,7 @@ async function startServer() {
 
   // Bulk sync / save Australia posts (SMART MERGE by id — preserves other devices' posts unless ?replace=true)
   app.post('/api/posts', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const rawPosts = Array.isArray(req.body) ? req.body : req.body?.posts;
     if (!Array.isArray(rawPosts)) {
       res.status(400).json({ error: 'Expected an array of posts' });
@@ -1393,6 +1505,7 @@ async function startServer() {
 
   // Atomic single-document create/update endpoint — NEVER overwrites other devices' docs!
   app.post('/api/canada-documents/upsert', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const rawDoc = req.body?.document || req.body;
     if (!rawDoc || !rawDoc.id) {
       res.status(400).json({ error: 'Expected document object with id' });
@@ -1455,6 +1568,7 @@ async function startServer() {
 
   // Delete a single Canada document safely across all devices
   app.delete('/api/canada-documents/:id', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const targetId = req.params.id;
     const existingDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, []);
     recordDeletedIds('canada', [targetId]);
@@ -1465,7 +1579,8 @@ async function startServer() {
   });
 
   // Delete all Canada documents explicitly
-  app.post('/api/canada-documents/delete-all', (_req: Request, res: Response) => {
+  app.post('/api/canada-documents/delete-all', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const existingDocs = readJsonFile<any[]>(CANADA_DOCS_FILE, []);
     recordDeletedIds('canada', existingDocs.map((d) => d.id).filter(Boolean));
     const saved = writeJsonFile(CANADA_DOCS_FILE, []);
@@ -1474,6 +1589,7 @@ async function startServer() {
 
   // Bulk sync / save Canada documents (SMART MERGE by id — preserves other devices' docs unless ?replace=true)
   app.post('/api/canada-documents', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const rawDocs = Array.isArray(req.body) ? req.body : req.body?.documents;
     if (!Array.isArray(rawDocs)) {
       res.status(400).json({ error: 'Expected an array of canada documents' });
@@ -1707,6 +1823,7 @@ async function startServer() {
 
   // Direct endpoint to attach a new PDF to an existing Canada post with section tag
   app.post('/api/canada-documents/add-attached-doc', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const { docId, referenceNo, candidateName, passportNumber, fullDocument } = req.body || {};
     const attachedDocRaw = req.body?.attachedDoc || req.body?.doc;
     if (!attachedDocRaw || (!docId && !referenceNo)) {
@@ -1809,6 +1926,7 @@ async function startServer() {
 
   // Direct endpoint to attach a new PDF to an Australia post with section tag
   app.post('/api/posts/add-attached-doc', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const { postId, refNumber, candidateName, passportNumber, fullPost } = req.body || {};
     const attachedDocRaw = req.body?.attachedDoc || req.body?.doc;
     if (!attachedDocRaw || (!postId && !refNumber)) {
@@ -1916,6 +2034,7 @@ async function startServer() {
   });
 
   app.post('/api/menu-items', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const items = Array.isArray(req.body) ? req.body : req.body?.items;
     if (!Array.isArray(items)) {
       res.status(400).json({ error: 'Expected an array of menu items' });
@@ -1931,6 +2050,7 @@ async function startServer() {
   });
 
   app.post('/api/canada-menu-items', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const items = Array.isArray(req.body) ? req.body : req.body?.items;
     if (!Array.isArray(items)) {
       res.status(400).json({ error: 'Expected an array of canada menu items' });
@@ -1949,6 +2069,7 @@ async function startServer() {
   });
 
   app.post('/api/job-categories', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const categories = Array.isArray(req.body) ? req.body : req.body?.categories;
     if (!Array.isArray(categories)) {
       res.status(400).json({ error: 'Expected an array of job categories' });
@@ -1964,6 +2085,7 @@ async function startServer() {
   });
 
   app.post('/api/job-requirements', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const requirements = Array.isArray(req.body) ? req.body : req.body?.requirements;
     if (!Array.isArray(requirements)) {
       res.status(400).json({ error: 'Expected an array of job requirements' });
@@ -1973,12 +2095,52 @@ async function startServer() {
     res.json({ success: saved, count: requirements.length, requirements });
   });
 
-  app.get('/api/job-applications', (_req: Request, res: Response) => {
+  app.get('/api/job-applications', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const applications = readJsonFile<any[]>(JOB_APPLICATIONS_FILE, []);
     res.json({ success: true, applications });
   });
 
+  // Public/same-origin single application submission (appends safely, never overwrites existing applications)
+  app.post('/api/job-applications/submit', (req: Request, res: Response) => {
+    if (!isSameOriginSafe(req)) {
+      res.status(403).json({ success: false, error: 'Invalid request origin.' });
+      return;
+    }
+    const raw = req.body?.application || req.body || {};
+    const fullName = String(raw.fullName || raw.applicantName || '').trim().slice(0, 200);
+    if (!fullName) {
+      res.status(400).json({ success: false, error: 'Applicant name is required.' });
+      return;
+    }
+    const id = String(raw.id || `GN-APP-2026-${Math.floor(1000 + Math.random() * 9000)}`)
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 64);
+    const application = {
+      id: id || `GN-APP-${Date.now()}`,
+      categoryId: String(raw.categoryId || '').slice(0, 128),
+      categoryName: String(raw.categoryName || '').slice(0, 200),
+      jobTitle: String(raw.jobTitle || '').slice(0, 300),
+      fullName,
+      phone: String(raw.phone || '').slice(0, 64),
+      email: String(raw.email || '').slice(0, 200),
+      age: String(raw.age || '').slice(0, 32),
+      education: String(raw.education || '').slice(0, 200),
+      experience: String(raw.experience || '').slice(0, 1000),
+      presentAddress: String(raw.presentAddress || '').slice(0, 500),
+      nidOrPassport: String(raw.nidOrPassport || raw.passportNumber || '').slice(0, 100),
+      notes: String(raw.notes || '').slice(0, 2000),
+      status: 'Pending',
+      appliedAt: String(raw.appliedAt || new Date().toISOString()).slice(0, 64),
+    };
+    const existing = readJsonFile<any[]>(JOB_APPLICATIONS_FILE, []);
+    const next = [application, ...existing.filter((a) => a?.id !== application.id)].slice(0, 2000);
+    const saved = writeJsonFile(JOB_APPLICATIONS_FILE, next);
+    res.status(201).json({ success: saved, application });
+  });
+
   app.post('/api/job-applications', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const applications = Array.isArray(req.body) ? req.body : req.body?.applications;
     if (!Array.isArray(applications)) {
       res.status(400).json({ error: 'Expected an array of job applications' });
@@ -2056,8 +2218,8 @@ async function startServer() {
       res.status(400).json({ success: false, message: 'Username must be between 3 and 64 characters.' });
       return;
     }
-    if (!rawPassword.trim() || rawPassword.length < 4 || rawPassword.length > 128) {
-      res.status(400).json({ success: false, message: 'Password must be at least 4 characters long.' });
+    if (!rawPassword.trim() || rawPassword.length < 8 || rawPassword.length > 128) {
+      res.status(400).json({ success: false, message: 'Password must be at least 8 characters long.' });
       return;
     }
 
@@ -2080,9 +2242,9 @@ async function startServer() {
     } else {
       const sanitizedBase =
         cleanUsername.toLowerCase().replace(/[^a-z0-9_.-]/g, '').replace(/^[.-]+|[.-]+$/g, '') || 'member';
-      cleanEmail = `${sanitizedBase}@user.bhp.com`;
+      cleanEmail = `${sanitizedBase}@portal.local`;
       while (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
-        cleanEmail = `${sanitizedBase}.${crypto.randomBytes(2).toString('hex')}@user.bhp.com`;
+        cleanEmail = `${sanitizedBase}.${crypto.randomBytes(2).toString('hex')}@portal.local`;
       }
     }
 
@@ -2111,80 +2273,6 @@ async function startServer() {
     res.status(201).json({
       success: true,
       message: 'Account created successfully.',
-      user: sanitizeUser(newUser),
-      sessionToken,
-    });
-  });
-
-  app.post('/api/auth/social', (req: Request, res: Response) => {
-    if (!isSameOriginSafe(req)) {
-      res.status(403).json({ success: false, message: 'Invalid request origin.' });
-      return;
-    }
-    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
-    const customPassword = String(req.body?.customPassword || '').trim();
-    const cleanFullName = String(req.body?.fullName || '').trim();
-
-    if (!cleanEmail || !cleanEmail.includes('@') || cleanEmail.length < 5) {
-      res.status(400).json({ success: false, message: 'Please enter a valid Google email address.' });
-      return;
-    }
-
-    const users = loadUsersStore();
-    const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
-
-    if (existing) {
-      if (!customPassword || !verifyPassword(customPassword, existing.passwordHash)) {
-        res.status(401).json({
-          success: false,
-          message: 'An account with this email already exists. Please enter its password.',
-        });
-        return;
-      }
-      existing.lastLoginAt = new Date().toISOString();
-      writeJsonFile(USERS_FILE, users);
-      const sessionToken = createServerSession('user', existing.id, existing.role);
-      setAuthCookie(req, res, USER_COOKIE_NAME, sessionToken);
-      res.json({
-        success: true,
-        isNew: false,
-        user: sanitizeUser(existing),
-        sessionToken,
-      });
-      return;
-    }
-
-    const rawBase = cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user';
-    let candidateUsername = rawBase;
-    let suffix = 1;
-    while (users.some((u) => u.username.toLowerCase() === candidateUsername.toLowerCase())) {
-      candidateUsername = `${rawBase}${suffix}`;
-      suffix += 1;
-    }
-
-    const effectivePassword =
-      customPassword.length >= 4 ? customPassword : crypto.randomBytes(12).toString('base64url');
-    const nowIso = new Date().toISOString();
-    const newUser: StoredUser = {
-      id: `user_google_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      username: candidateUsername,
-      email: cleanEmail,
-      fullName: cleanFullName || candidateUsername,
-      role: 'user',
-      passwordHash: hashPassword(effectivePassword),
-      provider: 'google',
-      createdAt: nowIso,
-      lastLoginAt: nowIso,
-    };
-
-    const nextUsers = [newUser, ...users];
-    writeJsonFile(USERS_FILE, nextUsers);
-
-    const sessionToken = createServerSession('user', newUser.id, newUser.role);
-    setAuthCookie(req, res, USER_COOKIE_NAME, sessionToken);
-    res.json({
-      success: true,
-      isNew: true,
       user: sanitizeUser(newUser),
       sessionToken,
     });
@@ -2303,8 +2391,8 @@ async function startServer() {
       res.status(400).json({ success: false, message: 'Current password does not match.' });
       return;
     }
-    if (!newPass || newPass.length < 4) {
-      res.status(400).json({ success: false, message: 'New password must be at least 4 characters.' });
+    if (!newPass || newPass.length < 8) {
+      res.status(400).json({ success: false, message: 'New password must be at least 8 characters.' });
       return;
     }
     writeJsonFile(ADMIN_AUTH_FILE, {
@@ -2339,7 +2427,7 @@ async function startServer() {
     const cleanUsername = String(req.body?.username || '').trim();
     const rawPassword = String(req.body?.password || '');
     const cleanEmail = (
-      String(req.body?.email || '').trim() || `${cleanUsername.toLowerCase()}@bhp.com`
+      String(req.body?.email || '').trim() || `${cleanUsername.toLowerCase()}@portal.local`
     ).toLowerCase();
     const cleanFullName = String(req.body?.fullName || cleanUsername).trim();
     const role: 'admin' | 'user' | 'employee' =
@@ -2349,8 +2437,8 @@ async function startServer() {
       res.status(400).json({ success: false, message: 'Username must be at least 3 characters long' });
       return;
     }
-    if (!rawPassword.trim() || rawPassword.length < 4) {
-      res.status(400).json({ success: false, message: 'Password must be at least 4 characters long' });
+    if (!rawPassword.trim() || rawPassword.length < 8) {
+      res.status(400).json({ success: false, message: 'Password must be at least 8 characters long' });
       return;
     }
 
@@ -2405,8 +2493,8 @@ async function startServer() {
         ? req.body.role
         : existing.role;
     const nextPasswordRaw = String(req.body?.password || '');
-    if (nextPasswordRaw.length > 0 && (!nextPasswordRaw.trim() || nextPasswordRaw.length < 4)) {
-      res.status(400).json({ success: false, message: 'Password must be at least 4 characters long' });
+    if (nextPasswordRaw.length > 0 && (!nextPasswordRaw.trim() || nextPasswordRaw.length < 8)) {
+      res.status(400).json({ success: false, message: 'Password must be at least 8 characters long' });
       return;
     }
 
@@ -2467,6 +2555,7 @@ async function startServer() {
   });
 
   app.post('/api/app-config/:key', (req: Request, res: Response) => {
+    if (!requireAdminSession(req, res)) return;
     const key = String(req.params.key || '').trim();
     if (!key) {
       res.status(400).json({ error: 'Missing config key' });
@@ -2933,7 +3022,7 @@ async function startServer() {
   });
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BHP Full-Stack Server running at http://0.0.0.0:${PORT}`);
+    console.log(`GlobalNet Portal Full-Stack Server running at http://0.0.0.0:${PORT}`);
   });
 }
 

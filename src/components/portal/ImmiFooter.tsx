@@ -9,54 +9,55 @@ export const ImmiFooter: React.FC = () => {
           {/* Col 1 */}
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-white font-bold text-sm">
-              <span className="text-[#FFCD00]">Australian Government</span>
+              <span className="text-[#5EEAD4]">BHP WORLD</span>
+              <span className="text-amber-300 text-xs font-semibold">• Document Portal</span>
             </div>
             <p className="text-gray-400 text-xs leading-relaxed">
-              Department of Home Affairs • ImmiAccount Online Document Verification Service (DVS). Supporting lawful migration and verified skilled employment.
+              Independent online document lookup and visa tracking utility. Not affiliated with BHP Group Limited or any government agency.
             </p>
             <div className="flex items-center gap-2 text-[11px] text-gray-400 font-mono">
               <Lock className="w-3.5 h-3.5 text-[#C88A24]" />
-              <span>TLS 1.3 Certified • 256-Bit</span>
+              <span>Independent Service Portal</span>
             </div>
           </div>
 
           {/* Col 2 */}
           <div>
             <h4 className="font-bold text-white uppercase text-xs tracking-wider mb-3">
-              Immigration Portals
+              Portal Sections
             </h4>
             <ul className="space-y-2 text-gray-400">
-              <li><a href="#verification-search" className="hover:text-white transition-colors">DVS Document Verification</a></li>
-              <li><a href="#positive-list-section" className="hover:text-white transition-colors">Positive List for Skilled Work</a></li>
-              <li><a href="#vevo-section" className="hover:text-white transition-colors">VEVO Entitlements Check</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">SkillSelect Expression of Interest (EOI)</a></li>
+              <li><a href="#verification-search" className="hover:text-white transition-colors">Document Lookup</a></li>
+              <li><a href="#positive-list-section" className="hover:text-white transition-colors">Skilled Work Reference List</a></li>
+              <li><a href="#vevo-section" className="hover:text-white transition-colors">Entitlements Reference</a></li>
+              <li><a href="#" className="hover:text-white transition-colors">Application Overview</a></li>
             </ul>
           </div>
 
           {/* Col 3 */}
           <div>
             <h4 className="font-bold text-white uppercase text-xs tracking-wider mb-3">
-              Assessing Authorities
+              Reference Categories
             </h4>
             <ul className="space-y-2 text-gray-400">
-              <li><span>Engineers Australia (CDR / Migration)</span></li>
-              <li><span>Trades Recognition Australia (TRA)</span></li>
-              <li><span>Australian Computer Society (ACS)</span></li>
-              <li><span>VETASSESS Vocational Assessment</span></li>
+              <li><span>Engineering & Technical</span></li>
+              <li><span>Trades & Construction</span></li>
+              <li><span>IT & Network Services</span></li>
+              <li><span>Vocational Assessments</span></li>
             </ul>
           </div>
 
           {/* Col 4 */}
           <div>
             <h4 className="font-bold text-white uppercase text-xs tracking-wider mb-3">
-              Statutory Security
+              Independent Notice
             </h4>
             <p className="text-gray-400 text-xs leading-relaxed mb-3">
-              Unauthorized access, tampering, or dissemination of Commonwealth migration records is prohibited under the Crimes Act 1914 and Privacy Act 1988.
+              Records displayed here are managed solely by the portal operator for client reference. Always verify official visa statuses directly with the relevant government authority.
             </p>
             <div className="p-2.5 rounded bg-[#002B49] border border-[#0A3D63] text-[11px] text-emerald-400 font-mono flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>DVS Central Service: NORMAL</span>
+              <span>Independent Portal Active</span>
             </div>
           </div>
         </div>
@@ -64,7 +65,7 @@ export const ImmiFooter: React.FC = () => {
         {/* Bottom copyright & legal */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-gray-500 text-[11px]">
           <div>
-            © Commonwealth of Australia 2026. Administered under the Migration Act 1958.
+            © 2026 BHP WORLD. Independent &amp; unofficial platform.
           </div>
           <div className="flex items-center gap-4">
             <span className="hover:text-gray-300">Privacy Policy</span>
@@ -73,7 +74,7 @@ export const ImmiFooter: React.FC = () => {
             <span>•</span>
             <span className="hover:text-gray-300">Terms of Use</span>
             <span>•</span>
-            <span className="hover:text-gray-300">Freedom of Information (FOI)</span>
+            <span className="hover:text-gray-300">Disclaimer</span>
           </div>
         </div>
       </div>

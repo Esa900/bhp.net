@@ -1,4 +1,5 @@
 import { AdminPost, AttachedDoc, PostCategory } from '../types';
+import { getAdminHeaders } from './authStorage';
 import { UploadAuthRequiredError, uploadDataUrlDocument } from './fileUpload';
 import { sortAttachedDocsBySlot, upsertAttachedDocInSlot } from './attachedDocSorting';
 import {
@@ -35,13 +36,13 @@ export const DEFAULT_CATEGORIES: PostCategory[] = [
     id: 'cat-4',
     name: 'Visa & Immigration Permits',
     slug: 'visa-immigration',
-    description: 'Commonwealth visa sponsorship approvals, grant circulars, and immi verification.',
+    description: 'Visa sponsorship reference tracking, grant updates, and independent document lookup.',
   },
   {
     id: 'cat-5',
-    name: 'Corporate Circulars & Notices',
+    name: 'Portal Circulars & Notices',
     slug: 'corporate-circulars',
-    description: 'Official executive releases, shareholder circulars, and verified audit filings.',
+    description: 'General portal releases, announcements, and uploaded reference notices.',
   },
 ];
 
@@ -115,7 +116,8 @@ async function tryPostJsonExpress(url: string, bodyObj: unknown): Promise<{ ok: 
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      headers: getAdminHeaders(),
       body: JSON.stringify(bodyObj),
     });
     const ct = (response.headers.get('content-type') || '').toLowerCase();
@@ -131,7 +133,11 @@ async function tryPostJsonExpress(url: string, bodyObj: unknown): Promise<{ ok: 
 
 async function tryDeleteExpress(url: string): Promise<{ ok: boolean; isExpressAvailable: boolean; payload: any }> {
   try {
-    const response = await fetch(url, { method: 'DELETE' });
+    const response = await fetch(url, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: getAdminHeaders(),
+    });
     const ct = (response.headers.get('content-type') || '').toLowerCase();
     if (response.status === 404 || response.status === 405 || !ct.includes('application/json')) {
       return { ok: false, isExpressAvailable: false, payload: null };

@@ -12,13 +12,13 @@ export const JobAcceptanceDoc: React.FC<DocumentProps> = ({ profile }) => {
       {/* Corporate Letterhead Banner */}
       <div className="border-b-2 border-[#C88A24] pb-6 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <div className="text-2xl font-black tracking-tight text-[#111315] flex items-center gap-2">
-            <span className="text-[#C88A24]">BHP</span>
-            <span className="text-gray-400 font-normal text-lg">|</span>
-            <span className="text-sm uppercase tracking-widest text-gray-700 font-bold">Group Limited</span>
+          <div className="text-2xl font-black tracking-[0.04em] text-[#0F2A44] flex items-center gap-2">
+            <span className="text-[#0D9488]">BHP</span>
+            <span className="text-gray-300 font-normal text-lg">|</span>
+            <span className="text-sm uppercase tracking-[0.2em] text-[#0F2A44] font-bold">WORLD</span>
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            Global Operations Center • 171 Collins Street, Melbourne VIC 3000 Australia
+            Independent &amp; Unofficial Visa &amp; Network Services Reference
           </p>
         </div>
 
@@ -43,7 +43,7 @@ export const JobAcceptanceDoc: React.FC<DocumentProps> = ({ profile }) => {
           Formal Job Acceptance & Sponsorship Endorsement
         </h2>
         <p className="text-xs text-gray-500 mt-1">
-          Registered Under Enterprise Sponsoring Agreement ID: <span className="font-mono font-bold text-gray-800">ESA-AU-BHP-{profile.edNumber}</span>
+          Registered Reference ID: <span className="font-mono font-bold text-gray-800">REF-GN-{profile.edNumber}</span>
         </p>
       </div>
 
@@ -70,10 +70,10 @@ export const JobAcceptanceDoc: React.FC<DocumentProps> = ({ profile }) => {
           Dear <strong>{profile.fullName}</strong>,
         </p>
         <p>
-          BHP Group Limited is pleased to confirm that your formal written acceptance of the nominated skilled employment position of <strong>{profile.nominatedOccupation}</strong> has been duly received, registered, and processed under Employer Declaration Directive <strong>{profile.edNumber}</strong>.
+          This summary confirms the recorded acceptance reference for the nominated position of <strong>{profile.nominatedOccupation}</strong> under Declaration Reference <strong>{profile.edNumber}</strong>.
         </p>
         <p>
-          This Job Acceptance Letter constitutes an official corporate milestone confirming that you have accepted all terms and conditions of employment, and that BHP has completed your primary nomination sponsorship under the Commonwealth Migration Act 1958 and Migration Regulations 1994.
+          This Job Acceptance sheet is an independent, unofficial reference copy maintained for client tracking on BHP WORLD.
         </p>
 
         {/* Accepted Terms Summary Table */}
@@ -105,23 +105,20 @@ export const JobAcceptanceDoc: React.FC<DocumentProps> = ({ profile }) => {
         </div>
 
         <p>
-          A copy of this acceptance certificate has been lodged directly into the Department of Home Affairs ImmiAccount document repository for automatic reconciliation with Reference Number <strong>{profile.referenceNumber}</strong>.
+          A copy of this reference summary is viewable in your portal tracking view using Reference Number <strong>{profile.referenceNumber}</strong>.
         </p>
       </div>
 
-      {/* Signature & Corporate Seal */}
+      {/* Portal Footer */}
       <div className="pt-6 border-t-2 border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-xs">
         <div>
-          <div className="font-serif italic text-base text-[#002B49] font-bold">
-            Alastair Crawford
-          </div>
-          <div className="font-bold text-gray-900">Head of Operational Resourcing & Global Mobility</div>
-          <div className="text-gray-500">BHP Group Limited — Western Australia & Queensland Operations</div>
+          <div className="font-bold text-gray-900">BHP WORLD — Reference Archive</div>
+          <div className="text-gray-500">Independent &amp; Unofficial Visa Services</div>
         </div>
 
         <div className="flex items-center gap-3">
           <div className="border-2 border-[#C88A24] text-[#C88A24] px-3 py-2 rounded text-center">
-            <div className="text-[10px] font-extrabold tracking-widest uppercase">BHP CORPORATE SEAL</div>
+            <div className="text-[10px] font-extrabold tracking-widest uppercase">PORTAL REF</div>
             <div className="text-[9px] font-mono mt-0.5">ED-{profile.edNumber}</div>
           </div>
           <div className="text-right">

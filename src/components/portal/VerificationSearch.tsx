@@ -127,7 +127,7 @@ export const VerificationSearch: React.FC<VerificationSearchProps> = ({
         <div>
           <div className="text-xs font-bold text-[#FFCD00] uppercase tracking-wider flex items-center gap-1.5">
             <KeyRound className="w-3.5 h-3.5 text-[#FFCD00]" />
-            <span>Commonwealth Document Verification Service (DVS) Portal</span>
+            <span>BHP WORLD Independent Document Lookup Portal</span>
           </div>
           <h2 className="text-lg sm:text-xl font-bold text-white mt-0.5 flex items-center gap-2">
             <span>{activeItem.mainTitle}</span>

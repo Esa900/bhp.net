@@ -13,10 +13,10 @@ export const UpcomingEvents: React.FC<UpcomingEventsProps> = ({ onOpenCalendar }
 
   // Google Calendar URL
   const googleCalendarUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
-    'BHP Operational Review for the quarter ended 30 September 2026'
+    'BHP WORLD Quarterly Briefing'
   )}&dates=20261019T213000Z/20261019T230000Z&details=${encodeURIComponent(
-    'BHP Operational Review for the quarter ended 30 September 2026. Official results and management briefing at https://www.bhp.com'
-  )}&location=${encodeURIComponent('Webcast Online / BHP Global Head Office, Melbourne')}`;
+    'BHP WORLD Quarterly Briefing and service updates.'
+  )}&location=${encodeURIComponent('Online Briefing')}`;
 
   return (
     <section id="upcoming-events-section" className="bg-[#F8FAFC] py-14 sm:py-18">

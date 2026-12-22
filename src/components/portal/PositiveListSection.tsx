@@ -41,13 +41,13 @@ export const PositiveListSection: React.FC<PositiveListSectionProps> = ({
           <div>
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-white/10 text-xs font-semibold text-[#FFCD00] mb-2 border border-white/20">
               <Award className="w-3.5 h-3.5" />
-              <span>Commonwealth Skilled Migration Framework</span>
+              <span>Skilled Occupation Reference Directory</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
               Positive List for Skilled Work
             </h2>
             <p className="text-xs sm:text-sm text-gray-300 mt-1 max-w-2xl">
-              Official Australian National Skills Commission & Department of Home Affairs Priority Migration Skilled Occupation List (PMSOL & MLTSSL).
+              Reference list of skilled occupations maintained by this independent portal for applicant guidance.
             </p>
           </div>
 

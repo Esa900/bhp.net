@@ -19,13 +19,13 @@ export const VevoCheckSection: React.FC<VevoCheckSectionProps> = ({
           <div>
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-white/10 text-xs font-semibold text-[#FFCD00] mb-2">
               <Globe className="w-3.5 h-3.5" />
-              <span>Commonwealth VEVO Service (Direct Query)</span>
+              <span>Independent Entitlement Reference Summary</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              Visa Entitlement Verification Online (VEVO)
+              Work Rights & Stay Summary
             </h2>
             <p className="text-xs sm:text-sm text-gray-300 mt-1">
-              Real-time query of visa conditions, current stay validity, and work rights for registered employers and government bodies.
+              Summary of visa conditions and stay reference details recorded on this independent portal. Always confirm official rights with the relevant government authority.
             </p>
           </div>
 

@@ -109,7 +109,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
             </div>
             <div>
               <div className="text-[10px] uppercase font-bold text-gray-400">
-                ImmiAccount Document Viewer • {currentMeta.code}
+                BHP WORLD Document Viewer • {currentMeta.code}
               </div>
               <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
                 <span>{currentMeta.title}</span>
@@ -189,7 +189,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
             <div className="bg-[#002B49] text-white p-4 flex items-center justify-between border-b-2 border-[#C88A24]">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                <h4 className="font-bold text-sm">Commonwealth Cryptographic Signature</h4>
+                <h4 className="font-bold text-sm">Record Metadata Summary</h4>
               </div>
               <button
                 onClick={() => setShowSigModal(false)}
@@ -200,30 +200,24 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
             </div>
 
             <div className="p-5 text-xs space-y-3">
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900">
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-blue-900">
                 <div className="font-bold text-sm flex items-center gap-1.5 mb-1">
-                  <Lock className="w-4 h-4 text-emerald-700" />
-                  <span>Digital Certificate Signature is VALID</span>
+                  <Lock className="w-4 h-4 text-blue-700" />
+                  <span>Independent Portal Reference Copy</span>
                 </div>
-                <p className="text-[11px] text-emerald-800">
-                  This document was authenticated by the Australian Government Document Verification Service (DVS) with a valid RSA-4096 / SHA-256 certificate authority.
+                <p className="text-[11px] text-blue-800">
+                  This preview is stored on the independent BHP WORLD and is not issued or cryptographically signed by any government agency. Always verify official documents with the issuing authority.
                 </p>
               </div>
 
               <div className="space-y-1.5 font-mono text-[11px] bg-gray-50 p-3 rounded border border-gray-200">
                 <div>
-                  <span className="text-gray-500 block">Certificate Authority:</span>
-                  <span className="font-bold text-gray-900">Australian DVS Root Certificate Authority G4</span>
+                  <span className="text-gray-500 block">Source:</span>
+                  <span className="font-bold text-gray-900">BHP WORLD Independent Portal (Unofficial)</span>
                 </div>
                 <div>
-                  <span className="text-gray-500 block">Document Digest (SHA-256):</span>
-                  <span className="font-bold text-blue-900 break-all">
-                    a8e94b29104c8f5d027e1a384f9b201948cd8301827401928471029384710294
-                  </span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block">Signer Identity:</span>
-                  <span className="font-bold text-gray-900">Commonwealth Department of Home Affairs (Delegate 8109)</span>
+                  <span className="text-gray-500 block">Document Code:</span>
+                  <span className="font-bold text-blue-900">{currentMeta.code}</span>
                 </div>
                 <div>
                   <span className="text-gray-500 block">Reconciled Reference:</span>

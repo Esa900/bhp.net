@@ -157,9 +157,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     title: '',
     refNumber: '',
     category: '',
-    author: 'BHP Australia Operations',
+    author: 'BHP WORLD Desk',
     status: 'Published',
-    content: 'Verified and authorized by Commonwealth Department of Home Affairs and BHP Australia.',
+    content: 'Reference record logged on BHP WORLD (independent portal — not affiliated with BHP Group Ltd or any government agency).',
     imageUrl: '',
     galleryImages: [],
     attachedDocuments: [],
@@ -174,7 +174,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     idNumber: '',
     verificationIdNo: '',
     jobTitle: 'Senior Mining / Maintenance Specialist',
-    employerName: 'BHP Group Operations (Australia)',
+    employerName: 'Sponsoring Employer (Australia)',
     workLocation: 'Perth, WA, Australia',
     salaryPackage: '$135,000 AUD / Year',
     visaSubclass: 'Subclass 482 - TSS (Medium-Term Stream)',
@@ -549,9 +549,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       title: '',
       refNumber: defaultRef,
       category: categories[0]?.mainTitle || 'Australia Work Permit Documents',
-      author: 'BHP Australia Operations',
+      author: 'BHP WORLD Desk',
       status: 'Published',
-      content: 'Verified and authorized by Commonwealth Department of Home Affairs and BHP Australia.',
+      content: 'Reference record logged on BHP WORLD (independent portal — not affiliated with BHP Group Ltd or any government agency).',
       imageUrl: '',
       galleryImages: [],
       attachedDocuments: [],
@@ -566,7 +566,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       idNumber: `AU-ED-${Math.floor(10000 + Math.random() * 90000)}`,
       verificationIdNo: `VRF-AU-${Math.floor(10000 + Math.random() * 90000)}`,
       jobTitle: 'Senior Mining / Maintenance Specialist',
-      employerName: 'BHP Group Operations (Australia)',
+      employerName: 'Sponsoring Employer (Australia)',
       workLocation: 'Perth, WA, Australia',
       salaryPackage: '$135,000 AUD / Year',
       visaSubclass: 'Subclass 482 - TSS (Medium-Term Stream)',
@@ -608,7 +608,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       idNumber: post.idNumber || '',
       verificationIdNo: post.verificationIdNo || '',
       jobTitle: post.jobTitle || 'Senior Mining / Maintenance Specialist',
-      employerName: post.employerName || 'BHP Group Operations (Australia)',
+      employerName: post.employerName || 'Sponsoring Employer (Australia)',
       workLocation: post.workLocation || 'Perth, WA, Australia',
       salaryPackage: post.salaryPackage || '$135,000 AUD / Year',
       visaSubclass: post.visaSubclass || 'Subclass 482 - TSS (Medium-Term Stream)',
@@ -622,7 +622,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     e.preventDefault();
     if (isSavingPost) return;
 
-    const candidateName = postForm.candidateName.trim() || 'BHP Australia Authorized Client';
+    const candidateName = postForm.candidateName.trim() || 'Authorized Client';
     const passportNumber =
       postForm.passportNumber.trim() || `AU-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -1567,7 +1567,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                 <label className="block text-xs font-semibold text-gray-300 mb-1">Employer / Sponsor</label>
                 <input
                   type="text"
-                  placeholder="e.g. BHP Group Operations (Australia)"
+                  placeholder="e.g. Sponsoring Employer (Australia)"
                   value={postForm.employerName}
                   onChange={(e) => setPostForm({ ...postForm, employerName: e.target.value })}
                   className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
@@ -1652,7 +1652,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               <label className="block text-xs font-semibold text-gray-300 mb-1">Notes / Authority Statement</label>
               <textarea
                 rows={3}
-                placeholder="Verified and authorized by Commonwealth Department of Home Affairs and BHP Australia."
+                placeholder="Reference record logged on BHP WORLD (independent & unofficial)."
                 value={postForm.content}
                 onChange={(e) => setPostForm({ ...postForm, content: e.target.value })}
                 className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"

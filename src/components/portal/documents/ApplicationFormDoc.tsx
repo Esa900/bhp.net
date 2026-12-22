@@ -20,17 +20,17 @@ export const ApplicationFormDoc: React.FC<DocumentProps> = ({ profile }) => {
       <div className="border-b-2 border-[#002B49] pb-5 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 bg-[#002B49] text-white flex items-center justify-center font-bold text-xs rounded-sm">
-            DHA
+            REF
           </div>
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
-              Australian Government • Department of Home Affairs
+              BHP WORLD • Independent Reference Record
             </div>
             <h1 className="text-xl font-black tracking-tight text-[#002B49]">
-              Form 1419 / 482 - Primary Visa Application
+              Application Summary Form (Unofficial)
             </h1>
             <p className="text-xs text-gray-600">
-              Departmental Lodgement Schedule & Client Identification Record
+              Client reference schedule &amp; tracking record
             </p>
           </div>
         </div>
@@ -124,8 +124,8 @@ export const ApplicationFormDoc: React.FC<DocumentProps> = ({ profile }) => {
             DVS SEAL
           </div>
           <div>
-            <div className="font-bold text-gray-900">Commonwealth Department of Home Affairs</div>
-            <div className="text-[11px] text-gray-500">Electronically validated via ImmiAccount DVS gateway</div>
+            <div className="font-bold text-gray-900">BHP WORLD — Independent Reference Archive</div>
+            <div className="text-[11px] text-gray-500">Unofficial summary — not affiliated with any government authority</div>
           </div>
         </div>
 

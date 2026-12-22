@@ -19,7 +19,6 @@ import {
   authenticateWithFirebaseGoogle,
 } from '../../utils/authStorage';
 import { BhpLogo } from '../common/BhpLogo';
-import { GoogleAccountChooserModal } from './GoogleAccountChooserModal';
 
 interface LoginGateProps {
   onLoginSuccess: (user: AuthUser) => void;
@@ -43,7 +42,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [isGoogleModalOpen, setIsGoogleModalOpen] = useState(false);
 
   const switchMode = (nextMode: 'login' | 'register') => {
     setMode(nextMode);
@@ -77,8 +75,8 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
       setErrorMessage('Username must be at least 3 characters long.');
       return;
     }
-    if (regPassword.length < 4) {
-      setErrorMessage('Password must be at least 4 characters long.');
+    if (regPassword.length < 8) {
+      setErrorMessage('Password must be at least 8 characters long.');
       return;
     }
     if (regPassword !== regConfirmPassword) {
@@ -114,16 +112,14 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
       }
     } catch (err: any) {
       const code = err?.code || '';
-      if (
-        code === 'auth/unauthorized-domain' ||
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        setIsGoogleModalOpen(true);
-      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setErrorMessage('Google sign-in was cancelled.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setErrorMessage('This domain is not yet authorized for Google Sign-In. Please sign in with your username and password or ask the administrator to add this domain in Firebase Console.');
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMessage('Google Sign-In popup was blocked by your browser. Please allow popups for this site and try again.');
       } else {
-        setIsGoogleModalOpen(true);
+        setErrorMessage('Google Sign-In is currently unavailable. Please try again later or sign in using your username and password.');
       }
     } finally {
       setIsGoogleLoading(false);
@@ -298,9 +294,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
                   <input
                     type={showRegPassword ? 'text' : 'password'}
                     required
-                    minLength={4}
+                    minLength={8}
                     autoComplete="new-password"
-                    placeholder="Enter password (min 4 chars)..."
+                    placeholder="Enter password (min 8 chars)..."
                     value={regPassword}
                     onChange={(e) => {
                       setRegPassword(e.target.value);
@@ -329,7 +325,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
                   <input
                     type={showRegConfirmPassword ? 'text' : 'password'}
                     required
-                    minLength={4}
+                    minLength={8}
                     autoComplete="new-password"
                     placeholder="Confirm password..."
                     value={regConfirmPassword}
@@ -410,20 +406,18 @@ export const LoginGate: React.FC<LoginGateProps> = ({ onLoginSuccess }) => {
             <span>{isGoogleLoading ? 'Connecting Google...' : 'Sign in with Google'}</span>
           </button>
 
-          {/* Subtle security note (no Admin links!) */}
-          <div className="mt-6 pt-4 border-t border-[#242834] flex items-center justify-center gap-1.5 text-[11px] text-gray-500">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Protected BHP Portal Access</span>
+          {/* Independent portal disclaimer */}
+          <div className="mt-6 pt-4 border-t border-[#242834] text-center space-y-1.5">
+            <div className="flex items-center justify-center gap-1.5 text-[11px] text-teal-300">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>BHP WORLD — Independent Visa &amp; Network Services</span>
+            </div>
+            <p className="text-[10px] text-gray-500 leading-relaxed">
+              Independent portal. Not affiliated with BHP Group Limited or any government agency.
+            </p>
           </div>
         </div>
       </div>
-
-      {/* Google Account Chooser Fallback */}
-      <GoogleAccountChooserModal
-        isOpen={isGoogleModalOpen}
-        onClose={() => setIsGoogleModalOpen(false)}
-        onSuccess={(user) => onLoginSuccess(user)}
-      />
     </div>
   );
 };

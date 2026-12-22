@@ -35,8 +35,8 @@ const EMPTY_APPLICANT_PROFILE: ApplicantProfile = {
   visaStream: 'Enter Reference or ID Number to verify',
   nominatedOccupation: '—',
   anzscoCode: '—',
-  sponsorName: 'BHP Global Operations',
-  sponsorAbn: '49 004 028 077',
+  sponsorName: 'BHP WORLD Partner Services',
+  sponsorAbn: '—',
   applicationDate: '—',
   grantDate: '—',
   visaExpiryDate: '—',
@@ -160,7 +160,7 @@ export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProp
 
   return (
     <div className="min-h-screen bg-[#F0F2F5] text-[#1E293B] font-sans flex flex-col selection:bg-[#C88A24] selection:text-white">
-      {/* Top Transition Bar: Switch between BHP Main Site and Verification Portal */}
+      {/* Top Transition Bar: Switch between Main Portal and Document Verification View */}
       <div className="bg-[#001D33] text-gray-300 text-xs px-4 sm:px-8 py-2 border-b border-[#0A3D63] flex items-center justify-between">
         <div className="flex items-center gap-3">
           {onBackToWebsite && (
@@ -168,27 +168,27 @@ export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProp
               type="button"
               onClick={onBackToWebsite}
               className="flex items-center gap-1.5 px-3 py-1 bg-[#0A3D63] hover:bg-[#145388] text-white rounded font-bold text-xs cursor-pointer transition-colors shadow-sm"
-              title="Return to public BHP corporate website"
+              title="Return to main portal"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to BHP Corporate Website</span>
+              <span>Back to Main Portal</span>
             </button>
           )}
           <span className="hidden sm:inline text-gray-400">|</span>
           <span className="text-gray-300 font-medium hidden md:inline">
-            Commonwealth of Australia • ImmiAccount Document Verification Service (DVS)
+            BHP WORLD • Independent Document Verification Service (Unofficial)
           </span>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="hidden lg:flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-950/60 text-emerald-400 border border-emerald-500/30 text-[11px] font-semibold">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Encrypted DVS Gateway</span>
+            <span>Independent Lookup</span>
           </div>
         </div>
       </div>
 
-      {/* Official Commonwealth ImmiAccount Header */}
+      {/* Independent Portal Header */}
       <ImmiHeader
         activeTab={activeTab}
         onTabChange={(tab) => {
@@ -284,7 +284,7 @@ export const DocumentVerificationPortal: React.FC<DocumentVerificationPortalProp
         />
       )}
 
-      {/* Official Commonwealth Footer */}
+      {/* Independent Portal Footer */}
       <ImmiFooter />
     </div>
   );

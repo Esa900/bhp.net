@@ -13,13 +13,13 @@ export const VisaReceivedDoc: React.FC<DocumentProps> = ({ profile }) => {
       <div className="border-b-2 border-[#002B49] pb-6 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
-            Australian Government • Department of Home Affairs
+            BHP WORLD • Independent Reference Record
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-[#002B49] tracking-tight mt-1">
             Acknowledgement of Application Received
           </h1>
           <p className="text-xs text-gray-600">
-            Official Lodgement Notification & File Tracking Schedule
+            Reference Lodgement Summary & File Tracking Schedule (Unofficial)
           </p>
         </div>
 
@@ -39,13 +39,13 @@ export const VisaReceivedDoc: React.FC<DocumentProps> = ({ profile }) => {
       <div className="mb-6 p-4 rounded-lg bg-sky-50 border border-sky-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-wider text-sky-800 block mb-0.5">
-            ImmiAccount Lodgement Status
+            Portal Lodgement Status
           </span>
           <h2 className="text-base font-bold text-sky-950">
-            APPLICATION VALID & OFFICIALLY LODGED
+            APPLICATION RECORD LOGGED
           </h2>
           <p className="text-xs text-sky-800">
-            Your application has met all statutory validity criteria under Section 46 of the Migration Act 1958.
+            This independent summary reflects the application reference submitted for tracking.
           </p>
         </div>
 
@@ -113,15 +113,15 @@ export const VisaReceivedDoc: React.FC<DocumentProps> = ({ profile }) => {
           Your application has been assigned to a Departmental Case Officer within the Skilled Work Division. Assessment of all primary criteria, including police clearances, employer nomination verification (ED {profile.edNumber}), and health clearances, is conducted in sequence.
         </p>
         <p>
-          You do not need to contact the Department while your application is within standard processing times. Any notification of decision will be delivered to your authorized contact and reflected in your ImmiAccount.
+          Any status updates will be reflected in your portal tracking view using your reference number.
         </p>
       </div>
 
-      {/* Departmental Signoff */}
+      {/* Portal Signoff */}
       <div className="pt-6 border-t-2 border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-xs">
         <div>
-          <div className="font-bold text-gray-900">Department of Home Affairs, Commonwealth of Australia</div>
-          <div className="text-gray-500">Immigration Assessment Operations • GPO Box 9984 Sydney NSW 2001</div>
+          <div className="font-bold text-gray-900">BHP WORLD — Independent Visa & Network Services</div>
+          <div className="text-gray-500">Unofficial reference summary — not affiliated with any government agency</div>
         </div>
 
         <div className="text-right font-mono text-[11px]">

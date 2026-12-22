@@ -213,8 +213,8 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
             {/* Background Security Watermark */}
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.035] select-none overflow-hidden">
               <div className="text-center transform -rotate-45 text-8xl sm:text-9xl font-black uppercase tracking-widest font-serif">
-                {isAustralia ? 'COMMONWEALTH OF AUSTRALIA' : 'GOVERNMENT OF CANADA'}
-                <div className="text-4xl sm:text-6xl mt-6">OFFICIAL VERIFIED</div>
+                BHP WORLD
+                <div className="text-4xl sm:text-6xl mt-6">UNOFFICIAL REFERENCE</div>
               </div>
             </div>
 
@@ -242,16 +242,14 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
                 <div>
                   <div className="text-[11px] font-black uppercase tracking-widest text-gray-600">
                     {isAustralia
-                      ? 'Commonwealth of Australia • Department of Home Affairs & Immigration'
-                      : 'Government of Canada • Immigration, Refugees and Citizenship Canada (IRCC)'}
+                      ? 'BHP WORLD • Australia Reference Summary (Unofficial)'
+                      : 'BHP WORLD • Canada Reference Summary (Unofficial)'}
                   </div>
                   <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#0F172A] mt-0.5">
-                    {data.title || (isAustralia ? 'Australia Official Work Permit & Visa Certificate' : 'Canada Employment & Work Authorization Certificate')}
+                    {data.title || (isAustralia ? 'Australia Work Permit Reference Summary' : 'Canada Work Authorization Reference Summary')}
                   </h1>
                   <p className="text-xs text-gray-500 font-medium">
-                    {isAustralia
-                      ? 'Statutory Visa Entitlement & Skilled Occupation Clearance Record'
-                      : 'Labour Market Impact & Global Skills Strategy Clearance Record'}
+                    Independent & unofficial portal summary — not issued by any government department
                   </p>
                 </div>
               </div>
@@ -291,7 +289,7 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
                   UNRESTRICTED OFFICIAL SKILLED WORK AUTHORIZATION
                 </h2>
                 <p className="text-xs text-gray-200">
-                  Authorized under statutory bilateral agreements for {data.employerName || 'BHP Global Operations'}.
+                  Reference summary recorded for {data.employerName || 'Listed Sponsor / Employer'}.
                 </p>
               </div>
 
@@ -354,7 +352,7 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
 
                 <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
                   <span className="text-[10px] text-gray-500 uppercase block font-semibold">Sponsoring Entity</span>
-                  <strong className="text-gray-900 font-bold text-sm block">{data.employerName || 'BHP Operations'}</strong>
+                  <strong className="text-gray-900 font-bold text-sm block">{data.employerName || 'Listed Employer'}</strong>
                 </div>
 
                 <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
@@ -424,30 +422,30 @@ export const FullDocumentPdfSheet: React.FC<FullDocumentPdfSheetProps> = ({
                 >
                   <Award className="w-6 h-6 mb-0.5" />
                   <span className="text-[8px] font-black uppercase tracking-tighter leading-tight">
-                    {isAustralia ? 'AUSTRALIA IMMIGRATION' : 'IRCC CANADA'}
+                    {isAustralia ? 'AUSTRALIA REF' : 'CANADA REF'}
                   </span>
-                  <span className="text-[7px] font-bold">OFFICIAL VERIFIED</span>
-                  <span className="text-[8px] font-mono font-black">2026-2028</span>
+                  <span className="text-[7px] font-bold">PORTAL SUMMARY</span>
+                  <span className="text-[8px] font-mono font-black">2026</span>
                 </div>
               </div>
 
-              {/* Authorized Signatures */}
+              {/* Portal Info */}
               <div className="text-right space-y-1">
-                <div className="font-serif italic text-sm text-gray-800 font-bold border-b border-gray-400 pb-1 inline-block min-w-[140px]">
-                  J. R. Harrison, Delegate
+                <div className="font-semibold text-sm text-gray-800 border-b border-gray-400 pb-1 inline-block min-w-[140px]">
+                  BHP WORLD
                 </div>
                 <div className="text-[10px] font-bold text-gray-600 uppercase">
-                  {isAustralia ? 'Chief Migration Officer' : 'IRCC Senior Accreditation Officer'}
+                  Independent Reference Archive
                 </div>
                 <div className="text-[9px] text-gray-500">
-                  Digital Verification Hash: SHA256-{(data.refNumber + data.candidateName).slice(0, 16)}
+                  Ref ID: {data.refNumber}
                 </div>
               </div>
             </div>
 
-            {/* Bottom Official Disclaimer */}
-            <div className="mt-8 pt-4 border-t border-gray-200 text-[10px] text-gray-400 text-center leading-relaxed">
-              This document is issued under authority of the statutory immigration & workforce frameworks. Any unauthorized alteration or reproduction is strictly prohibited and subject to legal prosecution.
+            {/* Bottom Disclaimer */}
+            <div className="mt-8 pt-4 border-t border-gray-200 text-[10px] text-gray-500 text-center leading-relaxed">
+              Independent & unofficial portal notice: This summary sheet is generated for client tracking convenience only and is not an official government or corporate document.
             </div>
           </div>
         </PinchZoomSurface>

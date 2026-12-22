@@ -45,7 +45,6 @@ import { CANADA_MENU_CONFIGS, syncCanadaDocumentsFromServer, syncCanadaMenuConfi
 import { AuthUser } from './types/auth';
 import { getCurrentAuthUser, restoreAuthSession, BHP_AUTH_STATE_EVENT } from './utils/authStorage';
 import { LoginGate } from './components/auth/LoginGate';
-import { setupSecurityProtection } from './utils/securityProtection';
 import { syncAdminPostsFromServer } from './utils/postsStorage';
 import { syncJobCircularsFromServer } from './utils/jobCircularStorage';
 
@@ -502,8 +501,6 @@ export function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminUrl());
 
   useEffect(() => {
-    const cleanupSecurity = setupSecurityProtection();
-
     restoreAuthSession()
       .then((user) => {
         setCurrentUser(user);
@@ -549,7 +546,6 @@ export function App() {
     window.addEventListener('hashchange', handleRouteChange);
 
     return () => {
-      cleanupSecurity();
       clearInterval(syncInterval);
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);

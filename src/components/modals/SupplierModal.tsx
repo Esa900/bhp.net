@@ -51,7 +51,7 @@ export const SupplierModal: React.FC<SupplierModalProps> = ({ isOpen, onClose })
           
           <div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Partner with BHP
+              Partner with BHP WORLD
             </h2>
             <p className="mt-2 text-sm sm:text-base text-gray-300 leading-relaxed">
               We spend more than US$20 billion annually with thousands of suppliers worldwide. We welcome partners who share our commitment to safety, integrity, environmental responsibility, and local economic contribution.
@@ -77,7 +77,7 @@ export const SupplierModal: React.FC<SupplierModalProps> = ({ isOpen, onClose })
               </div>
               <h3 className="text-xl font-bold text-white">Pre-Registration Submitted</h3>
               <p className="text-sm text-gray-300 max-w-lg mx-auto">
-                Thank you, <strong className="text-white">{formData.companyName}</strong>. Your expression of interest has been recorded in the BHP Global Procurement Database. An onboarding specialist will verify your credentials.
+                Thank you, <strong className="text-white">{formData.companyName}</strong>. Your expression of interest has been recorded in the BHP WORLD directory. An onboarding specialist will review your details.
               </p>
               <button
                 type="button"
@@ -219,7 +219,7 @@ export const SupplierModal: React.FC<SupplierModalProps> = ({ isOpen, onClose })
         {/* Footer */}
         <div className="px-6 py-4 bg-[#151618] border-t border-[#2C2F36] flex items-center justify-between text-xs text-gray-500">
           <span>Supplier Code of Conduct & Anti-Bribery Compliance applies to all tenders</span>
-          <span className="text-white font-semibold">BHP Global Procurement</span>
+          <span className="text-white font-semibold">BHP WORLD</span>
         </div>
 
       </div>

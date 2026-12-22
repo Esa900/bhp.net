@@ -6,6 +6,7 @@ import {
 } from '../firebase';
 import { AttachedDoc } from '../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig } from '../types/canada';
+import { getAdminHeaders } from './authStorage';
 import { UploadAuthRequiredError, uploadDataUrlDocument } from './fileUpload';
 import { sortAttachedDocsBySlot, upsertAttachedDocInSlot } from './attachedDocSorting';
 import {
@@ -209,7 +210,8 @@ async function tryPostJsonExpressCa(url: string, bodyObj: unknown): Promise<{ ok
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      headers: getAdminHeaders(),
       body: JSON.stringify(bodyObj),
     });
     const ct = (response.headers.get('content-type') || '').toLowerCase();
@@ -225,7 +227,11 @@ async function tryPostJsonExpressCa(url: string, bodyObj: unknown): Promise<{ ok
 
 async function tryDeleteExpressCa(url: string): Promise<{ ok: boolean; isExpressAvailable: boolean; payload: any }> {
   try {
-    const response = await fetch(url, { method: 'DELETE' });
+    const response = await fetch(url, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: getAdminHeaders(),
+    });
     const ct = (response.headers.get('content-type') || '').toLowerCase();
     if (response.status === 404 || response.status === 405 || !ct.includes('application/json')) {
       return { ok: false, isExpressAvailable: false, payload: null };

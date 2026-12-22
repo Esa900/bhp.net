@@ -45,19 +45,19 @@ export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> =
           <div className="h-16 w-28 sm:h-20 sm:w-36 rounded-lg overflow-hidden bg-gray-100 shadow-sm border border-gray-200 shrink-0">
             <img
               src="https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=500&q=80"
-              alt="BHP Corporate"
+              alt="BHP WORLD"
               className="w-full h-full object-cover"
             />
           </div>
           <div>
-            <span className="text-xl sm:text-2xl font-black text-[#F25C05] tracking-tight uppercase block leading-none">
-              BHP
+            <span className="text-xl sm:text-2xl font-black text-[#0F2A44] tracking-[0.04em] uppercase block leading-none">
+              BHP <span className="text-[#0D9488]">WORLD</span>
             </span>
             <span className="text-[10px] sm:text-xs font-semibold text-gray-500 uppercase tracking-wider block mt-1">
-              Global Operations & Mobility Desk
+              Independent Visa &amp; Network Services
             </span>
             <span className="text-[9px] font-mono text-emerald-600 font-bold block mt-0.5">
-              AUTHENTICATED ELECTRONIC RECORD
+              PORTAL REFERENCE RECORD (UNOFFICIAL)
             </span>
           </div>
         </div>
@@ -206,7 +206,7 @@ export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> =
               Sponsoring Employer & Station
             </span>
             <span className="text-xs font-semibold text-gray-800 block mt-0.5">
-              {document.employerName || 'BHP Global Operations'} ({document.workLocation || 'Calgary, Canada'})
+              {document.employerName || 'Sponsoring Employer'} ({document.workLocation || 'Canada'})
             </span>
           </div>
 
@@ -250,11 +250,11 @@ export const OfficialAttachedPdfSheet: React.FC<OfficialAttachedPdfSheetProps> =
         </div>
 
         <div className="text-center sm:text-right">
-          <span className="font-serif italic font-bold text-gray-800 text-sm block">
-            Andrew K. Richardson
+          <span className="font-semibold text-gray-800 text-sm block">
+            BHP WORLD
           </span>
           <span className="text-[9px] text-gray-400 font-mono uppercase block">
-            Authorized Registrar & Delegate • BHP Global
+            Independent & Unofficial Reference Record
           </span>
         </div>
       </div>

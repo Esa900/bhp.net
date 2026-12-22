@@ -17,13 +17,13 @@ export const WorkPermitDoc: React.FC<DocumentProps> = ({ profile }) => {
           </div>
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-[#002B49]">
-              Australian Government • Department of Home Affairs
+              BHP WORLD • Independent Reference Summary
             </div>
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#002B49]">
-              Commonwealth Work Authorization Certificate
+              Work Authorization Reference Summary
             </h1>
             <p className="text-xs text-gray-600">
-              Statutory Work Entitlement Record under Migration Regulations 1994
+              Client work permit record summary (unofficial)
             </p>
           </div>
         </div>
@@ -122,7 +122,7 @@ export const WorkPermitDoc: React.FC<DocumentProps> = ({ profile }) => {
             <div>
               <strong className="text-gray-900 font-bold">Condition 8107 – Work Limitation:</strong>
               <p className="text-gray-600 mt-0.5">
-                The permit holder is authorized to work full-time exclusively in the nominated occupation for the approved sponsoring employer (BHP Group Limited).
+                The permit holder is authorized to work full-time exclusively in the nominated occupation for the listed sponsoring employer ({profile.sponsorName}).
               </p>
             </div>
           </div>
@@ -141,8 +141,8 @@ export const WorkPermitDoc: React.FC<DocumentProps> = ({ profile }) => {
       {/* Footer Commonwealth Seal */}
       <div className="pt-6 border-t-2 border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-xs">
         <div>
-          <div className="font-bold text-gray-900">National Visa & Work Verification Officer</div>
-          <div className="text-gray-500">Department of Home Affairs • Canberra Centre</div>
+          <div className="font-bold text-gray-900">BHP WORLD — Independent Reference Desk</div>
+          <div className="text-gray-500">Unofficial summary • Not affiliated with any government agency</div>
         </div>
 
         <div className="text-right font-mono text-[11px]">

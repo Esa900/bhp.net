@@ -583,7 +583,7 @@ export const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast })
                   <Mail className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
-                    placeholder="user@bhp.com (খালি রাখলে স্বয়ংক্রিয় বসবে)"
+                    placeholder="user@portal.local (খালি রাখলে স্বয়ংক্রিয় বসবে)"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
                     className="bhp-dark-input w-full bg-[#15171A] border border-[#2D313A] rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#8b5cf6]"

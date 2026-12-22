@@ -1324,7 +1324,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                       ...prev,
                       content:
                         prev.content +
-                        '\n\nFor media enquiries or further documentation, please contact the BHP Media Desk at media.relations@bhp.com',
+                        '\n\nFor enquiries or further documentation, please contact the Portal Desk at support@portal.local',
                     }))
                   }
                   className="px-2.5 py-1 rounded bg-[#22262E] hover:bg-[#2D333E] text-gray-300 text-xs font-medium cursor-pointer"

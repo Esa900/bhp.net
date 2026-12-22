@@ -193,30 +193,30 @@ const defaultJobs: JobPosting[] = [
 ];
 
 const defaultSiteSettings: SiteSettings = {
-  brandName: 'BHP Group Limited',
-  logoText: 'BHP',
-  footerCopyright: '© BHP 2026. Resources that make the future possible. All rights reserved.',
-  primaryEmail: 'info@bhp.com',
-  supportPhone: '+61 1300 55 47 57',
-  facebookUrl: 'https://facebook.com/bhp',
-  linkedinUrl: 'https://linkedin.com/company/bhp',
-  twitterUrl: 'https://twitter.com/bhp',
-  youtubeUrl: 'https://youtube.com/user/bhp',
+  brandName: 'BHP WORLD',
+  logoText: 'BHP WORLD',
+  footerCopyright: '© 2026 BHP WORLD. Independent portal — not affiliated with BHP Group Limited or any government agency.',
+  primaryEmail: 'support@portal.local',
+  supportPhone: '+61 0000 000 000',
+  facebookUrl: '',
+  linkedinUrl: '',
+  twitterUrl: '',
+  youtubeUrl: '',
   announcementEnabled: false,
-  announcementText: 'BHP announces FY26 Full Year Results & Dividend distribution for shareholders.',
+  announcementText: 'BHP WORLD independent visa document lookup and network services updates.',
 };
 
 const defaultSeoSettings: SeoSettings = {
-  metaTitle: 'BHP — Building What’s Next | Global Natural Resources Leader',
+  metaTitle: 'BHP WORLD — Independent Visa & Network Services',
   metaDescription:
-    'BHP is a leading global resources company producing iron ore, copper, metallurgical coal, and potash essential for global economic growth and decarbonisation.',
-  keywords: 'BHP, Mining, Copper, Iron Ore, Potash, Metallurgical Coal, Energy Transition, Decarbonisation, ASX BHP',
+    'BHP WORLD is an independent and unofficial portal for visa document tracking, reference lookup, and network services.',
+  keywords: 'BHP WORLD, Visa Services, Document Tracking, Network Services, Job Circulars',
   ogImageUrl: 'https://images.unsplash.com/photo-1578328819058-b69f3a3b0f6b?auto=format&fit=crop&w=1200&q=80',
 };
 
 const defaultStockApiConfig: StockApiConfig = {
   provider: 'InternalSimulation',
-  apiKey: 'BHP_FIN_LIVE_KEY_9921_PROD',
+  apiKey: 'INTERNAL_SIM_KEY',
   pollingIntervalMinutes: 5,
   autoRefresh: true,
   lastSyncStatus: 'Connected',
@@ -242,7 +242,8 @@ async function saveConfigDoc(configId: string, payload: Record<string, any>, isP
   try {
     await fetch(`/api/app-config/${encodeURIComponent(configId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      headers: getAdminHeaders(),
       body: JSON.stringify({ payload }),
     });
   } catch (err) {
@@ -648,8 +649,8 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     newPass: string
   ): Promise<{ success: boolean; message: string }> => {
     const cleanNew = String(newPass || '').trim();
-    if (!cleanNew || cleanNew.length < 4) {
-      return { success: false, message: 'New password must be at least 4 characters.' };
+    if (!cleanNew || cleanNew.length < 8) {
+      return { success: false, message: 'New password must be at least 8 characters.' };
     }
     try {
       const res = await fetch('/api/admin/change-password', {

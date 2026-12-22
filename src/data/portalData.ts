@@ -15,7 +15,7 @@ export const DOCUMENT_METADATA_LIST: DocumentMetadata[] = [
     searchKey: 'ED',
     badge: 'Searchable via ED Number',
     code: 'EMP-ACC-02',
-    description: 'Corporate acceptance certificate signed by BHP Operations Management confirming employee nominated role acceptance.',
+    description: 'Acceptance certificate reference confirming applicant nominated role acceptance.',
   },
   {
     type: 'employment-offer',
@@ -31,7 +31,7 @@ export const DOCUMENT_METADATA_LIST: DocumentMetadata[] = [
     searchKey: 'ED',
     badge: 'Sponsorship Direct',
     code: 'EMP-CNF-04',
-    description: 'Departmental appointment confirmation certifying standard business sponsorship obligations under the Migration Act 1958.',
+    description: 'Appointment confirmation reference record for skilled employment applications.',
   },
   {
     type: 'work-permit',
@@ -39,7 +39,7 @@ export const DOCUMENT_METADATA_LIST: DocumentMetadata[] = [
     searchKey: 'REF',
     badge: 'Condition 8107 Verified',
     code: 'DVS-WRK-08',
-    description: 'Commonwealth of Australia Department of Home Affairs official Work Authorization Certificate and legal work entitlement.',
+    description: 'Work authorization certificate reference document uploaded for applicant review.',
   },
   {
     type: 'income-tax',
@@ -87,7 +87,7 @@ export const DOCUMENT_METADATA_LIST: DocumentMetadata[] = [
     searchKey: 'BOTH',
     badge: 'eMedical Cleared',
     code: 'MED-HAP-06',
-    description: 'Department of Home Affairs eMedical Clearance report verifying chest X-ray (501) and general medical examination (502).',
+    description: 'Medical clearance reference report uploaded for applicant documentation.',
   },
   {
     type: 'visa-received',
@@ -95,7 +95,7 @@ export const DOCUMENT_METADATA_LIST: DocumentMetadata[] = [
     searchKey: 'REF',
     badge: 'Searchable via Reference Number',
     code: 'DHA-ACK-09',
-    description: 'Official Department of Home Affairs Acknowledgement of Application Received, File Number, and Bridging Visa schedule.',
+    description: 'Application acknowledgement reference summary and uploaded supporting records.',
   },
   {
     type: 'visa-granted',
@@ -111,7 +111,7 @@ export const DOCUMENT_METADATA_LIST: DocumentMetadata[] = [
     searchKey: 'REF',
     badge: 'VFS Biometrics Registered',
     code: 'VFS-BIO-11',
-    description: 'Commonwealth biometric data enrollment confirmation receipt, digital photograph collection, and 10-fingerprint scan validation.',
+    description: 'Biometric appointment and enrollment receipt reference document.',
   },
   {
     type: 'plane-ticket',
@@ -123,11 +123,11 @@ export const DOCUMENT_METADATA_LIST: DocumentMetadata[] = [
   },
   {
     type: 'immi-card',
-    title: 'Official Australian ImmiCard',
+    title: 'Digital Identity Card Reference',
     searchKey: 'REF',
-    badge: 'Digital Identity Credential',
-    code: 'IMMI-CRD-13',
-    description: 'Official Department of Home Affairs ImmiCard identity credential with cryptographic security features and legal work entitlements.',
+    badge: 'Identity Reference',
+    code: 'ID-CRD-13',
+    description: 'Digital identity card reference document uploaded to this independent portal.',
   },
 ];
 

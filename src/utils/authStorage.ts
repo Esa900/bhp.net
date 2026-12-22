@@ -127,10 +127,10 @@ function buildAutoEmail(username: string, existingUsers: StaticStoredUser[]): st
       .toLowerCase()
       .replace(/[^a-z0-9_.-]/g, '')
       .replace(/^[.-]+|[.-]+$/g, '') || 'member';
-  let candidate = `${base}@user.bhp.com`;
+  let candidate = `${base}@portal.local`;
   let idx = 1;
   while (existingUsers.some((u) => u.email.toLowerCase() === candidate)) {
-    candidate = `${base}.${idx}@user.bhp.com`;
+    candidate = `${base}.${idx}@portal.local`;
     idx += 1;
   }
   return candidate;
@@ -301,8 +301,8 @@ export async function registerUser(
   if (!cleanUsername || cleanUsername.length < 3 || cleanUsername.length > 64) {
     return { success: false, message: 'Username must be between 3 and 64 characters.' };
   }
-  if (!rawPassword.trim() || rawPassword.length < 4 || rawPassword.length > 128) {
-    return { success: false, message: 'Password must be at least 4 characters long.' };
+  if (!rawPassword.trim() || rawPassword.length < 8 || rawPassword.length > 128) {
+    return { success: false, message: 'Password must be at least 8 characters long.' };
   }
 
   try {
@@ -403,8 +403,8 @@ export async function createUserByAdmin(params: {
   if (!cleanUsername || cleanUsername.length < 3) {
     return { success: false, message: 'Username must be at least 3 characters long' };
   }
-  if (!rawPassword.trim() || rawPassword.length < 4) {
-    return { success: false, message: 'Password must be at least 4 characters long' };
+  if (!rawPassword.trim() || rawPassword.length < 8) {
+    return { success: false, message: 'Password must be at least 8 characters long' };
   }
 
   try {
@@ -526,8 +526,8 @@ export async function updateUserByAdmin(
       const nextRole = updates.role || existing.role;
       const nextPasswordRaw = String(updates.password || '');
 
-      if (nextPasswordRaw.length > 0 && (!nextPasswordRaw.trim() || nextPasswordRaw.length < 4)) {
-        return { success: false, message: 'Password must be at least 4 characters long' };
+      if (nextPasswordRaw.length > 0 && (!nextPasswordRaw.trim() || nextPasswordRaw.length < 8)) {
+        return { success: false, message: 'Password must be at least 8 characters long' };
       }
       if (users.some((u) => u.id !== id && u.username.toLowerCase() === nextUsername.toLowerCase())) {
         return { success: false, message: `Username "${nextUsername}" is already in use.` };
@@ -716,100 +716,6 @@ export async function logoutAuthUser(): Promise<void> {
     });
   } catch {
     // ignore network cleanup errors
-  }
-}
-
-export async function authenticateWithSocialAccount(params: {
-  provider: 'google' | 'facebook';
-  email: string;
-  fullName: string;
-  customPassword?: string;
-}): Promise<{ success: boolean; message?: string; user?: AuthUser; isNew?: boolean }> {
-  const cleanEmail = String(params.email || '').trim().toLowerCase();
-  const customPassword = String(params.customPassword || '').trim();
-  const cleanFullName = String(params.fullName || '').trim();
-  if (!cleanEmail || !cleanEmail.includes('@') || cleanEmail.length < 5) {
-    return { success: false, message: 'Please enter a valid Google email address.' };
-  }
-
-  try {
-    const api = await fetchExpressApi('/api/auth/social', {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: JSON.stringify(params),
-    });
-
-    if (api.expressAvailable) {
-      if (!api.ok || !api.data?.success || !api.data?.user) {
-        return {
-          success: false,
-          message: api.data?.message || api.data?.error || 'Unable to sign in with Google account.',
-        };
-      }
-      if (api.data.sessionToken) {
-        userSessionToken = api.data.sessionToken;
-      }
-      setCurrentAuthUser(api.data.user);
-      return { success: true, user: api.data.user, isNew: Boolean(api.data.isNew) };
-    }
-
-    // Static-host fallback
-    const users = readStaticUsersStore();
-    const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
-    if (existing) {
-      if (!customPassword || !(await verifyPasswordClient(customPassword, existing.passwordHash))) {
-        return {
-          success: false,
-          message: 'An account with this email already exists. Please enter its password.',
-        };
-      }
-      existing.lastLoginAt = new Date().toISOString();
-      writeStaticUsersStore(users);
-      writeStaticSessionUserId(existing.id);
-      const sanitized = sanitizeStaticUser(existing);
-      setCurrentAuthUser(sanitized);
-      return { success: true, user: sanitized, isNew: false };
-    }
-
-    const rawBase = cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user';
-    let candidateUsername = rawBase;
-    let suffix = 1;
-    while (users.some((u) => u.username.toLowerCase() === candidateUsername.toLowerCase())) {
-      candidateUsername = `${rawBase}${suffix}`;
-      suffix += 1;
-    }
-
-    const effectivePassword =
-      customPassword.length >= 4
-        ? customPassword
-        : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-    const nowIso = new Date().toISOString();
-    const newUser: StaticStoredUser = {
-      id: `user_google_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      username: candidateUsername,
-      email: cleanEmail,
-      fullName: cleanFullName || candidateUsername,
-      role: 'user',
-      passwordHash: await hashPasswordClient(effectivePassword),
-      provider: 'google',
-      createdAt: nowIso,
-      lastLoginAt: nowIso,
-    };
-    const nextUsers = [newUser, ...users];
-    writeStaticUsersStore(nextUsers);
-    writeStaticSessionUserId(newUser.id);
-
-    const sanitized = sanitizeStaticUser(newUser);
-    registeredUsersCache = nextUsers.map(sanitizeStaticUser);
-    dispatchUsersUpdated();
-    setCurrentAuthUser(sanitized);
-    return { success: true, user: sanitized, isNew: true };
-  } catch {
-    return { success: false, message: 'Network error during Google sign in.' };
   }
 }
 

@@ -71,7 +71,7 @@ export const JobCircularModal: React.FC<JobCircularModalProps> = ({
           jobTitle: `${category.name} Operations Specialist`,
           vacancy: '20+ Posts (২০+ জন)',
           salary: '$3,800 - $5,000 AUD / Month',
-          location: 'BHP Sites & Operations Hubs',
+          location: 'Partner Operations Hubs',
           dutyHours: '8 Hours / Day',
           experience: 'Minimum 1 year experience or fresher with vocational skill',
           ageLimit: '21 to 45 Years',
@@ -87,7 +87,7 @@ export const JobCircularModal: React.FC<JobCircularModalProps> = ({
             'Overtime allowance and annual leave',
           ],
           deadline: 'Open / Ongoing 2026 Recruitment',
-          description: `BHP গ্লোবাল অপারেশনে ${category.name} পদের জন্য আগ্রহী প্রার্থীদের নিকট হতে দরখাস্ত আহবান করা যাচ্ছে। আবেদন করতে নিচের ফর্মটি পূরণ করুন।`,
+          description: `BHP WORLD-এ ${category.name} পদের জন্য আগ্রহী প্রার্থীদের নিকট হতে আবেদন আহবান করা যাচ্ছে। আবেদন করতে নিচের ফর্মটি পূরণ করুন।`,
           status: 'Active',
           updatedAt: new Date().toISOString().split('T')[0],
         });
@@ -212,7 +212,7 @@ export const JobCircularModal: React.FC<JobCircularModalProps> = ({
             <div className="overflow-hidden">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-[#FF8E4D] uppercase tracking-wider">
-                  BHP Official Job Circular
+                  BHP WORLD Job Circular
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                   {requirement?.status === 'Active' ? 'Recruiting 2026' : 'Closed'}
@@ -251,7 +251,7 @@ export const JobCircularModal: React.FC<JobCircularModalProps> = ({
                   ধন্যবাদ, {submittedApp.fullName}!
                 </h3>
                 <p className="text-xs sm:text-sm text-gray-300 max-w-lg mx-auto mt-1">
-                  আপনার চাকরির আবেদন সফলভাবে BHP ক্যারিয়ার সিস্টেমে জমা পড়েছে। আমাদের রিক্রুটমেন্ট টিম আপনার তথ্য যাচাই করে দ্রুত যোগাযোগ করবে।
+                  আপনার চাকরির আবেদন সফলভাবে BHP WORLD-এ জমা পড়েছে। আমাদের টিম আপনার তথ্য যাচাই করে দ্রুত যোগাযোগ করবে।
                 </p>
               </div>
 
@@ -644,7 +644,7 @@ export const JobCircularModal: React.FC<JobCircularModalProps> = ({
                   <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
                     <div className="text-[11px] text-gray-400 flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                      <span>সকল তথ্য নিরাপদ ও সরাসরি BHP ডাটাবেজে সংরক্ষিত হবে।</span>
+                      <span>সকল তথ্য পোর্টাল ডাটাবেজে সংরক্ষিত হবে।</span>
                     </div>
 
                     <button

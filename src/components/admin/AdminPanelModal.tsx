@@ -239,7 +239,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
               <Lock className="w-7 h-7" />
             </div>
             <span className="text-[11px] font-bold tracking-widest text-[#F25C05] uppercase">
-              BHP Global Administration
+              BHP WORLD Administration
             </span>
             <h3 className="text-xl font-extrabold text-white mt-1">Admin Panel Access</h3>
             <p className="text-xs text-gray-400 mt-2 max-w-xs leading-relaxed">
@@ -296,7 +296,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
               onClick={onClose}
               className="w-full py-2 text-xs text-gray-400 hover:text-white transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5 pt-1"
             >
-              <span>← Back to BHP Homepage (হোমপেজে ফিরে যান)</span>
+              <span>← Back to Homepage (হোমপেজে ফিরে যান)</span>
             </button>
           </form>
         </div>
@@ -315,7 +315,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
         <div className="px-3 sm:px-5 py-2.5 sm:py-3 bg-[#191B1E] border-b border-[#2C2F36] flex items-center justify-between gap-2 flex-wrap shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex items-center gap-1.5 bg-[#F25C05] text-white px-2.5 py-1 rounded font-black text-sm tracking-wide shrink-0">
-              <span>BHP</span>
+              <span>GN</span>
               <span className="text-[10px] font-mono bg-black/30 px-1 rounded uppercase tracking-wider">AP</span>
             </div>
             <div className="hidden lg:block border-l border-gray-700 pl-3 min-w-0">
@@ -406,7 +406,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
               type="button"
               onClick={onClose}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#23262D] hover:bg-[#323640] text-gray-200 hover:text-white border border-[#373B45] text-xs font-semibold cursor-pointer transition-colors"
-              title="Return to public BHP website"
+              title="Return to main portal"
             >
               <ExternalLink className="w-3.5 h-3.5 text-[#F25C05]" />
               <span className="hidden sm:inline">Back to Website</span>
@@ -780,7 +780,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                           type="text"
                           value={siteForm.announcementText || ''}
                           onChange={(e) => setSiteForm({ ...siteForm, announcementText: e.target.value })}
-                          placeholder="e.g. BHP Global Careers & Skilled Work Migration circular active"
+                          placeholder="e.g. BHP WORLD update & document reference notice"
                           className="w-full bg-[#1C1E24] border border-[#353945] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#F25C05]"
                         />
                       </div>
@@ -917,7 +917,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                       Google Search Result Snippet Preview:
                     </div>
                     <div className="space-y-1">
-                      <div className="text-xs text-gray-400 truncate">https://www.bhp.com</div>
+                      <div className="text-xs text-gray-400 truncate">https://your-portal-domain.example</div>
                       <div className="text-base text-[#8AB4F8] hover:underline font-medium cursor-pointer">
                         {seoForm.metaTitle}
                       </div>

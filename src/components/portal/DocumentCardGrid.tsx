@@ -92,7 +92,7 @@ export const DocumentCardGrid: React.FC<DocumentCardGridProps> = ({
       code: 'EMP-CNF-04',
       badge: 'Sponsorship Direct',
       badgeColor: 'purple',
-      requirementHint: 'Migration Act 1958 Compliant',
+      requirementHint: 'Reference Record',
       docType: 'job-confirmation',
       icon: <Award className="w-5 h-5 text-indigo-600" />,
     },
@@ -104,7 +104,7 @@ export const DocumentCardGrid: React.FC<DocumentCardGridProps> = ({
       id: 'row2-work-permit',
       title: 'View Work Permit',
       actionText: 'View Work Permit',
-      subtitle: 'Commonwealth of Australia Department of Home Affairs official Work Authorization Certificate.',
+      subtitle: 'Work authorization certificate reference document uploaded for applicant review.',
       code: 'DVS-WRK-08',
       badge: 'Condition 8107 Verified',
       badgeColor: 'teal',
@@ -116,7 +116,7 @@ export const DocumentCardGrid: React.FC<DocumentCardGridProps> = ({
       id: 'row2-income-tax',
       title: 'View Income Tax Returned Certificate',
       actionText: 'View Income Tax Returned Certificate',
-      subtitle: 'Australian Taxation Office (ATO) Notice of Assessment & PAYG Withholding lodgement certificate.',
+      subtitle: 'Tax assessment & withholding certificate reference record.',
       code: 'ATO-ITR-07A',
       badge: 'ATO PAYG Assessment',
       badgeColor: 'emerald',
@@ -140,7 +140,7 @@ export const DocumentCardGrid: React.FC<DocumentCardGridProps> = ({
       id: 'row2-positive-list',
       title: 'Positive List for Skilled Work',
       actionText: 'Explore Positive List Section',
-      subtitle: 'Australian National Skills Commission official Priority Migration Skilled Occupation List (PMSOL & MLTSSL).',
+      subtitle: 'Skilled occupation reference list maintained on this independent portal.',
       code: 'DHA-PLS-00',
       badge: 'Positive List Section',
       badgeColor: 'gold',
@@ -180,7 +180,7 @@ export const DocumentCardGrid: React.FC<DocumentCardGridProps> = ({
       id: 'row3-health-cert',
       title: 'View Health Certificate Letter',
       actionText: 'View Health Certificate Letter',
-      subtitle: 'Department of Home Affairs eMedical Clearance report verifying chest X-ray and medical examination.',
+      subtitle: 'Medical clearance reference report verifying uploaded examination documents.',
       code: 'MED-HAP-06',
       badge: 'eMedical Cleared',
       badgeColor: 'blue',
@@ -367,7 +367,7 @@ export const DocumentCardGrid: React.FC<DocumentCardGridProps> = ({
           <div>
             <div className="text-xs uppercase font-bold text-[#FFCD00] tracking-wider mb-1.5 flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-[#FFCD00]" />
-              <span>Australian ImmiAccount Document Verification Service (DVS)</span>
+              <span>BHP WORLD Independent Document Verification Portal</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
               Client Document Verification Records
@@ -454,7 +454,7 @@ export const DocumentCardGrid: React.FC<DocumentCardGridProps> = ({
                   <span>Row 2: Legal, Tax & Work Permits</span>
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Statutory work entitlement authorizations, ATO taxation return lodgements, and Commonwealth Positive List occupations.
+                  Work entitlement reference records, taxation lodgement copies, and skilled occupation directory.
                 </p>
               </div>
             </div>

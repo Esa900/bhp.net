@@ -15,17 +15,17 @@ export const TaxCertificateDoc: React.FC<DocumentProps> = ({ profile, variant = 
       <div className="border-b-2 border-gray-900 pb-5 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 bg-black text-white flex items-center justify-center font-bold text-xs rounded-sm">
-            ATO
+            TAX
           </div>
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
-              Australian Government • Australian Taxation Office
+              BHP WORLD • Tax Reference Summary
             </div>
             <h1 className="text-xl font-black tracking-tight text-gray-950">
-              {isIncomeTax ? 'Notice of Assessment & Income Tax Returned Certificate' : 'Official Tax Returned Certificate & Lodgement Statement'}
+              {isIncomeTax ? 'Income Tax Reference Summary' : 'Tax Return Reference Summary'}
             </h1>
             <p className="text-xs text-gray-600">
-              {isIncomeTax ? 'PAYG Withholding & Commonwealth Tax Compliance Statement' : 'ATO Certified Individual Tax Return (ITR) Compliance & Lodgement Verification'}
+              Unofficial client reference copy — not issued by any tax authority
             </p>
           </div>
         </div>
@@ -47,7 +47,7 @@ export const TaxCertificateDoc: React.FC<DocumentProps> = ({ profile, variant = 
             {isIncomeTax ? 'Compliant & Active Income Tax Returned Record' : 'Official ATO Tax Return Lodged & Verified'}
           </h2>
           <p className="text-xs text-gray-600">
-            Validated for Department of Home Affairs Employer Sponsorship Verification.
+            Independent reference summary for sponsorship tracking (unofficial).
           </p>
         </div>
 
@@ -111,9 +111,9 @@ export const TaxCertificateDoc: React.FC<DocumentProps> = ({ profile, variant = 
       {/* ATO Certification */}
       <div className="pt-6 border-t-2 border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-xs">
         <div>
-          <div className="font-bold text-gray-900">Commissioner of Taxation</div>
-          <div className="text-gray-500">Australian Taxation Office • Canberra ACT 2600</div>
-          <div className="text-[10px] text-gray-400 mt-0.5">This notice is an official Commonwealth taxation document.</div>
+          <div className="font-bold text-gray-900">BHP WORLD — Independent Reference Desk</div>
+          <div className="text-gray-500">Visa &amp; Network Services</div>
+          <div className="text-[10px] text-gray-400 mt-0.5">This summary is an unofficial reference record.</div>
         </div>
 
         <div className="border border-gray-300 p-2.5 rounded bg-gray-50 text-right">

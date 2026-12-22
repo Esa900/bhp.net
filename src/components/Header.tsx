@@ -144,7 +144,7 @@ export const Header: React.FC<HeaderProps> = ({
         { label: 'Climate change & Net zero transition', action: () => { const el = document.getElementById('bento-grid-section'); el?.scrollIntoView({ behavior: 'smooth' }); } },
         { label: 'Nature & environmental performance', action: () => { const el = document.getElementById('bento-grid-section'); el?.scrollIntoView({ behavior: 'smooth' }); } },
         { label: 'People, Safety and health', action: () => { const el = document.getElementById('ceo-quote-section'); el?.scrollIntoView({ behavior: 'smooth' }); } },
-        { label: 'BHP Foundation', action: () => onLegalClick?.('bhp-foundation') },
+        { label: 'Community Foundation', action: () => onLegalClick?.('bhp-foundation') },
       ],
     },
     {
@@ -152,7 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
       links: [
         { label: 'Global careers / Find opportunities', action: onCareersClick },
         { label: 'Graduate and student programs', action: onCareersClick },
-        { label: 'Life at BHP / Inclusion & diversity', action: onCareersClick },
+        { label: 'Careers / Inclusion & diversity', action: onCareersClick },
       ],
     },
     {
@@ -160,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
       links: [
         { label: 'News & publication library', action: () => { const el = document.getElementById('latest-news-section'); el?.scrollIntoView({ behavior: 'smooth' }); } },
         { label: 'Image gallery & multimedia', action: () => { const el = document.getElementById('latest-news-section'); el?.scrollIntoView({ behavior: 'smooth' }); } },
-        { label: 'BHP Insights', action: () => { const el = document.getElementById('latest-reports-section'); el?.scrollIntoView({ behavior: 'smooth' }); } },
+        { label: 'Portal Insights', action: () => { const el = document.getElementById('latest-reports-section'); el?.scrollIntoView({ behavior: 'smooth' }); } },
       ],
     },
     {
@@ -222,7 +222,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               className="flex items-center gap-1 group focus:outline-none cursor-pointer py-1"
-              aria-label="BHP Home"
+              aria-label="BHP WORLD Home"
             >
               <BhpLogo size="md" showTagline={false} />
             </button>
@@ -235,7 +235,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onSearchClick}
               className="p-1.5 text-gray-200 hover:text-[#FF5500] hover:bg-[#161B26] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
-              aria-label="Search BHP"
+              aria-label="Search Portal"
             >
               <Search className="w-5 h-5 stroke-[2]" />
             </button>
@@ -425,8 +425,8 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {/* Drawer Footer */}
-            <div className="p-6 border-t border-[#26282B] text-xs text-gray-400 bg-[#131415] flex items-center justify-between">
-              <div>© BHP 2026. Official Portal.</div>
+            <div className="p-6 border-t border-[#26282B] text-xs text-gray-400 bg-[#131415] flex items-center justify-between gap-3">
+              <div>© 2026 BHP WORLD (Independent &amp; Unofficial).</div>
               {currentUser && (
                 <button
                   type="button"

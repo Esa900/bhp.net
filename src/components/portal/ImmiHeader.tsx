@@ -14,18 +14,18 @@ export const ImmiHeader: React.FC<ImmiHeaderProps> = ({
 }) => {
   return (
     <header className="bg-[#002B49] text-white border-b-4 border-[#C88A24] shadow-md sticky top-0 z-40">
-      {/* Top micro-bar: Commonwealth Notice */}
+      {/* Top micro-bar: Independent Portal Notice */}
       <div className="bg-[#001D33] text-gray-300 text-[11px] py-1 px-4 sm:px-8 flex flex-wrap items-center justify-between border-b border-[#0A3D63]">
         <div className="flex items-center gap-2">
-          <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span className="font-medium text-gray-200">Australian Government Document Verification Service (DVS) Connected</span>
+          <span className="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span className="font-medium text-gray-200">Independent Document Verification Portal</span>
           <span className="text-gray-500 hidden sm:inline">|</span>
-          <span className="hidden md:inline text-gray-400">Official Department of Home Affairs ImmiAccount Portal</span>
+          <span className="hidden md:inline text-gray-400">Unofficial portal — not affiliated with any government agency</span>
         </div>
         <div className="flex items-center gap-4 text-gray-300">
           <span className="flex items-center gap-1">
             <Lock className="w-3 h-3 text-[#C88A24]" />
-            <span className="font-mono text-[10px] text-gray-400">256-Bit SSL Secure</span>
+            <span className="font-mono text-[10px] text-gray-400">Private Portal</span>
           </span>
           <button
             onClick={onOpenHelp}
@@ -37,57 +37,42 @@ export const ImmiHeader: React.FC<ImmiHeaderProps> = ({
         </div>
       </div>
 
-      {/* Main Commonwealth Header Banner */}
+      {/* Main Independent Portal Header Banner */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        {/* Left: Australian Coat of Arms & Department Branding */}
+        {/* Left: Independent Portal Icon & Branding */}
         <div className="flex items-center gap-4">
-          {/* Australian Coat of Arms Vector Emblem */}
-          <div className="flex items-center justify-center w-14 h-14 bg-white/10 rounded-lg p-1.5 border border-white/20 shadow-inner">
-            <svg viewBox="0 0 100 100" className="w-full h-full text-[#FFCD00]" fill="currentColor">
-              {/* Stylized Australian Kangaroo & Emu Shield Crest */}
-              <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="3 2" />
-              <path d="M50 14 L55 24 L65 24 L57 30 L60 40 L50 34 L40 40 L43 30 L35 24 L45 24 Z" fill="#C88A24" />
-              {/* Shield */}
-              <path d="M36 36 L64 36 C64 56 50 68 50 68 C50 68 36 56 36 36 Z" fill="#0A3D63" stroke="#C88A24" strokeWidth="2.5" />
-              {/* Kangaroo left silhouette */}
-              <path d="M22 62 C22 46 30 38 34 38 C34 44 32 54 36 62 C34 66 26 66 22 62 Z" fill="#C88A24" />
-              {/* Emu right silhouette */}
-              <path d="M78 62 C78 46 70 38 66 38 C66 44 68 54 64 62 C66 66 74 66 78 62 Z" fill="#C88A24" />
-              {/* Star of Federation */}
-              <circle cx="50" cy="49" r="6" fill="#FFCD00" />
-              <rect x="30" y="74" width="40" height="4" rx="2" fill="#C88A24" />
-              <text x="50" y="85" textAnchor="middle" fontSize="6.5" fill="#E0E3E6" fontWeight="bold" letterSpacing="0.8">AUSTRALIA</text>
-            </svg>
+          <div className="flex items-center justify-center w-14 h-14 bg-gradient-to-br from-[#0F2A44] to-[#0D4F5C] rounded-xl p-1.5 border border-teal-400/40 shadow-inner">
+            <FileCheck className="w-8 h-8 text-[#5EEAD4]" />
           </div>
 
           <div>
-            <div className="text-[11px] tracking-wider uppercase text-gray-300 font-semibold flex items-center gap-1.5">
-              <span>Australian Government</span>
-              <span className="text-gray-500">•</span>
-              <span className="text-[#FBBF24]">Department of Home Affairs</span>
+            <div className="text-[11px] tracking-wider uppercase text-teal-200 font-semibold flex items-center gap-1.5">
+              <span>BHP WORLD</span>
+              <span className="text-teal-500">•</span>
+              <span className="text-[#FBBF24]">Independent Portal</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-tight flex items-center gap-2">
-              <span>ImmiAccount</span>
-              <span className="text-xs px-2 py-0.5 rounded bg-[#0A3D63] text-gray-200 border border-[#16568A] font-medium tracking-normal">
-                Verification Portal
+              <span>BHP WORLD</span>
+              <span className="text-xs px-2 py-0.5 rounded-md bg-teal-500/20 text-teal-100 border border-teal-400/40 font-semibold tracking-normal">
+                Document Portal
               </span>
             </h1>
             <p className="text-xs text-gray-300">
-              Document Verification Service (DVS) & Skilled Work Entitlements
+              Independent Document Lookup &amp; Skilled Work Reference Directory (Not affiliated with BHP Group Ltd)
             </p>
           </div>
         </div>
 
-        {/* Right: Security & Quick VEVO Badge */}
+        {/* Right: Portal Status Badge */}
         <div className="hidden lg:flex items-center gap-3">
           <div className="bg-[#001D33] border border-[#0A3D63] px-3.5 py-2 rounded-lg flex items-center gap-3">
             <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-[10px] uppercase font-bold text-gray-400">VEVO Live Status</div>
+              <div className="text-[10px] uppercase font-bold text-gray-400">Service Mode</div>
               <div className="text-xs font-bold text-emerald-400 flex items-center gap-1">
-                <span>Direct Verification Active</span>
+                <span>Independent Record Lookup</span>
               </div>
             </div>
           </div>

@@ -18,6 +18,7 @@ import {
   ensureAdminLockClaimed,
 } from '../firebase';
 import { JobCategory, JobRequirement, JobApplication } from '../types/jobCircular';
+import { getAdminHeaders } from './authStorage';
 
 export const JOB_CATEGORIES_UPDATED_EVENT = 'bhp_job_categories_updated';
 export const JOB_REQUIREMENTS_UPDATED_EVENT = 'bhp_job_requirements_updated';
@@ -47,7 +48,7 @@ export const DEFAULT_JOB_REQUIREMENTS: JobRequirement[] = [
     jobTitle: 'Industrial Electrician & Wireman (ইলেকট্রিশিয়ান)',
     vacancy: '35 Posts (৩৫ জন)',
     salary: '$4,200 - $5,600 AUD / Month (৳৩,৩০,০০০ - ৳৪,৪০,০০০)',
-    location: 'BHP Western Australia Sites & Regional Operations',
+    location: 'Western Australia Sites & Regional Operations',
     dutyHours: '8 Hours / Day (Overtime allowed)',
     experience: '1-3 Years in Electrical Installation or Maintenance',
     ageLimit: '21 to 45 Years',
@@ -66,7 +67,7 @@ export const DEFAULT_JOB_REQUIREMENTS: JobRequirement[] = [
       'Overtime allowance as per company regulations',
     ],
     deadline: 'Open / Ongoing 2026 Recruitment',
-    description: `BHP গ্লোবাল অপারেশনের জন্য দক্ষ ও সহকারী ইলেকট্রিশিয়ান নিয়োগ করা হচ্ছে।`,
+    description: `গ্লোবাল অপারেশনের জন্য দক্ষ ও সহকারী ইলেকট্রিশিয়ান নিয়োগ করা হচ্ছে।`,
     status: 'Active',
     updatedAt: '2026-09-23',
   },
@@ -77,7 +78,7 @@ export const DEFAULT_JOB_REQUIREMENTS: JobRequirement[] = [
     jobTitle: 'Commercial & Facility Cleaner (ক্লিনার / পরিচ্ছন্নতাকর্মী)',
     vacancy: '50 Posts (৫০ জন)',
     salary: '$3,400 - $4,200 AUD / Month (৳২,৭০,০০০ - ৳৩,৩০,০০০)',
-    location: 'BHP Operations Hubs, Camps & Facilities',
+    location: 'Regional Operations Hubs, Camps & Facilities',
     dutyHours: '8 Hours / Day (Shift duty)',
     experience: 'Fresher or 6 months experience in cleaning/facility work',
     ageLimit: '20 to 45 Years',
@@ -109,9 +110,9 @@ const broadcastEvent = (eventName: string) => {
   }
 };
 
-async function fetchJsonIfAvailable(url: string): Promise<any> {
+async function fetchJsonIfAvailable(url: string, init?: RequestInit): Promise<any> {
   try {
-    const r = await fetch(url, { cache: 'no-store' });
+    const r = await fetch(url, { cache: 'no-store', ...init });
     const ct = (r.headers.get('content-type') || '').toLowerCase();
     if (!r.ok || !ct.includes('application/json')) return null;
     return await r.json().catch(() => null);
@@ -125,7 +126,10 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
     const [catRes, reqRes, appRes] = await Promise.all([
       fetchJsonIfAvailable('/api/job-categories'),
       fetchJsonIfAvailable('/api/job-requirements'),
-      fetchJsonIfAvailable('/api/job-applications'),
+      fetchJsonIfAvailable('/api/job-applications', {
+        credentials: 'include',
+        headers: getAdminHeaders(),
+      }),
     ]);
 
     if (catRes?.initialized && Array.isArray(catRes.categories)) {
@@ -213,7 +217,8 @@ async function persistAppConfigArray(configId: string, items: any[]): Promise<vo
 
   await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: getAdminHeaders(),
     body: JSON.stringify(body),
   }).catch(() => {});
 
@@ -314,7 +319,8 @@ export const getStoredJobApplications = (): JobApplication[] => jobApplicationsC
 function persistApplicationsToServer(apps: JobApplication[]): void {
   fetch('/api/job-applications', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: getAdminHeaders(),
     body: JSON.stringify({ applications: apps }),
   }).catch(console.error);
 }
@@ -333,7 +339,7 @@ export const addJobApplication = (
   const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
 
-  const id = `BHP-APP-2026-${randNum}`;
+  const id = `GN-APP-2026-${randNum}`;
   const appliedAt = `${dateStr}, ${timeStr}`;
 
   const newApp: JobApplication = {
@@ -345,7 +351,11 @@ export const addJobApplication = (
 
   jobApplicationsCache = [newApp, ...jobApplicationsCache];
   broadcastEvent(JOB_APPLICATIONS_UPDATED_EVENT);
-  persistApplicationsToServer(jobApplicationsCache);
+  fetch('/api/job-applications/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ application: newApp }),
+  }).catch(console.error);
 
   setDoc(doc(db, 'job_applications', id), {
     id,

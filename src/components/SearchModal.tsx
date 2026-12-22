@@ -87,7 +87,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
   const quickLinks = [
     { title: 'Copper production & decarbonisation', icon: TrendingUp, section: 'Commodities' },
-    { title: 'BHP Group Ltd (ASX: BHP) Share price', icon: TrendingUp, section: 'Investors' },
+    { title: 'Global network & resource updates', icon: TrendingUp, section: 'Updates' },
     { title: 'Annual Report & Climate Transition Action Plan', icon: FileText, section: 'Reports' },
     { title: 'Global Careers & Graduate Programs', icon: Briefcase, section: 'Careers' },
     { title: 'Western Australia Iron Ore (WAIO) operations', icon: Globe2, section: 'Operations' },
@@ -478,7 +478,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 })
               ) : !serverResult && dedupMatchedPosts.length === 0 && dedupMatchedCanada.length === 0 ? (
                 <div className="py-8 text-center text-gray-400 text-sm">
-                  No matching results found for "{query}". Try searching by Reference number (e.g. <span className="text-[#F25C05]">BHP-DOC-2026</span>) or keyword.
+                  No matching results found for "{query}". Try searching by Reference number (e.g. <span className="text-[#F25C05]">GN-DOC-2026</span>) or keyword.
                 </div>
               ) : null}
             </div>
@@ -487,8 +487,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
         {/* Footer */}
         <div className="px-6 py-3 bg-[#17181A] border-t border-[#26282B] text-xs text-gray-400 flex items-center justify-between">
-          <span>Search across BHP worldwide data & official records</span>
-          <span className="text-[#F25C05] font-medium">bhp.com</span>
+          <span>Search across BHP WORLD records & documents</span>
+          <span className="text-[#F25C05] font-medium">BHP WORLD</span>
         </div>
       </div>
 

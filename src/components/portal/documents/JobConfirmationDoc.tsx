@@ -13,9 +13,9 @@ export const JobConfirmationDoc: React.FC<DocumentProps> = ({ profile }) => {
       <div className="border-b-2 border-[#002B49] pb-6 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="text-xl font-black text-[#002B49] tracking-tight flex items-center gap-2">
-            <span>BHP Operations</span>
+            <span>{profile.sponsorName || 'Employer Reference'}</span>
             <span className="text-[#C88A24]">•</span>
-            <span className="text-sm font-semibold text-gray-600">Executive Appointment Directorate</span>
+            <span className="text-sm font-semibold text-gray-600">Appointment Summary</span>
           </div>
           <p className="text-xs text-gray-500 mt-0.5">
             Registered Standard Business Sponsor • ABN: {profile.sponsorAbn}
@@ -39,7 +39,7 @@ export const JobConfirmationDoc: React.FC<DocumentProps> = ({ profile }) => {
             Official Job Confirmation & Role Ratification
           </h2>
           <p className="text-xs text-gray-600">
-            Certified for Department of Home Affairs Visa Lodgement & Compliance
+            Independent reference summary for visa tracking (unofficial)
           </p>
         </div>
 
@@ -98,16 +98,15 @@ export const JobConfirmationDoc: React.FC<DocumentProps> = ({ profile }) => {
         </div>
 
         <p>
-          BHP hereby confirms that this appointment is genuine and full-time, and complies fully with Australian Fair Work Act 2009 legislation and National Employment Standards (NES).
+          This summary reflects the recorded full-time appointment terms on BHP WORLD (independent &amp; unofficial reference copy).
         </p>
       </div>
 
       {/* Signature & Seal */}
       <div className="pt-6 border-t-2 border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-xs">
         <div>
-          <div className="font-serif italic text-base font-bold text-gray-900">Dr. Hamish MacIntyre</div>
-          <div className="font-bold text-gray-900">General Manager, Operations & Asset Governance</div>
-          <div className="text-gray-500">BHP Minerals Australia</div>
+          <div className="font-bold text-gray-900">BHP WORLD — Reference Archive</div>
+          <div className="text-gray-500">Independent Visa &amp; Network Services</div>
         </div>
 
         <div className="border-2 border-dashed border-[#002B49] p-3 rounded text-center">

@@ -176,7 +176,7 @@ export const RightDrawerMenu: React.FC<RightDrawerMenuProps> = ({
             <FileCheck className="w-3.5 h-3.5 text-red-500" />
             <span>Canada Immigration & Verification</span>
           </span>
-          <span className="font-semibold text-gray-500">BHP Global</span>
+          <span className="font-semibold text-gray-500">BHP WORLD</span>
         </div>
       </div>
     </div>

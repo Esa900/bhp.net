@@ -19,13 +19,13 @@ export const BiometricVfsDoc: React.FC<DocumentProps> = ({ profile }) => {
           </div>
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-[#002B49]">
-              VFS.GLOBAL • PARTNERING HOME AFFAIRS AUSTRALIA
+              BHP WORLD • BIOMETRIC REFERENCE SUMMARY
             </div>
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#002B49]">
-              Biometric Collection Confirmation Receipt
+              Biometric Collection Reference Summary
             </h1>
             <p className="text-xs text-gray-600">
-              Department of Home Affairs Biometrics Program • Section 40 of Migration Act 1958
+              Unofficial client tracking record — not an official government receipt
             </p>
           </div>
         </div>
@@ -46,13 +46,13 @@ export const BiometricVfsDoc: React.FC<DocumentProps> = ({ profile }) => {
       <div className="mb-6 p-4 rounded-lg bg-gradient-to-r from-[#002B49] to-[#0A3D63] text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#FFCD00] block mb-1">
-            Commonwealth Verification Status
+            Portal Reference Status
           </span>
           <h2 className="text-lg font-black text-white">
-            BIOMETRICS SUCCESSFULLY RECORDED & TRANSMITTED
+            BIOMETRIC RECORD LOGGED FOR TRACKING
           </h2>
           <p className="text-xs text-gray-300">
-            Facial photographic image and 10 digital fingerprints captured and authenticated with Home Affairs DVS gateway.
+            Reference summary recorded on BHP WORLD (independent &amp; unofficial).
           </p>
         </div>
 

@@ -18,13 +18,13 @@ export const LegalModal: React.FC<LegalModalProps> = ({ type, onClose }) => {
     text: React.ReactNode;
   }> = {
     privacy: {
-      title: 'BHP Global Privacy Policy',
-      subtitle: 'Our commitment to protecting your personal data across all jurisdictions',
+      title: 'BHP WORLD Privacy Policy',
+      subtitle: 'Our commitment to handling your information responsibly',
       icon: Shield,
       text: (
         <div className="space-y-4 text-sm text-gray-300 leading-relaxed">
           <p>
-            At BHP Group Limited and its affiliates ('BHP', 'we', 'us', or 'our'), we respect your privacy and are committed to protecting personal data in accordance with applicable privacy and data protection legislation globally (including the Australian Privacy Act 1988, the UK/EU GDPR, and the Chilean Law No. 19,628).
+            At BHP WORLD, we respect your privacy and handle information submitted through this independent visa and network services portal with care and transparency.
           </p>
           <h4 className="font-bold text-white text-base mt-3">1. Information We Collect</h4>
           <p>
@@ -42,41 +42,37 @@ export const LegalModal: React.FC<LegalModalProps> = ({ type, onClose }) => {
       ),
     },
     'modern-slavery': {
-      title: 'Modern Slavery Act Statement',
-      subtitle: 'Transparency in supply chains and operations (FY2026)',
+      title: 'Ethical Standards Statement',
+      subtitle: 'Commitment to fair and transparent operations (2026)',
       icon: Scale,
       text: (
         <div className="space-y-4 text-sm text-gray-300 leading-relaxed">
           <p>
-            This statement is made pursuant to section 14 of the Australian Modern Slavery Act 2018 (Cth) and section 54 of the United Kingdom Modern Slavery Act 2015. It outlines the steps taken by BHP to prevent modern slavery and human trafficking across our direct operations and global supply network.
+            BHP WORLD is committed to ethical practices, fair treatment, and transparency across all services and partner interactions.
           </p>
-          <h4 className="font-bold text-white text-base mt-3">Our Zero-Tolerance Mandate</h4>
+          <h4 className="font-bold text-white text-base mt-3">Our Zero-Tolerance Standard</h4>
           <p>
-            BHP condemns all forms of slavery, servitude, forced labor, debt bondage, and human trafficking. Our Supplier Code of Conduct establishes mandatory human rights due diligence for every contractor, supplier, and joint venture operator.
-          </p>
-          <h4 className="font-bold text-white text-base mt-3">Audits & Worker Grievance Mechanisms</h4>
-          <p>
-            Over the past financial year, independent third-party ethical audits were completed across high-risk procurement categories, including specialized marine shipping, heavy fabrication, and regional security staffing. Confirmed violations result in immediate commercial suspension.
+            BHP WORLD condemns all forms of forced labor, exploitation, and unfair recruitment practices across its service network.
           </p>
         </div>
       ),
     },
     terms: {
       title: 'Terms of Use',
-      subtitle: 'Standard conditions governing the use of BHP digital properties and portals',
+      subtitle: 'Standard conditions governing the use of BHP WORLD',
       icon: FileCheck,
       text: (
         <div className="space-y-4 text-sm text-gray-300 leading-relaxed">
           <p>
-            By accessing or browsing this website (www.bhp.com) or associated digital platforms, you acknowledge and agree to be bound by these Terms of Use and all applicable laws and regulations.
+            By accessing or browsing BHP WORLD, you acknowledge that this is an independent, unofficial portal providing document reference and network service utilities. It is not affiliated with BHP Group Limited or any government authority.
           </p>
           <h4 className="font-bold text-white text-base mt-3">Intellectual Property & Trademarks</h4>
           <p>
-            The BHP name, logo, corporate designs, charts, and multimedia assets are proprietary trademarks of BHP Group Limited. Any reproduction or commercial redistribution without prior written consent is strictly prohibited.
+            Original portal layouts and code are maintained by the portal operator. Any third-party names mentioned in reference documents remain the property of their respective owners.
           </p>
-          <h4 className="font-bold text-white text-base mt-3">Forward-Looking Statements & Disclaimer</h4>
+          <h4 className="font-bold text-white text-base mt-3">Verification Disclaimer</h4>
           <p>
-            Information provided on this site includes forward-looking statements concerning commodity production estimates, capital expenditures, and project schedules. Actual future outcomes may differ materially based on macroeconomic volatility, foreign exchange movements, and regulatory changes.
+            For official confirmation of any government-issued visa or permit, always verify directly through the issuing government authority's official website.
           </p>
         </div>
       ),
@@ -104,13 +100,13 @@ export const LegalModal: React.FC<LegalModalProps> = ({ type, onClose }) => {
       ),
     },
     'bhp-foundation': {
-      title: 'BHP Foundation',
-      subtitle: 'Partnering with civil society and institutions for sustainable human progress',
+      title: 'Community Foundation',
+      subtitle: 'Supporting transparent information access and workforce readiness',
       icon: HeartHandshake,
       text: (
         <div className="space-y-4 text-sm text-gray-300 leading-relaxed">
           <p>
-            The BHP Foundation is a charitable organization established to address some of the world's most critical sustainable development challenges, operating independently from commercial operations.
+            Our community outreach initiatives focus on helping applicants understand documentation workflows and prepare for international opportunities.
           </p>
           <h4 className="font-bold text-white text-base mt-3">Global Program Focus Areas</h4>
           <ul className="list-disc pl-5 space-y-1.5 text-gray-200">

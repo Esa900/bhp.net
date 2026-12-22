@@ -33,7 +33,9 @@ export const CeoMessageModal: React.FC<CeoMessageModalProps> = ({ isOpen, onClos
         {/* Header Bar */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#2C2825] bg-[#161412]">
           <div className="flex items-center gap-3">
-            <span className="font-extrabold text-2xl text-[#F25C05]">BHP</span>
+            <span className="font-extrabold text-2xl tracking-[0.04em] text-[#5EEAD4]">
+              BHP <span className="text-[#FBBF24]">WORLD</span>
+            </span>
             <span className="text-gray-400 text-sm border-l border-gray-700 pl-3">
               Executive Leadership & Strategy
             </span>
@@ -55,7 +57,7 @@ export const CeoMessageModal: React.FC<CeoMessageModalProps> = ({ isOpen, onClos
             <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden border-2 border-[#F25C05] shrink-0 shadow-lg">
               <img
                 src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&h=400&q=80"
-                alt="Brandon Craig, CEO of BHP"
+                alt="Portal Director"
                 className="w-full h-full object-cover object-top"
               />
             </div>
@@ -66,7 +68,7 @@ export const CeoMessageModal: React.FC<CeoMessageModalProps> = ({ isOpen, onClos
               <h2 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">
                 Brandon Craig
               </h2>
-              <p className="text-sm text-gray-400">Chief Executive Officer, BHP Group Limited</p>
+              <p className="text-sm text-gray-400">Director, BHP WORLD</p>
               <div className="flex items-center gap-3 mt-3">
                 <button
                   type="button"
@@ -84,7 +86,7 @@ export const CeoMessageModal: React.FC<CeoMessageModalProps> = ({ isOpen, onClos
           <div className="bg-[#24201C] p-6 sm:p-8 rounded-lg border-l-4 border-[#F25C05] relative">
             <Quote className="w-8 h-8 text-[#F25C05] opacity-50 mb-3" />
             <p className="text-lg sm:text-xl font-semibold text-[#FFF1EA] leading-relaxed italic">
-              "BHP is in tremendous shape. We have the people and the portfolio to deliver more of what the world needs – safely, productively and responsibly. Best of all, we still have so much more opportunity ahead of us. Together, we can build the resource projects the world needs and win the next decade."
+              "BHP WORLD is committed to clear document organization, responsive network services, and transparent communication for every client we support."
             </p>
           </div>
 
@@ -97,7 +99,7 @@ export const CeoMessageModal: React.FC<CeoMessageModalProps> = ({ isOpen, onClos
               The global energy transition is moving with undeniable momentum. Across renewable energy systems, battery storage, and modernized electrical grids, copper and iron ore stand at the heart of humanity's progress. Concurrently, global food security demands resilient, sustainable agriculture—anchored by the high-grade potash deposits we are unlocking at our Jansen project in Saskatchewan.
             </p>
             <p>
-              Over the last financial year, BHP delivered exceptional production across our core assets:
+              Over the past year, our portal expanded support across core service areas:
             </p>
             <ul className="list-disc pl-6 space-y-2 text-white">
               <li>
@@ -120,8 +122,8 @@ export const CeoMessageModal: React.FC<CeoMessageModalProps> = ({ isOpen, onClos
               Thank you for your ongoing partnership as we build what's next for the resources sector.
             </p>
             <div className="pt-4">
-              <p className="font-bold text-white text-lg">Brandon Craig</p>
-              <p className="text-sm text-gray-400">Chief Executive Officer, BHP</p>
+              <p className="font-bold text-white text-lg">Portal Management</p>
+              <p className="text-sm text-gray-400">BHP WORLD</p>
             </div>
           </div>
 

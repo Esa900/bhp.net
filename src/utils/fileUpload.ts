@@ -1,6 +1,7 @@
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, ensureAdminLockClaimed, storage } from '../firebase';
+import { getAdminHeaders } from './authStorage';
 
 export interface UploadedFileResult {
   fileUrl: string;
@@ -235,7 +236,9 @@ async function tryUploadBytesToExpressServer(
     const blob = new Blob([copy.buffer], { type: 'application/octet-stream' });
     const res = await fetch(url, {
       method: 'POST',
+      credentials: 'include',
       headers: {
+        ...getAdminHeaders(),
         'Content-Type': 'application/octet-stream',
         'X-File-Name': encodeURIComponent(safeName),
       },

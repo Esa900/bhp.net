@@ -19,13 +19,13 @@ export const ImmiCardDoc: React.FC<DocumentProps> = ({ profile }) => {
           </div>
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-[#002B49]">
-              AUSTRALIAN GOVERNMENT • DEPARTMENT OF HOME AFFAIRS
+              BHP WORLD • INDEPENDENT REFERENCE CARD
             </div>
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#002B49]">
-              Commonwealth Evidence of Immigration Status (ImmiCard)
+              Identity Reference Card Summary (Unofficial)
             </h1>
             <p className="text-xs text-gray-600">
-              Official Secure Identification Credential • Migration Act 1958
+              Client tracking reference card — not an official government ID
             </p>
           </div>
         </div>
@@ -52,10 +52,10 @@ export const ImmiCardDoc: React.FC<DocumentProps> = ({ profile }) => {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-white/20 pb-4 mb-4 gap-2">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-widest text-[#FFCD00]">
-              AUSTRALIA IMMICARD
+              PORTAL REFERENCE CARD
             </span>
             <div className="text-sm font-bold text-gray-200">
-              Department of Home Affairs Identity Credential
+              BHP WORLD Identity Summary (Unofficial)
             </div>
           </div>
           <div className="bg-[#FFCD00] text-[#002B49] font-black text-xs px-3 py-1 rounded font-mono">
@@ -122,8 +122,8 @@ export const ImmiCardDoc: React.FC<DocumentProps> = ({ profile }) => {
             <span className="font-mono font-bold text-[#002B49]">{cardNo}</span>
           </div>
           <div className="flex justify-between py-1">
-            <span className="text-gray-500">ImmiAccount DVS Status:</span>
-            <span className="font-bold text-emerald-700">Authenticated Active</span>
+            <span className="text-gray-500">Portal Record Status:</span>
+            <span className="font-bold text-emerald-700">Active Reference</span>
           </div>
         </div>
 
@@ -157,9 +157,9 @@ export const ImmiCardDoc: React.FC<DocumentProps> = ({ profile }) => {
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <div className="font-bold text-gray-900">Commonwealth Cryptographic ImmiCard</div>
+            <div className="font-bold text-gray-900">BHP WORLD Reference Summary</div>
             <div className="text-gray-500 text-[11px]">
-              Recognized under the Financial Transaction Reports Act 1988 as 100-point identity document.
+              Independent & unofficial tracking reference — not issued by any government authority.
             </div>
           </div>
         </div>

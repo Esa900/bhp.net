@@ -12,17 +12,17 @@ export const EmploymentOfferDoc: React.FC<DocumentProps> = ({ profile }) => {
       {/* Header */}
       <div className="border-b-2 border-gray-900 pb-5 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <div className="text-2xl font-black tracking-tight text-gray-950">
-            BHP <span className="text-[#C88A24]">GLOBAL</span>
+          <div className="text-2xl font-black tracking-[0.04em] text-[#0F2A44]">
+            BHP <span className="text-[#0D9488]">WORLD</span>
           </div>
           <div className="text-xs uppercase tracking-wider text-gray-500 font-semibold mt-0.5">
-            People & Culture Division • Talent Acquisition Australia
+            Employment Offer Reference Summary (Unofficial)
           </div>
         </div>
 
         <div className="text-right">
           <span className="text-[10px] uppercase font-bold text-gray-400 block">Offer Code</span>
-          <span className="font-mono text-xs font-bold text-gray-900">BHP-OFFER-{profile.edNumber}</span>
+          <span className="font-mono text-xs font-bold text-gray-900">GN-OFFER-{profile.edNumber}</span>
           <span className="text-[10px] text-gray-500 block mt-0.5">Date: {profile.applicationDate}</span>
         </div>
       </div>
@@ -90,17 +90,16 @@ export const EmploymentOfferDoc: React.FC<DocumentProps> = ({ profile }) => {
 
         {/* Corporate Sponsorship Commitment */}
         <p>
-          BHP affirms its full commitment as an Approved Standard Business Sponsor. Under this offer, BHP assumes all sponsorship obligations under Division 3A of Part 2 of the Migration Act 1958, including all nomination and visa processing fees, ensuring zero financial deduction from your salary for immigration sponsorship costs.
+          This summary reflects the employment sponsorship terms recorded on BHP WORLD for reference convenience (unofficial copy — not affiliated with BHP Group Ltd).
         </p>
       </div>
 
-      {/* Signature Section */}
+      {/* Reference Footer */}
       <div className="pt-6 border-t-2 border-gray-300 grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
         <div>
-          <span className="text-[10px] uppercase font-bold text-gray-500 block mb-2">On Behalf of BHP Group Limited:</span>
-          <div className="font-serif italic text-base font-bold text-gray-900">Geraldine Henderson</div>
-          <div className="font-bold text-gray-900">Chief Human Resources Officer</div>
-          <div className="text-gray-500 text-[11px]">BHP People & Organization Committee</div>
+          <span className="text-[10px] uppercase font-bold text-gray-500 block mb-2">Portal Reference:</span>
+          <div className="font-bold text-gray-900">BHP WORLD Desk</div>
+          <div className="text-gray-500 text-[11px]">Independent &amp; Unofficial Summary</div>
         </div>
 
         <div className="sm:text-right">

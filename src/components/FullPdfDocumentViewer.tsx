@@ -322,7 +322,7 @@ export function profileToUnifiedDoc(profile: ApplicantProfile): UnifiedDocumentD
     issueDate: profile.grantDate || profile.applicationDate,
     expiryDate: profile.visaExpiryDate,
     verificationId: profile.verificationIdNo || profile.edNumber || profile.visaGrantNumber,
-    author: 'Commonwealth Department of Home Affairs & BHP Operations',
+    author: 'BHP WORLD (Independent Reference Record)',
     attachedDocuments: [
       {
         id: `att-prof-${profile.id}-pdf`,
@@ -510,17 +510,17 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
               </span>
               {hasRealAttachedDocs && (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold border border-emerald-500/30">
-                  BHP Official + {validAttachedDocs.length} PDF{validAttachedDocs.length > 1 ? 's' : ''}
+                  Summary Sheet + {validAttachedDocs.length} PDF{validAttachedDocs.length > 1 ? 's' : ''}
                 </span>
               )}
             </div>
             <p className="text-[11px] text-gray-400 mt-0.5">
-              সবার উপরে BHP অফিসিয়াল ডকুমেন্ট এবং এর নিচে সিরিয়াল অনুযায়ী আপলোড করা পিডিএফ দেখতে পারবেন (হাত দিয়ে পিঞ্চ করে জুম করুন)
+              সবার উপরে পোর্টাল রেফারেন্স শিট এবং এর নিচে সিরিয়াল অনুযায়ী আপলোড করা পিডিএফ দেখতে পারবেন (হাত দিয়ে পিঞ্চ করে জুম করুন)
             </p>
           </div>
         </div>
 
-        {/* Quick Jump Buttons: BHP Official First, then Slot Serial PDFs */}
+        {/* Quick Jump Buttons: Summary Sheet First, then Slot Serial PDFs */}
         <div className="flex items-center gap-1.5 flex-wrap justify-center sm:justify-end w-full sm:w-auto">
           <button
             type="button"
@@ -530,10 +530,10 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
               }
             }}
             className="px-2.5 py-1 text-xs font-bold rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-xs"
-            title="BHP Official Document"
+            title="Portal Reference Sheet"
           >
             <Award className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-            <span>BHP Official</span>
+            <span>Reference Sheet</span>
           </button>
 
           {validAttachedDocs.map((doc, idx) => {
@@ -568,7 +568,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
         <div className="w-full max-w-[900px] mb-2 px-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-black uppercase text-[11px] shadow-sm flex items-center gap-1.5">
             <Award className="w-3.5 h-3.5" />
-            <span>BHP OFFICIAL DOCUMENT · STATUTORY CERTIFICATE &amp; SEAL</span>
+            <span>BHP WORLD · REFERENCE SUMMARY SHEET (UNOFFICIAL)</span>
           </span>
           <span className="text-gray-400 font-mono text-[11px]">
             REF: <strong className="text-orange-400 font-bold">{document.referenceNumber}</strong>
@@ -581,11 +581,11 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
             onContextMenu={(e) => e.preventDefault()}
             className="w-full max-w-[850px] bg-white text-[#111] p-5 sm:p-10 rounded-2xl shadow-2xl border-4 border-[#202530] relative select-none shrink-0"
           >
-            {/* Official Registry Watermark Grid */}
+            {/* Portal Watermark Grid */}
             <div className="absolute inset-0 pointer-events-none opacity-[0.04] flex flex-wrap items-center justify-around select-none overflow-hidden p-6 gap-8 z-20">
               {Array.from({ length: 24 }).map((_, i) => (
                 <div key={i} className="transform -rotate-25 text-center font-black uppercase text-[11px] sm:text-xs tracking-widest text-black select-none pointer-events-none">
-                  {document.country === 'canada' ? 'GOVERNMENT OF CANADA • OFFICIAL ARCHIVE' : 'BHP GROUP LIMITED • VERIFIED ARCHIVE'} • #{document.referenceNumber}
+                  BHP WORLD • UNOFFICIAL REFERENCE • #{document.referenceNumber}
                 </div>
               ))}
             </div>
@@ -593,7 +593,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
             {/* Central Giant Watermark */}
             <div className="absolute inset-0 pointer-events-none opacity-[0.03] flex items-center justify-center select-none overflow-hidden">
               <div className="transform -rotate-45 text-center font-black text-gray-900 text-6xl sm:text-7xl tracking-widest uppercase">
-                {document.country === 'canada' ? 'GOVERNMENT OF CANADA • IRCC VERIFIED' : 'BHP GLOBAL OPERATIONS • OFFICIAL VERIFIED'}
+                BHP WORLD • REFERENCE COPY
               </div>
             </div>
 
@@ -614,7 +614,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                       <>
                         <Award className="w-7 h-7 sm:w-9 sm:h-9 text-amber-400" />
                         <span className="text-[9px] font-black uppercase tracking-tighter text-amber-300 mt-0.5">
-                          OFFICIAL
+                          PORTAL
                         </span>
                       </>
                     )}
@@ -623,14 +623,14 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                   <div>
                     <span className="text-[10px] sm:text-xs font-black uppercase tracking-widest text-[#475569] block">
                       {document.country === 'canada'
-                        ? 'GOVERNMENT OF CANADA · CITIZENSHIP & IMMIGRATION CANADA (IRCC)'
-                        : 'BHP GROUP LIMITED · GLOBAL CORPORATE REGISTRY'}
+                        ? 'BHP WORLD · CANADA REFERENCE RECORD (INDEPENDENT & UNOFFICIAL)'
+                        : 'BHP WORLD · AUSTRALIA REFERENCE RECORD (INDEPENDENT & UNOFFICIAL)'}
                     </span>
                     <h1 className="text-lg sm:text-2xl font-black tracking-tight text-[#0F172A] uppercase mt-0.5 leading-tight">
                       {document.title}
                     </h1>
                     <p className="text-[11px] font-bold text-[#64748B] mt-0.5">
-                      BHP Group Limited Global Corporate Documentation & Verification Registry
+                      Independent Visa & Network Services Reference Record — Not a Government Document
                     </p>
                   </div>
                 </div>
@@ -649,7 +649,7 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                     ))}
                   </div>
                   <span className="text-[9px] font-mono text-gray-500 mt-0.5 uppercase tracking-wider">
-                    DVS KEY: {document.verificationId || 'VRF-928410-BHP'}
+                    PORTAL ID: {document.verificationId || 'REF-PORTAL-2026'}
                   </span>
                 </div>
               </div>
@@ -749,34 +749,34 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
                   </div>
                   <div>
                     <span className="text-[10px] font-black uppercase tracking-widest text-[#0F172A] block">
-                      OFFICIALLY CERTIFIED & REGISTERED
+                      PORTAL REFERENCE RECORD (UNOFFICIAL)
                     </span>
                     <p className="text-[10px] text-gray-600 max-w-xs mt-0.5 leading-tight">
-                      This record has been officially verified and archived in the BHP Global Registry.
+                      Stored for reference on BHP WORLD. Not affiliated with any government authority.
                     </p>
                   </div>
                 </div>
 
                 <div className="text-right space-y-1">
-                  <div className="font-serif italic text-lg sm:text-xl font-bold text-gray-800 tracking-wider">
-                    Andrew K. Richardson
+                  <div className="font-semibold text-sm text-gray-800 tracking-wide">
+                    BHP WORLD Desk
                   </div>
                   <div className="border-t border-gray-400 pt-0.5">
                     <span className="text-[10px] font-black uppercase text-[#0F172A] block tracking-wide">
-                      Authorized Registrar & Delegate
+                      Independent Portal Archive
                     </span>
                     <span className="text-[9px] text-gray-500 block font-mono">
-                      Global Mobility & Corporate Regulatory Desk · BHP
+                      Visa & Network Services · Unofficial Summary
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Security Footer */}
+              {/* Footer */}
               <div className="text-center pt-2 border-t border-gray-200 text-[9px] text-gray-400 font-mono flex flex-wrap items-center justify-between gap-2">
-                <span>SECURITY CODE: SHA256:{document.referenceNumber}-AUTH-OK-2026</span>
-                <span>VERIFICATION PORTAL: WWW.BHP.COM/VERIFY-PORTAL</span>
-                <span>PRINTED SECURE DOSSIER · OFFICIAL RECORD</span>
+                <span>REF: {document.referenceNumber}</span>
+                <span>BHP WORLD • INDEPENDENT REFERENCE</span>
+                <span>UNOFFICIAL SUMMARY SHEET</span>
               </div>
             </div>
           </div>
@@ -875,8 +875,8 @@ export const FullPdfDocumentViewer: React.FC<FullPdfDocumentViewerProps> = ({
 
         {/* Author / Verification Footer Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px] text-gray-400 font-mono">
-          <span>Official BHP Verified Archive · DVS Key: {document.verificationId || 'VRF-REG-2026'}</span>
-          <span>{document.author || 'BHP Global Operations Desk'}</span>
+          <span>BHP WORLD Archive · Ref Key: {document.verificationId || 'REF-REG-2026'}</span>
+          <span>{document.author || 'BHP WORLD Desk'}</span>
         </div>
       </div>
 

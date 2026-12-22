@@ -5,6 +5,7 @@ import {
   ensureAdminLockClaimed,
 } from '../firebase';
 import { DocumentMenuItem, DOCUMENT_MENU_ITEMS } from '../data/menuNavigationItems';
+import { getAdminHeaders } from './authStorage';
 
 export const MENU_ITEMS_UPDATED_EVENT = 'bhp_menu_items_updated';
 const AUSTRALIA_MENU_DOC_ID = 'australia_menu';
@@ -66,7 +67,8 @@ export async function syncMenuItemsFromServer(): Promise<DocumentMenuItem[]> {
 async function persistMenuItems(items: DocumentMenuItem[]): Promise<void> {
   await fetch('/api/menu-items', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: getAdminHeaders(),
     body: JSON.stringify({ items: items.slice(0, 50) }),
   }).catch(() => {});
 
