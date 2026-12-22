@@ -47,6 +47,7 @@ import { getCurrentAuthUser, restoreAuthSession, BHP_AUTH_STATE_EVENT } from './
 import { LoginGate } from './components/auth/LoginGate';
 import { syncAdminPostsFromServer } from './utils/postsStorage';
 import { syncJobCircularsFromServer } from './utils/jobCircularStorage';
+import { setupViewProtection } from './utils/viewProtection';
 
 function MainWebsiteContent({
   currentUser,
@@ -499,6 +500,8 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => getCurrentAuthUser());
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(() => !getCurrentAuthUser());
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminUrl());
+
+  useEffect(() => setupViewProtection(), []);
 
   useEffect(() => {
     restoreAuthSession()

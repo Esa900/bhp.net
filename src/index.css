@@ -9,7 +9,7 @@ body, html {
   -webkit-touch-callout: none !important;
 }
 
-input, textarea {
+input, textarea, select, [contenteditable="true"], .select-text {
   -webkit-user-select: text;
   -moz-user-select: text;
   -ms-user-select: text;
@@ -37,10 +37,24 @@ textarea.bhp-dark-input:-webkit-autofill:focus {
 }
 
 /* Prevent image dragging, context menu, and long-press saving */
-img, canvas, iframe, object {
+img, canvas, video, svg, iframe, object {
+  -webkit-user-select: none;
+  user-select: none;
   -webkit-user-drag: none !important;
   user-drag: none !important;
   -webkit-touch-callout: none !important;
+}
+
+/* Silent privacy shield applied during hidden tab previews, print, or capture shortcuts */
+body.app-capture-shield {
+  background-color: #05070b !important;
+}
+
+body.app-capture-shield #root {
+  filter: blur(28px) brightness(0.15) !important;
+  opacity: 0.05 !important;
+  pointer-events: none !important;
+  transition: filter 60ms linear, opacity 60ms linear;
 }
 
 /* Absolute Print & PDF-Save Blocker across entire application */
