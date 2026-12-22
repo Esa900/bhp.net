@@ -36,6 +36,23 @@ textarea.bhp-dark-input:-webkit-autofill:focus {
   transition: background-color 9999s ease-in-out 0s;
 }
 
+/* Keep glassmorphic auth inputs translucent even when browser autofill fills credentials */
+input.bhp-glass-input {
+  color-scheme: dark;
+  background-color: transparent !important;
+}
+
+input.bhp-glass-input:-webkit-autofill,
+input.bhp-glass-input:-webkit-autofill:hover,
+input.bhp-glass-input:-webkit-autofill:focus,
+input.bhp-glass-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px rgba(98, 42, 118, 0.01) inset !important;
+  box-shadow: 0 0 0 1000px rgba(98, 42, 118, 0.01) inset !important;
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #ffffff !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
 /* Prevent image dragging, context menu, and long-press saving */
 img, canvas, video, svg, iframe, object {
   -webkit-user-select: none;
