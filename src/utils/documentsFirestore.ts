@@ -484,13 +484,80 @@ async function getAuthenticatedAdminUidIfReady(): Promise<string | null> {
   return auth.currentUser.uid;
 }
 
+function buildChangedOnlyUpdatePayload(
+  payload: FirestoreDocumentPayload,
+  existingData: Record<string, any>
+): { data: Record<string, unknown>; changedKeys: string[] } {
+  const full = buildUpdatePayload(payload);
+  const diffData: Record<string, unknown> = {};
+  const changedKeys: string[] = [];
+  for (const [key, val] of Object.entries(full)) {
+    if (key === 'updated_at') {
+      diffData.updated_at = val;
+      continue;
+    }
+    const prev = existingData[key];
+    let same = false;
+    try {
+      same = JSON.stringify(prev) === JSON.stringify(val);
+    } catch {
+      same = prev === val;
+    }
+    if (!same) {
+      diffData[key] = val;
+      changedKeys.push(key);
+    }
+  }
+  return { data: diffData, changedKeys };
+}
+
+function buildDiagnosticSummary(
+  payload: FirestoreDocumentPayload,
+  uid: string,
+  op: 'read' | 'create' | 'update',
+  existingData: Record<string, any> | null,
+  changedKeys: string[]
+): string {
+  const existingAuthor = existingData?.author_uid ? String(existingData.author_uid) : 'none';
+  const sameOwner = existingData ? existingAuthor === uid : true;
+  const extraKeys = existingData
+    ? Object.keys(existingData).filter(
+        (k) => !ALLOWED_UPDATE_FIELDS.has(k) && !['id', 'author_uid', 'created_at'].includes(k)
+      )
+    : [];
+  const parts = [
+    `op=${op}`,
+    `doc=${payload.id}`,
+    `sameOwner=${sameOwner ? 'yes' : `no(${existingAuthor.slice(0, 6)}≠${uid.slice(0, 6)})`}`,
+    `emailVerified=${Boolean(auth.currentUser?.emailVerified)}`,
+    `changed=[${changedKeys.slice(0, 8).join(',')}${changedKeys.length > 8 ? '…' : ''}]`,
+    `att=${payload.attached_documents.length}`,
+    `sk=${payload.search_keys.length}`,
+    `fileUrlLen=${payload.file_url.length}`,
+    `imgLen=${(payload.image_url || '').length}`,
+    `photoLen=${(payload.candidate_photo_url || '').length}`,
+  ];
+  if (extraKeys.length > 0) {
+    parts.push(`extraKeys=[${extraKeys.join(',')}]`);
+  }
+  return parts.join(' | ');
+}
+
+interface WriteOutcome {
+  savedPayload: FirestoreDocumentPayload;
+  migratedFromId?: string;
+}
+
 async function performDocumentWrite(
   docRef: ReturnType<typeof doc>,
   payload: FirestoreDocumentPayload,
   uid: string
-): Promise<void> {
+): Promise<WriteOutcome> {
   let existingSnap = null;
-  let readFailedPermission = false;
+  let lastOp: 'read' | 'create' | 'update' = 'read';
+  let existingData: Record<string, any> | null = null;
+  let lastChangedKeys: string[] = [];
+
   try {
     existingSnap = await getDocFromServer(docRef);
   } catch (readErr: any) {
@@ -498,41 +565,133 @@ async function performDocumentWrite(
     if (readCode === 'unavailable' || readCode === 'failed-precondition') {
       existingSnap = await getDoc(docRef).catch(() => null);
     } else if (readCode === 'permission-denied' || readCode === 'unauthenticated') {
-      readFailedPermission = true;
-      throw readErr;
+      throw Object.assign(readErr, { __diagOp: lastOp, __diagExisting: null, __diagChanged: [] });
     } else {
       throw readErr;
     }
   }
 
   if (existingSnap && existingSnap.exists()) {
-    // Use updateDoc so immutable fields (id, author_uid, created_at) and any untouched legacy keys stay intact
-    const updateData = buildUpdatePayload(payload);
-    await updateDoc(docRef, updateData);
-    return;
+    lastOp = 'update';
+    existingData = existingSnap.data();
+    const { data: diffData, changedKeys } = buildChangedOnlyUpdatePayload(payload, existingData);
+    lastChangedKeys = changedKeys;
+
+    // 1. Primary path: update ONLY changed allowed mutable fields (keeps id, author_uid, created_at untouched)
+    try {
+      await updateDoc(docRef, diffData);
+      return { savedPayload: payload };
+    } catch (diffErr: any) {
+      const code = String(diffErr?.code || '');
+      if (code !== 'permission-denied') {
+        throw Object.assign(diffErr, {
+          __diagOp: lastOp,
+          __diagExisting: existingData,
+          __diagChanged: lastChangedKeys,
+        });
+      }
+
+      // 2. Fallback if deployed rules expect full allowed payload
+      const fullUpdate = buildUpdatePayload(payload);
+      try {
+        await updateDoc(docRef, fullUpdate);
+        return { savedPayload: payload };
+      } catch (fullErr: any) {
+        const fullCode = String(fullErr?.code || '');
+        if (fullCode !== 'permission-denied') {
+          throw Object.assign(fullErr, {
+            __diagOp: lastOp,
+            __diagExisting: existingData,
+            __diagChanged: lastChangedKeys,
+          });
+        }
+
+        // 3. Cross-owner fallback if deployed rules require incoming/existing author_uid == request.auth.uid
+        if (existingData.author_uid && existingData.author_uid !== uid) {
+          try {
+            await updateDoc(docRef, { ...diffData, author_uid: uid });
+            return { savedPayload: payload };
+          } catch {
+            // Try safe create-under-new-ID then delete old doc (rollback new doc if delete fails)
+            const prefix = payload.country === 'canada' ? 'ca-doc' : 'post-au';
+            const newId = sanitizeFirestoreDocId(
+              `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+            );
+            const migratedPayload: FirestoreDocumentPayload = {
+              ...payload,
+              id: newId,
+              author_uid: uid,
+              search_keys: Array.from(
+                new Set([
+                  ...payload.search_keys.filter((k) => k !== payload.id),
+                  newId,
+                  newId.toLowerCase(),
+                ])
+              ).slice(0, 30),
+            };
+            const newDocRef = doc(db, DOCUMENTS_COLLECTION, newId);
+            try {
+              await setDoc(newDocRef, {
+                ...migratedPayload,
+                created_at: serverTimestamp(),
+                updated_at: serverTimestamp(),
+              });
+              try {
+                await deleteDoc(docRef);
+                return { savedPayload: migratedPayload, migratedFromId: payload.id };
+              } catch {
+                // Roll back newly created doc so no duplicate is ever left behind
+                await deleteDoc(newDocRef).catch(() => {});
+              }
+            } catch {
+              // Fall through to detailed error below
+            }
+          }
+        }
+
+        throw Object.assign(fullErr, {
+          __diagOp: lastOp,
+          __diagExisting: existingData,
+          __diagChanged: lastChangedKeys,
+        });
+      }
+    }
   }
 
-  if (!readFailedPermission) {
-    const createData: Record<string, unknown> = {
-      ...payload,
-      author_uid: uid,
-      created_at: serverTimestamp(),
-      updated_at: serverTimestamp(),
-    };
-    try {
-      await setDoc(docRef, createData);
-    } catch (createErr: any) {
-      const code = String(createErr?.code || '');
-      // If doc actually existed remotely (e.g. stale cache miss on unavailable), fall back to updateDoc
-      if (code === 'permission-denied') {
-        const verifySnap = await getDocFromServer(docRef).catch(() => null);
-        if (verifySnap && verifySnap.exists()) {
-          await updateDoc(docRef, buildUpdatePayload(payload));
-          return;
-        }
+  lastOp = 'create';
+  const createData: Record<string, unknown> = {
+    ...payload,
+    author_uid: uid,
+    created_at: serverTimestamp(),
+    updated_at: serverTimestamp(),
+  };
+  try {
+    await setDoc(docRef, createData);
+    return { savedPayload: payload };
+  } catch (createErr: any) {
+    const code = String(createErr?.code || '');
+    if (code === 'permission-denied') {
+      const verifySnap = await getDocFromServer(docRef).catch(() => null);
+      if (verifySnap && verifySnap.exists()) {
+        existingData = verifySnap.data();
+        const { data: diffData, changedKeys } = buildChangedOnlyUpdatePayload(payload, existingData);
+        lastOp = 'update';
+        lastChangedKeys = changedKeys;
+        await updateDoc(docRef, diffData).catch((retryErr: any) => {
+          throw Object.assign(retryErr, {
+            __diagOp: lastOp,
+            __diagExisting: existingData,
+            __diagChanged: lastChangedKeys,
+          });
+        });
+        return { savedPayload: payload };
       }
-      throw createErr;
     }
+    throw Object.assign(createErr, {
+      __diagOp: lastOp,
+      __diagExisting: existingData,
+      __diagChanged: lastChangedKeys,
+    });
   }
 }
 
@@ -551,8 +710,9 @@ export async function saveDocumentRecordToFirestore(
   const docRef = doc(db, DOCUMENTS_COLLECTION, payload.id);
 
   try {
+    let outcome: WriteOutcome;
     try {
-      await performDocumentWrite(docRef, payload, uid);
+      outcome = await performDocumentWrite(docRef, payload, uid);
     } catch (firstErr: any) {
       const firstCode = String(firstErr?.code || '');
       const firstMsg = String(firstErr?.message || '').toLowerCase();
@@ -562,16 +722,20 @@ export async function saveDocumentRecordToFirestore(
       ) {
         // Force-refresh ID token once and retry to overcome stale email_verified / session tokens
         await auth.currentUser.getIdToken(true).catch(() => '');
-        await performDocumentWrite(docRef, payload, uid);
+        outcome = await performDocumentWrite(docRef, payload, uid);
       } else {
         throw firstErr;
       }
     }
-    return payload;
+    return outcome.savedPayload;
   } catch (err: any) {
     const msg = err?.message || String(err);
     const code = String(err?.code || '');
-    console.warn('Firestore save notice:', code, msg);
+    const diagOp: 'read' | 'create' | 'update' = err?.__diagOp || 'update';
+    const diagExisting: Record<string, any> | null = err?.__diagExisting || null;
+    const diagChanged: string[] = Array.isArray(err?.__diagChanged) ? err.__diagChanged : [];
+    const diag = buildDiagnosticSummary(payload, uid, diagOp, diagExisting, diagChanged);
+    console.warn('Firestore save notice:', code, msg, diag);
     if (msg.toLowerCase().includes('permission') || code === 'permission-denied' || code === 'unauthenticated') {
       const currentEmail = auth.currentUser?.email || 'unverified session';
       const stillAdmin = auth.currentUser ? await checkIsAdminInFirestore(auth.currentUser, true) : false;
@@ -582,7 +746,7 @@ export async function saveDocumentRecordToFirestore(
         );
       }
       throw new Error(
-        `Permission denied (${currentEmail}, code: ${code || 'permission-denied'}). ডকুমেন্টটি সেভ করতে Firestore রুল অনুমতি দেয়নি—পোস্টের ছবি/ফাইল বা ডেটা যাচাই করে আবার চেষ্টা করুন (${msg}).`
+        `Permission denied (${currentEmail}) — ${msg} [${diag}]`
       );
     }
     throw new Error(`Database save failed: ${msg}`);

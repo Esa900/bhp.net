@@ -395,8 +395,12 @@ export async function upsertCanadaDocumentAsync(
   const [expressResult, firestoreResult] = await Promise.all([
     tryPostJsonExpressCa('/api/canada-documents/upsert', { document: sanitized }),
     saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(sanitized, uid))
-      .then((res) => ({ ok: Boolean(res), error: null as Error | null }))
-      .catch((err: any) => ({ ok: false, error: err instanceof Error ? err : new Error(String(err)) })),
+      .then((res) => ({ ok: Boolean(res), savedId: res?.id, error: null as Error | null }))
+      .catch((err: any) => ({
+        ok: false,
+        savedId: undefined as string | undefined,
+        error: err instanceof Error ? err : new Error(String(err)),
+      })),
   ]);
 
   if (expressResult.isExpressAvailable && !expressResult.ok && !firestoreResult.ok) {
@@ -412,6 +416,11 @@ export async function upsertCanadaDocumentAsync(
     );
   }
 
+  const finalDoc: CanadaDocumentRecord =
+    firestoreResult.savedId && firestoreResult.savedId !== sanitized.id
+      ? { ...sanitized, id: firestoreResult.savedId }
+      : sanitized;
+
   if (Array.isArray(expressResult.payload?.deletedIds)) {
     expressResult.payload.deletedIds.forEach((did: string) => {
       if (did) knownDeletedCanadaIds.add(did);
@@ -422,6 +431,11 @@ export async function upsertCanadaDocumentAsync(
   let nextList: CanadaDocumentRecord[];
   if (expressResult.ok && Array.isArray(expressResult.payload?.documents)) {
     nextList = expressResult.payload.documents;
+  } else if (finalDoc.id !== sanitized.id) {
+    nextList = [
+      finalDoc,
+      ...canadaMemoryCache.filter((d) => d.id !== sanitized.id && d.id !== finalDoc.id),
+    ];
   } else {
     const idx = canadaMemoryCache.findIndex((d) => d.id === sanitized.id);
     nextList =
@@ -494,9 +508,13 @@ export async function addAttachedDocToCanadaAsync(params: {
     }),
     updatedTargetDoc
       ? saveDocumentRecordToFirestore((uid) => canadaRecordToFirestoreDoc(updatedTargetDoc, uid))
-          .then((res) => ({ ok: Boolean(res), error: null as Error | null }))
-          .catch((err: any) => ({ ok: false, error: err instanceof Error ? err : new Error(String(err)) }))
-      : Promise.resolve({ ok: false, error: null as Error | null }),
+          .then((res) => ({ ok: Boolean(res), savedId: res?.id, error: null as Error | null }))
+          .catch((err: any) => ({
+            ok: false,
+            savedId: undefined as string | undefined,
+            error: err instanceof Error ? err : new Error(String(err)),
+          }))
+      : Promise.resolve({ ok: false, savedId: undefined as string | undefined, error: null as Error | null }),
   ]);
 
   if (expressResult.ok && Array.isArray(expressResult.payload?.documents)) {
@@ -509,10 +527,16 @@ export async function addAttachedDocToCanadaAsync(params: {
   }
 
   if (firestoreResult.ok && updatedTargetDoc) {
-    const exists = canadaMemoryCache.some((d) => d.id === docId);
-    const nextList = exists
-      ? canadaMemoryCache.map((d) => (d.id === docId ? updatedTargetDoc : d))
-      : [updatedTargetDoc, ...canadaMemoryCache];
+    const finalTarget: CanadaDocumentRecord =
+      firestoreResult.savedId && firestoreResult.savedId !== updatedTargetDoc.id
+        ? { ...updatedTargetDoc, id: firestoreResult.savedId }
+        : updatedTargetDoc;
+    const nextList =
+      finalTarget.id !== docId
+        ? [finalTarget, ...canadaMemoryCache.filter((d) => d.id !== docId && d.id !== finalTarget.id)]
+        : canadaMemoryCache.some((d) => d.id === docId)
+        ? canadaMemoryCache.map((d) => (d.id === docId ? finalTarget : d))
+        : [finalTarget, ...canadaMemoryCache];
     updateMemoryCanadaCache(nextList);
     return nextList;
   }

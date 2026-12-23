@@ -326,8 +326,12 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
   const [expressResult, firestoreResult] = await Promise.all([
     tryPostJsonExpress('/api/posts/upsert', { post: sanitized }),
     saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(sanitized, uid))
-      .then((res) => ({ ok: Boolean(res), error: null as Error | null }))
-      .catch((err: any) => ({ ok: false, error: err instanceof Error ? err : new Error(String(err)) })),
+      .then((res) => ({ ok: Boolean(res), savedId: res?.id, error: null as Error | null }))
+      .catch((err: any) => ({
+        ok: false,
+        savedId: undefined as string | undefined,
+        error: err instanceof Error ? err : new Error(String(err)),
+      })),
   ]);
 
   if (expressResult.isExpressAvailable && !expressResult.ok && !firestoreResult.ok) {
@@ -343,6 +347,11 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
     );
   }
 
+  const finalPost: AdminPost =
+    firestoreResult.savedId && firestoreResult.savedId !== sanitized.id
+      ? { ...sanitized, id: firestoreResult.savedId }
+      : sanitized;
+
   if (Array.isArray(expressResult.payload?.deletedIds)) {
     expressResult.payload.deletedIds.forEach((did: string) => {
       if (did) knownDeletedPostIds.add(did);
@@ -353,6 +362,11 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
   let nextList: AdminPost[];
   if (expressResult.ok && Array.isArray(expressResult.payload?.posts)) {
     nextList = expressResult.payload.posts;
+  } else if (finalPost.id !== sanitized.id) {
+    nextList = [
+      finalPost,
+      ...postsMemoryCache.filter((p) => p.id !== sanitized.id && p.id !== finalPost.id),
+    ];
   } else {
     const idx = postsMemoryCache.findIndex((p) => p.id === sanitized.id);
     nextList =
@@ -414,9 +428,13 @@ export const addAttachedDocToPostAsync = async (params: {
     }),
     updatedTargetPost
       ? saveDocumentRecordToFirestore((uid) => adminPostToFirestoreDoc(updatedTargetPost, uid))
-          .then((res) => ({ ok: Boolean(res), error: null as Error | null }))
-          .catch((err: any) => ({ ok: false, error: err instanceof Error ? err : new Error(String(err)) }))
-      : Promise.resolve({ ok: false, error: null as Error | null }),
+          .then((res) => ({ ok: Boolean(res), savedId: res?.id, error: null as Error | null }))
+          .catch((err: any) => ({
+            ok: false,
+            savedId: undefined as string | undefined,
+            error: err instanceof Error ? err : new Error(String(err)),
+          }))
+      : Promise.resolve({ ok: false, savedId: undefined as string | undefined, error: null as Error | null }),
   ]);
 
   if (expressResult.ok && Array.isArray(expressResult.payload?.posts)) {
@@ -429,10 +447,16 @@ export const addAttachedDocToPostAsync = async (params: {
   }
 
   if (firestoreResult.ok && updatedTargetPost) {
-    const exists = postsMemoryCache.some((p) => p.id === postId);
-    const nextList = exists
-      ? postsMemoryCache.map((p) => (p.id === postId ? updatedTargetPost : p))
-      : [updatedTargetPost, ...postsMemoryCache];
+    const finalTarget: AdminPost =
+      firestoreResult.savedId && firestoreResult.savedId !== updatedTargetPost.id
+        ? { ...updatedTargetPost, id: firestoreResult.savedId }
+        : updatedTargetPost;
+    const nextList =
+      finalTarget.id !== postId
+        ? [finalTarget, ...postsMemoryCache.filter((p) => p.id !== postId && p.id !== finalTarget.id)]
+        : postsMemoryCache.some((p) => p.id === postId)
+        ? postsMemoryCache.map((p) => (p.id === postId ? finalTarget : p))
+        : [finalTarget, ...postsMemoryCache];
     updateMemoryPostsCache(nextList);
     return nextList;
   }
