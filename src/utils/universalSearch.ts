@@ -44,18 +44,19 @@ export function searchUniversalDocument(rawQuery: string): UniversalSearchResult
 
   const matchedPosts = adminPosts.filter(
     (p) =>
+      matchesVal(p.uniqueNumber) ||
       matchesVal(p.refNumber) ||
       matchesVal(p.tinOrRef) ||
       matchesVal(p.idNumber) ||
       matchesVal(p.verificationIdNo) ||
       matchesVal(p.transitionIdNo) ||
-      matchesVal(p.passportNumber) ||
       matchesVal(p.id) ||
       (p.candidateName || '').toLowerCase().includes(queryTrimmed)
   );
 
   const matchedCanada = canadaDocs.filter(
     (c) =>
+      matchesVal(c.uniqueNumber) ||
       matchesVal(c.tinOrRef) ||
       matchesVal(c.idNumber) ||
       matchesVal(c.verificationIdNo) ||
@@ -63,7 +64,6 @@ export function searchUniversalDocument(rawQuery: string): UniversalSearchResult
       matchesVal(c.referenceNo) ||
       matchesVal(c.officialDocNumber) ||
       matchesVal(c.lmiaNumber) ||
-      matchesVal(c.passportNumber) ||
       matchesVal(c.id) ||
       (c.candidateName || '').toLowerCase().includes(queryTrimmed)
   );

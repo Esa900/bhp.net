@@ -339,7 +339,7 @@ export const upsertStoredAdminPostAsync = async (post: AdminPost): Promise<Admin
       throw firestoreResult.error;
     }
     throw new UploadAuthRequiredError(
-      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় সেভ করুন।'
+      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় সেভ করুন।'
     );
   }
 
@@ -442,7 +442,7 @@ export const addAttachedDocToPostAsync = async (params: {
   }
   throw new UploadAuthRequiredError(
     expressResult.payload?.error ||
-      'PDF সংযুক্ত করতে পারেনি। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় চেষ্টা করুন।'
+      'PDF সংযুক্ত করতে পারেনি। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
   );
 };
 
@@ -490,7 +490,7 @@ export const deleteStoredAdminPostAsync = async (id: string): Promise<AdminPost[
   if (!expressRes.ok && !fsDeleted) {
     knownDeletedPostIds.delete(id);
     throw new Error(
-      'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+      'ডিলিট করা যায়নি। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
     );
   }
 
@@ -522,7 +522,7 @@ export const deleteAllStoredAdminPostsAsync = async (): Promise<void> => {
   }
   if (!expressRes.ok && !fsDeleted) {
     throw new Error(
-      'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+      'ডিলিট করা যায়নি। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
     );
   }
   if (Array.isArray(expressRes.payload?.deletedIds)) {
@@ -552,12 +552,12 @@ export const findAdminPostByQuery = (
 
   const exactRefMatch = allPosts.find((p) => {
     const keys = [
+      p.uniqueNumber,
       p.refNumber,
       p.tinOrRef,
       p.idNumber,
       p.verificationIdNo,
       p.transitionIdNo,
-      p.passportNumber,
       p.id,
     ];
     return keys.some((k) => (k || '').toLowerCase().replace(/[-\s_./#:]/g, '') === cleanQuery);
@@ -572,12 +572,12 @@ export const findAdminPostByQuery = (
         candidate.includes(queryTrimmed) ||
         title.includes(queryTrimmed) ||
         [
+          p.uniqueNumber,
           p.refNumber,
           p.tinOrRef,
           p.idNumber,
           p.verificationIdNo,
           p.transitionIdNo,
-          p.passportNumber,
         ].some((k) =>
           (k || '').toLowerCase().replace(/[-\s_./#:]/g, '').includes(cleanQuery)
         )

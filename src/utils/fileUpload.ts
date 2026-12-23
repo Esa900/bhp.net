@@ -16,7 +16,7 @@ export class UploadAuthRequiredError extends Error {
   constructor(message?: string) {
     super(
       message ||
-        'ফাইল সংরক্ষণের সেশন সক্রিয় নয়। নিচের Verify Admin বাটনে ক্লিক করে অনুমোদিত অ্যাডমিন যাচাই করে পুনরায় চেষ্টা করুন।'
+        'ফাইল সংরক্ষণের সেশন সক্রিয় নয়। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
     );
     this.name = 'UploadAuthRequiredError';
   }
@@ -314,7 +314,12 @@ async function uploadToFirestoreBlob(
     throw new UploadAuthRequiredError();
   }
 
-  await ensureAdminLockClaimed(user).catch(() => false);
+  const claimed = await ensureAdminLockClaimed(user).catch(() => false);
+  if (!claimed) {
+    throw new UploadAuthRequiredError(
+      'বর্তমান গুগল অ্যাকাউন্টটি অ্যাডমিন হিসেবে যাচাইকৃত নয়। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
+    );
+  }
 
   const base64 = uint8ArrayToBase64(bytes);
   const chunks: string[] = [];

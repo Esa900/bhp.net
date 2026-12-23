@@ -9,7 +9,6 @@ import {
   Star,
   AlertTriangle,
   X,
-  Shield,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
@@ -35,9 +34,6 @@ interface PdfSlotManagerProps {
   isUploadingFiles: boolean;
   uploadError: string | null;
   onClearUploadError: () => void;
-  shouldOfferVerify: boolean;
-  isVerifyingInline: boolean;
-  onInlineVerify: () => void;
   onUploadToSlot: (slotNumber: number, files: File[]) => Promise<void>;
   onUpdateDocuments: (nextDocs: AttachedDoc[]) => void;
   onRemoveDoc: (docId: string) => void;
@@ -51,9 +47,6 @@ export const PdfSlotManager: React.FC<PdfSlotManagerProps> = ({
   isUploadingFiles,
   uploadError,
   onClearUploadError,
-  shouldOfferVerify,
-  isVerifyingInline,
-  onInlineVerify,
   onUploadToSlot,
   onUpdateDocuments,
   onRemoveDoc,
@@ -221,17 +214,6 @@ export const PdfSlotManager: React.FC<PdfSlotManagerProps> = ({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            {shouldOfferVerify && (
-              <button
-                type="button"
-                onClick={onInlineVerify}
-                disabled={isVerifyingInline}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
-              >
-                <Shield className="w-3.5 h-3.5" />
-                <span>{isVerifyingInline ? 'Verifying...' : 'Verify Admin Email'}</span>
-              </button>
-            )}
           </div>
         )}
 

@@ -26,6 +26,7 @@ import { JobCategory, JobRequirement, JobApplication } from '../types/jobCircula
 import {
   getJobRequirementByCategoryId,
   addJobApplication,
+  JOB_REQUIREMENTS_UPDATED_EVENT,
 } from '../utils/jobCircularStorage';
 
 interface JobCircularModalProps {
@@ -107,6 +108,18 @@ export const JobCircularModal: React.FC<JobCircularModalProps> = ({
       setFormError('');
       setSubmittedApp(null);
     }
+  }, [isOpen, category]);
+
+  useEffect(() => {
+    if (!isOpen || !category) return;
+    const handleReqUpdated = () => {
+      const updated = getJobRequirementByCategoryId(category.id);
+      if (updated) {
+        setRequirement(updated);
+      }
+    };
+    window.addEventListener(JOB_REQUIREMENTS_UPDATED_EVENT, handleReqUpdated);
+    return () => window.removeEventListener(JOB_REQUIREMENTS_UPDATED_EVENT, handleReqUpdated);
   }, [isOpen, category]);
 
   // File upload handler (Max 5MB)

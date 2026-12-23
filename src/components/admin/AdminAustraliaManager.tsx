@@ -24,7 +24,6 @@ import {
   Tag,
   Hash,
   ArrowLeft,
-  Shield,
   Briefcase,
 } from 'lucide-react';
 import { DocumentMenuItem } from '../../data/menuNavigationItems';
@@ -54,7 +53,6 @@ import {
   compressImageFileToDataUrl,
   inferDocumentType,
   formatFileSize,
-  isCloudUploadSessionReady,
 } from '../../utils/fileUpload';
 import {
   FullPdfDocumentViewer,
@@ -71,16 +69,12 @@ import {
 
 interface AdminAustraliaManagerProps {
   showToast: (msg: string) => void;
-  onVerifyAdmin?: () => Promise<void>;
-  needsAdminVerification?: boolean;
 }
 
 type AustraliaTab = 'add-post' | 'all-posts' | 'categories';
 
 export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
   showToast,
-  onVerifyAdmin,
-  needsAdminVerification = false,
 }) => {
   const [activeTab, setActiveTab] = useState<AustraliaTab>('all-posts');
 
@@ -141,6 +135,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     candidateName: string;
     candidatePhotoUrl?: string;
     passportNumber: string;
+    uniqueNumber: string;
     nationality: string;
     dateOfBirth: string;
     tinOrRef: string;
@@ -168,6 +163,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     candidateName: '',
     candidatePhotoUrl: '',
     passportNumber: '',
+    uniqueNumber: '',
     nationality: 'Bangladeshi',
     dateOfBirth: '1993-01-01',
     tinOrRef: '',
@@ -253,31 +249,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
   const [formUploadError, setFormUploadError] = useState<string | null>(null);
   const [formSaveError, setFormSaveError] = useState<string | null>(null);
-  const [isVerifyingInline, setIsVerifyingInline] = useState(false);
   const quickFileInputRef = useRef<HTMLInputElement>(null);
-
-  const shouldOfferVerify = (errMsg?: string | null) =>
-    Boolean(
-      onVerifyAdmin &&
-        (needsAdminVerification ||
-          !isCloudUploadSessionReady() ||
-          (errMsg && /verify admin|permission|auth|প্রবেশাধিকার|সেশন/i.test(errMsg)))
-    );
-
-  const handleInlineVerify = async () => {
-    if (!onVerifyAdmin || isVerifyingInline) return;
-    setIsVerifyingInline(true);
-    try {
-      await onVerifyAdmin();
-      if (isCloudUploadSessionReady()) {
-        setFormUploadError(null);
-        setQuickUploadError(null);
-        setFormSaveError(null);
-      }
-    } finally {
-      setIsVerifyingInline(false);
-    }
-  };
 
   const handleOpenQuickAddPdf = (post: AdminPost) => {
     setQuickPdfPost(post);
@@ -560,6 +532,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       candidateName: '',
       candidatePhotoUrl: '',
       passportNumber: '',
+      uniqueNumber: '',
       nationality: 'Bangladeshi',
       dateOfBirth: '1993-01-01',
       tinOrRef: defaultRef,
@@ -602,6 +575,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       candidateName: post.candidateName || '',
       candidatePhotoUrl: cleanCandidatePhoto,
       passportNumber: post.passportNumber || '',
+      uniqueNumber: post.uniqueNumber || '',
       nationality: post.nationality || 'Bangladeshi',
       dateOfBirth: post.dateOfBirth || '1993-01-01',
       tinOrRef: post.tinOrRef || post.refNumber || '',
@@ -678,6 +652,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       badges: badgesList.length > 0 ? badgesList : ['AUSTRALIA', 'VERIFIED'],
       candidateName,
       passportNumber,
+      uniqueNumber: postForm.uniqueNumber.trim() || undefined,
       nationality: postForm.nationality.trim() || 'Bangladeshi',
       dateOfBirth: postForm.dateOfBirth,
       jobTitle: postForm.jobTitle.trim(),
@@ -818,16 +793,25 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
             editingRecord.refNumber ||
             editingPostId;
           let latestPosts: AdminPost[] | null = null;
+          let runningAttached = [...postForm.attachedDocuments];
           for (const nd of newDocs) {
             try {
+              const snapshotAttached = [...runningAttached];
               latestPosts = await addAttachedDocToPostAsync({
                 postId: editingPostId,
                 refNumber: persistRef,
                 candidateName: postForm.candidateName || editingRecord.candidateName,
                 passportNumber: postForm.passportNumber || editingRecord.passportNumber,
-                fullPost: { ...editingRecord, ...postForm, refNumber: persistRef, id: editingPostId },
+                fullPost: {
+                  ...editingRecord,
+                  ...postForm,
+                  attachedDocuments: snapshotAttached,
+                  refNumber: persistRef,
+                  id: editingPostId,
+                },
                 doc: nd,
               });
+              runningAttached = upsertAttachedDocInSlot(runningAttached, nd);
             } catch (err: any) {
               console.warn('Auto-persist Australia edit upload error:', err);
               lastError = err?.message || lastError;
@@ -1022,6 +1006,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       !q ||
       (p.candidateName || '').toLowerCase().includes(q) ||
       (p.passportNumber || '').toLowerCase().includes(q) ||
+      (p.uniqueNumber || '').toLowerCase().includes(q) ||
       (p.tinOrRef || '').toLowerCase().includes(q) ||
       (p.idNumber || '').toLowerCase().includes(q) ||
       (p.verificationIdNo || '').toLowerCase().includes(q) ||
@@ -1211,6 +1196,11 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                         {post.passportNumber ? (
                           <>
                             Passport: <strong className="text-gray-200">{post.passportNumber}</strong>
+                            {post.uniqueNumber ? (
+                              <>
+                                {' '}· Unique: <strong className="text-amber-300 font-mono">{post.uniqueNumber}</strong>
+                              </>
+                            ) : null}
                             {post.nationality ? ` · ${post.nationality}` : ''}
                           </>
                         ) : (
@@ -1379,7 +1369,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               Candidate & Identity Information (প্রার্থীর বিবরণ)
             </span>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1">
                   Candidate Full Name (প্রার্থীর নাম)
@@ -1403,6 +1393,19 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                   value={postForm.passportNumber}
                   onChange={(e) => setPostForm({ ...postForm, passportNumber: e.target.value })}
                   className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 font-mono uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-amber-300 mb-1">
+                  Unique Number (ইউনিক সার্চ নম্বর)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. BHP-784512"
+                  value={postForm.uniqueNumber}
+                  onChange={(e) => setPostForm({ ...postForm, uniqueNumber: e.target.value })}
+                  className="w-full bg-[#1A1C21] border border-amber-500/50 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 font-mono uppercase"
                 />
               </div>
 
@@ -1669,9 +1672,6 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               isUploadingFiles={isUploadingFiles}
               uploadError={formUploadError}
               onClearUploadError={() => setFormUploadError(null)}
-              shouldOfferVerify={shouldOfferVerify(formUploadError)}
-              isVerifyingInline={isVerifyingInline}
-              onInlineVerify={handleInlineVerify}
               onUploadToSlot={handleUploadToSlot}
               onUpdateDocuments={(nextDocs) =>
                 setPostForm((prev) => ({ ...prev, attachedDocuments: nextDocs }))
@@ -1695,21 +1695,6 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {shouldOfferVerify(formSaveError) && (
-                <button
-                  type="button"
-                  onClick={handleInlineVerify}
-                  disabled={isVerifyingInline}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
-                >
-                  <Shield className="w-3.5 h-3.5" />
-                  <span>
-                    {isVerifyingInline
-                      ? 'Verifying...'
-                      : 'Verify Admin Email'}
-                  </span>
-                </button>
-              )}
             </div>
           )}
 
@@ -2274,21 +2259,6 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                   <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                   <span className="break-words">{quickUploadError}</span>
                 </div>
-                {shouldOfferVerify(quickUploadError) && (
-                  <button
-                    type="button"
-                    onClick={handleInlineVerify}
-                    disabled={isVerifyingInline}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>
-                      {isVerifyingInline
-                        ? 'Verifying...'
-                        : 'Verify Admin Email'}
-                    </span>
-                  </button>
-                )}
               </div>
             )}
 

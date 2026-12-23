@@ -87,6 +87,7 @@ export interface AdminPost {
   candidateName?: string;
   candidatePhotoUrl?: string;
   passportNumber?: string;
+  uniqueNumber?: string;
   nationality?: string;
   dateOfBirth?: string;
   jobTitle?: string;

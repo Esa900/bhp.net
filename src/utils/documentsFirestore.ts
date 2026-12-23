@@ -81,8 +81,34 @@ export function normalizeSearchToken(val?: string): string {
   return (val || '').trim().toLowerCase().replace(/[-\s_./#:]/g, '');
 }
 
-function buildSearchKeys(values: Array<string | undefined>): string[] {
+const UNIQUE_KEY_PREFIX = '__unq__:';
+
+function extractUniqueNumber(raw: Record<string, any>): string {
+  if (typeof raw.unique_number === 'string' && raw.unique_number.trim()) {
+    return raw.unique_number.trim();
+  }
+  if (Array.isArray(raw.search_keys)) {
+    const marker = raw.search_keys.find(
+      (k: unknown) => typeof k === 'string' && k.startsWith(UNIQUE_KEY_PREFIX)
+    );
+    if (typeof marker === 'string') {
+      return marker.slice(UNIQUE_KEY_PREFIX.length).trim();
+    }
+  }
+  return '';
+}
+
+function buildSearchKeys(values: Array<string | undefined>, uniqueNumber?: string): string[] {
   const keys = new Set<string>();
+  const cleanUnique = (uniqueNumber || '').trim();
+  if (cleanUnique) {
+    keys.add(`${UNIQUE_KEY_PREFIX}${cleanUnique}`);
+    keys.add(cleanUnique);
+    keys.add(cleanUnique.toLowerCase());
+    keys.add(cleanUnique.toUpperCase());
+    const normUnique = normalizeSearchToken(cleanUnique);
+    if (normUnique) keys.add(normUnique);
+  }
   values.forEach((v) => {
     const trimmed = (v || '').trim();
     if (!trimmed) return;
@@ -176,15 +202,17 @@ export function adminPostToFirestoreDoc(
     verification_id_no: (post.verificationIdNo || '').trim().slice(0, 128),
     transition_id_no: (post.transitionIdNo || '').trim().slice(0, 128),
     reference_no_alt: (post.refNumber || '').trim().slice(0, 128),
-    search_keys: buildSearchKeys([
-      cleanRef,
-      post.tinOrRef,
-      post.idNumber,
-      post.verificationIdNo,
-      post.transitionIdNo,
-      post.passportNumber,
-      post.id,
-    ]),
+    search_keys: buildSearchKeys(
+      [
+        cleanRef,
+        post.tinOrRef,
+        post.idNumber,
+        post.verificationIdNo,
+        post.transitionIdNo,
+        post.id,
+      ],
+      post.uniqueNumber
+    ),
     author_uid: authorUid,
   };
 
@@ -244,18 +272,20 @@ export function canadaRecordToFirestoreDoc(
     candidate_photo_url: safeCandidatePhoto.slice(0, 200000),
     attached_documents: attached,
     record_date: (rec.createdAt || new Date().toISOString()).slice(0, 64),
-    search_keys: buildSearchKeys([
-      cleanRef,
-      rec.tinOrRef,
-      rec.referenceNo,
-      rec.idNumber,
-      rec.verificationIdNo,
-      rec.transitionIdNo,
-      rec.passportNumber,
-      rec.officialDocNumber,
-      rec.lmiaNumber,
-      rec.id,
-    ]),
+    search_keys: buildSearchKeys(
+      [
+        cleanRef,
+        rec.tinOrRef,
+        rec.referenceNo,
+        rec.idNumber,
+        rec.verificationIdNo,
+        rec.transitionIdNo,
+        rec.officialDocNumber,
+        rec.lmiaNumber,
+        rec.id,
+      ],
+      rec.uniqueNumber
+    ),
     author_uid: authorUid,
   };
 }
@@ -302,6 +332,7 @@ export function firestoreDocToAdminPost(raw: Record<string, any>): AdminPost {
     badges: Array.isArray(raw.badges) ? raw.badges : ['VERIFIED'],
     candidateName: raw.client_name || '',
     passportNumber: raw.passport_number || '',
+    uniqueNumber: extractUniqueNumber(raw),
     nationality: raw.nationality || '',
     dateOfBirth: raw.date_of_birth || '',
     jobTitle: raw.job_title || '',
@@ -353,6 +384,7 @@ export function firestoreDocToCanadaRecord(raw: Record<string, any>): CanadaDocu
     candidateName: raw.client_name || '',
     candidatePhotoUrl: raw.candidate_photo_url || '',
     passportNumber: raw.passport_number || '',
+    uniqueNumber: extractUniqueNumber(raw),
     nationality: raw.nationality || '',
     dateOfBirth: raw.date_of_birth || '',
     jobTitle: raw.job_title || '',
@@ -420,7 +452,7 @@ export async function saveDocumentRecordToFirestore(
     console.warn('Firestore save notice:', msg);
     if (msg.toLowerCase().includes('permission') || err?.code === 'permission-denied') {
       throw new Error(
-        `Permission denied (${auth.currentUser?.email || 'unverified session'}). আপনার অনুমোদিত অ্যাডমিন ইমেইল দিয়ে Verify Admin করুন।`
+        `Permission denied (${auth.currentUser?.email || 'unverified session'}). অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করুন।`
       );
     }
     throw new Error(`Database save failed: ${msg}`);
@@ -497,38 +529,61 @@ export async function queryDocumentsByReferenceAsync(
   const clean = normalizeSearchToken(trimmed);
   const collectionRef = collection(db, DOCUMENTS_COLLECTION);
 
-  try {
-    // 1. Primary exact query requested: where("reference_no", "==", searchInput.trim())
-    const primaryQuery = query(
-      collectionRef,
-      where('reference_no', '==', trimmed),
-      where('is_published', '==', true),
-      limit(10)
-    );
-    const primarySnap = await getDocs(primaryQuery);
-    if (!primarySnap.empty) {
-      return primarySnap.docs.map((d) => d.data());
-    }
+  const isBlockedPassportMatch = (raw: Record<string, any>) => {
+    const passNorm = normalizeSearchToken(raw.passport_number);
+    if (!passNorm || !clean || passNorm !== clean) return false;
+    const allowedExact = [
+      extractUniqueNumber(raw),
+      raw.reference_no,
+      raw.tin_or_ref,
+      raw.id_number,
+      raw.verification_id_no,
+      raw.transition_id_no,
+      raw.reference_no_alt,
+      raw.official_doc_number,
+      raw.lmia_number,
+    ];
+    return !allowedExact.some((f) => normalizeSearchToken(f) === clean);
+  };
 
-    // 2. Fallback exact queries on ID Number / Verification ID / Passport / Normalized Search Keys
-    const candidateQueries = [
-      query(collectionRef, where('id_number', '==', trimmed), where('is_published', '==', true), limit(10)),
-      query(collectionRef, where('verification_id_no', '==', trimmed), where('is_published', '==', true), limit(10)),
-      query(collectionRef, where('passport_number', '==', trimmed), where('is_published', '==', true), limit(10)),
+  try {
+    // 1. Primary exact query on reference_no and normalized search_keys (includes uniqueNumber)
+    const primaryQueries = [
       query(
         collectionRef,
         where('search_keys', 'array-contains', clean || trimmed.toLowerCase()),
         where('is_published', '==', true),
         limit(10)
       ),
+      query(collectionRef, where('reference_no', '==', trimmed), where('is_published', '==', true), limit(10)),
+    ];
+    const primarySnaps = await Promise.all(primaryQueries.map((q) => getDocs(q)));
+    const primaryMap = new Map<string, Record<string, any>>();
+    primarySnaps.forEach((snap) => {
+      snap.docs.forEach((d) => {
+        const data = d.data();
+        if (!primaryMap.has(d.id) && !isBlockedPassportMatch(data)) {
+          primaryMap.set(d.id, data);
+        }
+      });
+    });
+    if (primaryMap.size > 0) {
+      return Array.from(primaryMap.values());
+    }
+
+    // 2. Fallback exact queries on ID Number / Verification ID (NO passport_number)
+    const candidateQueries = [
+      query(collectionRef, where('id_number', '==', trimmed), where('is_published', '==', true), limit(10)),
+      query(collectionRef, where('verification_id_no', '==', trimmed), where('is_published', '==', true), limit(10)),
     ];
 
     const results = await Promise.all(candidateQueries.map((q) => getDocs(q)));
     const mergedMap = new Map<string, Record<string, any>>();
     results.forEach((snap) => {
       snap.docs.forEach((d) => {
-        if (!mergedMap.has(d.id)) {
-          mergedMap.set(d.id, d.data());
+        const data = d.data();
+        if (!mergedMap.has(d.id) && !isBlockedPassportMatch(data)) {
+          mergedMap.set(d.id, data);
         }
       });
     });
@@ -537,7 +592,7 @@ export async function queryDocumentsByReferenceAsync(
       return Array.from(mergedMap.values());
     }
 
-    // 3. Final fallback across recent published documents (case-insensitive / partial match)
+    // 3. Final fallback across recent published documents (case-insensitive / partial match, excluding passport_number)
     const fallbackSnap = await getDocs(
       query(
         collectionRef,
@@ -552,14 +607,15 @@ export async function queryDocumentsByReferenceAsync(
     const matches = fallbackSnap.docs
       .map((d) => d.data())
       .filter((raw) => {
+        if (isBlockedPassportMatch(raw)) return false;
         const fields = [
+          extractUniqueNumber(raw),
           raw.reference_no,
           raw.tin_or_ref,
           raw.id_number,
           raw.verification_id_no,
           raw.transition_id_no,
           raw.reference_no_alt,
-          raw.passport_number,
           raw.official_doc_number,
           raw.lmia_number,
           raw.client_name,

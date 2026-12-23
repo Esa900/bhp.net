@@ -33,7 +33,6 @@ import {
   Maximize2,
   Lock,
   ShieldCheck,
-  Shield,
 } from 'lucide-react';
 import { useAdminData } from '../../context/AdminDataContext';
 import { NewsItem, AdminPost, AttachedDoc, PostCategory } from '../../types';
@@ -52,15 +51,12 @@ import {
   triggerBrowserFileAction,
   inferDocumentType,
   formatFileSize,
-  isCloudUploadSessionReady,
 } from '../../utils/fileUpload';
 
 interface AdminPostsManagerProps {
   subView: 'all' | 'new' | 'categories';
   onSwitchSubView: (view: 'all' | 'new' | 'categories') => void;
   showToast: (msg: string) => void;
-  onVerifyAdmin?: () => Promise<void>;
-  needsAdminVerification?: boolean;
 }
 
 const DEFAULT_CATEGORIES: PostCategory[] = [
@@ -100,8 +96,6 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   subView,
   onSwitchSubView,
   showToast,
-  onVerifyAdmin,
-  needsAdminVerification = false,
 }) => {
   const { news, addNews, updateNews, deleteNews } = useAdminData();
 
@@ -153,6 +147,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
     candidateName: '',
     candidatePhotoUrl: '',
     passportNumber: '',
+    uniqueNumber: '',
     jobTitle: '',
     workLocation: '',
     salaryPackage: '',
@@ -221,6 +216,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
       candidateName: post.candidateName || '',
       candidatePhotoUrl: post.candidatePhotoUrl || '',
       passportNumber: post.passportNumber || '',
+      uniqueNumber: post.uniqueNumber || '',
       jobTitle: post.jobTitle || '',
       workLocation: post.workLocation || '',
       salaryPackage: post.salaryPackage || '',
@@ -248,6 +244,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
       candidateName: '',
       candidatePhotoUrl: '',
       passportNumber: '',
+      uniqueNumber: '',
       jobTitle: '',
       workLocation: '',
       salaryPackage: '',
@@ -270,30 +267,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
   const [isSavingPost, setIsSavingPost] = useState<boolean>(false);
   const [isUploadingFiles, setIsUploadingFiles] = useState<boolean>(false);
   const [formUploadError, setFormUploadError] = useState<string | null>(null);
-  const [isVerifyingInline, setIsVerifyingInline] = useState<boolean>(false);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const shouldOfferVerify = (errMsg?: string | null) =>
-    Boolean(
-      onVerifyAdmin &&
-        (needsAdminVerification ||
-          !isCloudUploadSessionReady() ||
-          (errMsg && /verify admin|permission|auth|প্রবেশাধিকার|সেশন/i.test(errMsg)))
-    );
-
-  const handleInlineVerify = async () => {
-    if (!onVerifyAdmin || isVerifyingInline) return;
-    setIsVerifyingInline(true);
-    try {
-      await onVerifyAdmin();
-      if (isCloudUploadSessionReady()) {
-        setFormUploadError(null);
-        setQuickUploadError(null);
-      }
-    } finally {
-      setIsVerifyingInline(false);
-    }
-  };
 
   const handleOpenQuickAddPdf = (post: AdminPost) => {
     setQuickPostDoc(post);
@@ -725,6 +699,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
       candidateName: formData.candidateName.trim() || undefined,
       candidatePhotoUrl: formData.candidatePhotoUrl?.trim() || undefined,
       passportNumber: formData.passportNumber.trim() || undefined,
+      uniqueNumber: formData.uniqueNumber.trim() || undefined,
       jobTitle: formData.jobTitle.trim() || undefined,
       workLocation: formData.workLocation.trim() || undefined,
       salaryPackage: formData.salaryPackage.trim() || undefined,
@@ -1008,7 +983,7 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
               <p className="text-[11px] text-gray-400">
                 যদি এই পোস্টটি নির্দিষ্ট কোনো ক্লায়েন্ট বা প্রার্থীর ডকুমেন্টের হয়, তবে নিচে তার নাম ও পাসপোর্ট নম্বর দিন (অন্যথায় খালি রাখুন)।
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="text-[11px] font-semibold text-gray-300 block mb-1">Candidate / Client Name (প্রার্থীর নাম)</label>
                   <input
@@ -1027,6 +1002,16 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                     onChange={(e) => setFormData({ ...formData, passportNumber: e.target.value })}
                     placeholder="e.g. A09482103"
                     className="w-full bg-[#101114] border border-[#31353E] focus:border-[#0284c7] rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-amber-300 block mb-1">Unique Number (ইউনিক সার্চ নম্বর)</label>
+                  <input
+                    type="text"
+                    value={formData.uniqueNumber}
+                    onChange={(e) => setFormData({ ...formData, uniqueNumber: e.target.value })}
+                    placeholder="e.g. BHP-784512"
+                    className="w-full bg-[#101114] border border-amber-500/50 focus:border-amber-400 rounded-lg px-3 py-2 text-xs text-white font-mono uppercase focus:outline-none"
                   />
                 </div>
                 <div>
@@ -2266,21 +2251,6 @@ export const AdminPostsManager: React.FC<AdminPostsManagerProps> = ({
                   <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                   <span className="break-words">{quickUploadError}</span>
                 </div>
-                {shouldOfferVerify(quickUploadError) && (
-                  <button
-                    type="button"
-                    onClick={handleInlineVerify}
-                    disabled={isVerifyingInline}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>
-                      {isVerifyingInline
-                        ? 'Verifying...'
-                        : 'Verify Admin Email'}
-                    </span>
-                  </button>
-                )}
               </div>
             )}
 

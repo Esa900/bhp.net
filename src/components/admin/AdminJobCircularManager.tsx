@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Briefcase,
   Plus,
@@ -136,13 +136,16 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
     };
   }, []);
 
-  // When selectedCatIdForReq changes, populate reqForm
-  useEffect(() => {
-    if (!selectedCatIdForReq) return;
-    const cat = categories.find((c) => c.id === selectedCatIdForReq);
+  const loadedCatForReqRef = useRef<string>('');
+  const [reqDirty, setReqDirty] = useState(false);
+
+  // Load requirement into form only when selected category changes or after save/delete/reset
+  const populateReqFormForCategory = (catId: string) => {
+    const allCats = getStoredJobCategories();
+    const cat = allCats.find((c) => c.id === catId);
     if (!cat) return;
 
-    const req = getJobRequirementByCategoryId(selectedCatIdForReq);
+    const req = getJobRequirementByCategoryId(catId);
     if (req) {
       setReqForm({ ...req });
       setReqRequirementsText(req.requirements ? req.requirements.join('\n') : '');
@@ -155,12 +158,12 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
         jobTitle: `${cat.name} Specialist (কর্মী)`,
         vacancy: '25 Posts (২৫ জন)',
         salary: '$3,800 - $4,800 AUD / Month',
-        location: 'BHP Operations Sites & Facilities',
+        location: 'BHP WORLD Operations Sites & Facilities',
         dutyHours: '8 Hours / Day',
         experience: '1-2 Years Experience (বা নতুন/Fresher)',
         ageLimit: '20 to 45 Years',
         education: 'SSC / Equivalent',
-        description: `BHP গ্লোবাল অপারেশনে ${cat.name} পদে কাজের জন্য যোগ্য প্রার্থী আবশ্যক।`,
+        description: `BHP WORLD গ্লোবাল অপারেশনে ${cat.name} পদে কাজের জন্য যোগ্য প্রার্থী আবশ্যক।`,
         status: 'Active',
         deadline: 'Open / Ongoing 2026 Recruitment',
       });
@@ -171,7 +174,17 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
         `Free Company Accommodation (কোম্পানির ফ্রি থাকা)\nFree Food / Meals Provided (ফ্রি খাবার)\nFull Medical & Health Insurance (চিকিৎসা সুবিধা)\nOvertime Allowance & Annual Leave with Ticket`
       );
     }
-  }, [selectedCatIdForReq, categories, requirements]);
+    loadedCatForReqRef.current = catId;
+    setReqDirty(false);
+  };
+
+  useEffect(() => {
+    if (!selectedCatIdForReq) return;
+    if (loadedCatForReqRef.current === selectedCatIdForReq && reqDirty) return;
+    if (loadedCatForReqRef.current !== selectedCatIdForReq) {
+      populateReqFormForCategory(selectedCatIdForReq);
+    }
+  }, [selectedCatIdForReq, categories, reqDirty]);
 
   // ----------------------------------------------------
   // Handlers: Categories
@@ -195,12 +208,30 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
 
   const handleDeleteCategory = (id: string, name: string) => {
     removeJobCategory(id);
+    const remaining = getStoredJobCategories();
+    setCategories(remaining);
+    setRequirements(getStoredJobRequirements());
+    if (selectedCatIdForReq === id) {
+      const nextId = remaining[0]?.id || '';
+      setSelectedCatIdForReq(nextId);
+      loadedCatForReqRef.current = '';
+      setReqDirty(false);
+    }
     showToast(`Category "${name}" removed.`);
   };
 
   const handleResetCategories = () => {
     resetJobCategoriesToDefault();
     resetJobRequirementsToDefault();
+    const cats = getStoredJobCategories();
+    setCategories(cats);
+    setRequirements(getStoredJobRequirements());
+    loadedCatForReqRef.current = '';
+    setReqDirty(false);
+    if (cats.length > 0) {
+      setSelectedCatIdForReq(cats[0].id);
+      populateReqFormForCategory(cats[0].id);
+    }
     showToast('Categories & Requirements reset to defaults.');
   };
 
@@ -246,7 +277,23 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
     };
 
     upsertJobRequirement(updatedReq);
+    setRequirements(getStoredJobRequirements());
+    setReqDirty(false);
     showToast(`Requirements for "${cat.name}" saved! Visitors will now see these details on the website.`);
+  };
+
+  const handleDeleteRequirement = () => {
+    const existing = getJobRequirementByCategoryId(selectedCatIdForReq);
+    if (!existing) {
+      showToast('No saved requirement found for this category.');
+      return;
+    }
+    deleteJobRequirement(existing.id);
+    setRequirements(getStoredJobRequirements());
+    loadedCatForReqRef.current = '';
+    setReqDirty(false);
+    populateReqFormForCategory(selectedCatIdForReq);
+    showToast(`Requirement for "${existing.categoryName}" removed.`);
   };
 
   // ----------------------------------------------------
@@ -449,6 +496,14 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
                               type="text"
                               value={editingCatName}
                               onChange={(e) => setEditingCatName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveEditCategory(cat.id);
+                                } else if (e.key === 'Escape') {
+                                  setEditingCatId(null);
+                                }
+                              }}
                               className="flex-1 bg-[#101113] border border-[#F25C05] rounded px-2 py-1 text-xs text-white"
                               autoFocus
                             />
@@ -572,6 +627,7 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
           {/* Requirement Edit Form */}
           <form
             onSubmit={handleSaveRequirement}
+            onChange={() => setReqDirty(true)}
             className="p-5 sm:p-6 bg-[#1C1E23] rounded-xl border border-[#2D313A] space-y-5"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#2A2E37]">
@@ -773,19 +829,32 @@ export const AdminJobCircularManager: React.FC<AdminJobCircularManagerProps> = (
               </div>
             </div>
 
-            {/* Save Button */}
-            <div className="pt-3 border-t border-[#2A2E37] flex items-center justify-between">
+            {/* Save / Delete Buttons */}
+            <div className="pt-3 border-t border-[#2A2E37] flex flex-wrap items-center justify-between gap-3">
               <span className="text-[11px] text-gray-400">
                 সংরক্ষণ করার সাথে সাথে ওয়েবসাইট লাইভ আপডেট হয়ে যাবে।
               </span>
 
-              <button
-                type="submit"
-                className="px-8 py-3 bg-[#F25C05] hover:bg-[#D94F04] text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg"
-              >
-                <Save className="w-4 h-4" />
-                <span>Save Requirements (সংরক্ষণ করুন)</span>
-              </button>
+              <div className="flex items-center gap-2.5">
+                {getJobRequirementByCategoryId(selectedCatIdForReq) && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteRequirement}
+                    className="px-4 py-3 bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Remove</span>
+                  </button>
+                )}
+
+                <button
+                  type="submit"
+                  className="px-8 py-3 bg-[#F25C05] hover:bg-[#D94F04] text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>Save Requirements (সংরক্ষণ করুন)</span>
+                </button>
+              </div>
             </div>
           </form>
         </div>

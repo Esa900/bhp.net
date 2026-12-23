@@ -29,7 +29,6 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowDown,
-  Shield,
 } from 'lucide-react';
 import { AttachedDoc } from '../../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig, CanadaCategoryType } from '../../types/canada';
@@ -56,7 +55,6 @@ import {
   triggerBrowserFileAction,
   inferDocumentType,
   formatFileSize,
-  isCloudUploadSessionReady,
 } from '../../utils/fileUpload';
 import {
   FullPdfDocumentViewer,
@@ -73,16 +71,12 @@ import {
 
 interface AdminCanadaManagerProps {
   showToast: (msg: string) => void;
-  onVerifyAdmin?: () => Promise<void>;
-  needsAdminVerification?: boolean;
 }
 
 type CanadaTab = 'add-post' | 'all-posts' | 'categories';
 
 export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
   showToast,
-  onVerifyAdmin,
-  needsAdminVerification = false,
 }) => {
   const [activeTab, setActiveTab] = useState<CanadaTab>('all-posts');
 
@@ -127,6 +121,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
     subMenu: string;
     candidateName: string;
     passportNumber: string;
+    uniqueNumber: string;
     nationality: string;
     dateOfBirth: string;
     tinOrRef: string;
@@ -155,6 +150,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
     subMenu: 'Employment Application Document See',
     candidateName: '',
     passportNumber: '',
+    uniqueNumber: '',
     nationality: 'Bangladeshi',
     dateOfBirth: '1993-01-01',
     candidatePhotoUrl: '',
@@ -194,33 +190,9 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
   const [isUploadingFiles, setIsUploadingFiles] = useState<boolean>(false);
   const [formUploadError, setFormUploadError] = useState<string | null>(null);
   const [formSaveError, setFormSaveError] = useState<string | null>(null);
-  const [isVerifyingInline, setIsVerifyingInline] = useState<boolean>(false);
   const quickFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [photoPreviewError, setPhotoPreviewError] = useState<boolean>(false);
-
-  const shouldOfferVerify = (errMsg?: string | null) =>
-    Boolean(
-      onVerifyAdmin &&
-        (needsAdminVerification ||
-          !isCloudUploadSessionReady() ||
-          (errMsg && /verify admin|permission|auth|প্রবেশাধিকার|সেশন/i.test(errMsg)))
-    );
-
-  const handleInlineVerify = async () => {
-    if (!onVerifyAdmin || isVerifyingInline) return;
-    setIsVerifyingInline(true);
-    try {
-      await onVerifyAdmin();
-      if (isCloudUploadSessionReady()) {
-        setFormUploadError(null);
-        setQuickUploadError(null);
-        setFormSaveError(null);
-      }
-    } finally {
-      setIsVerifyingInline(false);
-    }
-  };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
@@ -376,6 +348,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       subMenu: firstCfg.subMenu,
       candidateName: '',
       passportNumber: '',
+      uniqueNumber: '',
       nationality: 'Bangladeshi',
       dateOfBirth: '1993-01-01',
       candidatePhotoUrl: '',
@@ -426,6 +399,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       subMenu: doc.subMenu,
       candidateName: doc.candidateName,
       passportNumber: doc.passportNumber,
+      uniqueNumber: doc.uniqueNumber || '',
       nationality: doc.nationality,
       dateOfBirth: doc.dateOfBirth || '1993-01-01',
       candidatePhotoUrl: doc.candidatePhotoUrl || '',
@@ -480,6 +454,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       ...docForm,
       candidateName,
       passportNumber,
+      uniqueNumber: docForm.uniqueNumber.trim() || undefined,
       tinOrRef: docForm.tinOrRef?.trim() || baseRef,
       referenceNo: docForm.referenceNo?.trim() || baseRef,
       idNumber: docForm.idNumber?.trim() || baseRef,
@@ -629,16 +604,24 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
             editingRecord.tinOrRef ||
             editingDocId;
           let latestDocs: CanadaDocumentRecord[] | null = null;
+          let runningAttached = [...docForm.attachedDocuments];
           for (const nd of newDocs) {
             try {
+              const snapshotAttached = [...runningAttached];
               latestDocs = await addAttachedDocToCanadaAsync({
                 docId: editingDocId,
                 referenceNo: persistRef,
                 candidateName: docForm.candidateName || editingRecord.candidateName,
                 passportNumber: docForm.passportNumber || editingRecord.passportNumber,
-                fullDocument: { ...editingRecord, ...docForm, id: editingDocId },
+                fullDocument: {
+                  ...editingRecord,
+                  ...docForm,
+                  attachedDocuments: snapshotAttached,
+                  id: editingDocId,
+                },
                 doc: nd,
               });
+              runningAttached = upsertAttachedDocInSlot(runningAttached, nd);
             } catch (err: any) {
               console.warn('Auto-persist edit upload error:', err);
               lastError = err?.message || lastError;
@@ -934,6 +917,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
     const matchesSearch =
       doc.candidateName.toLowerCase().includes(docSearchQuery.toLowerCase()) ||
       doc.passportNumber.toLowerCase().includes(docSearchQuery.toLowerCase()) ||
+      (doc.uniqueNumber && doc.uniqueNumber.toLowerCase().includes(docSearchQuery.toLowerCase())) ||
       (doc.tinOrRef && doc.tinOrRef.toLowerCase().includes(docSearchQuery.toLowerCase())) ||
       (doc.idNumber && doc.idNumber.toLowerCase().includes(docSearchQuery.toLowerCase())) ||
       doc.jobTitle.toLowerCase().includes(docSearchQuery.toLowerCase()) ||
@@ -1116,7 +1100,13 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                         {doc.candidateName}
                       </h4>
                       <p className="text-[11px] text-gray-400">
-                        Passport: <strong className="text-gray-200">{doc.passportNumber}</strong> · {doc.nationality}
+                        Passport: <strong className="text-gray-200">{doc.passportNumber}</strong>
+                        {doc.uniqueNumber ? (
+                          <>
+                            {' '}· Unique: <strong className="text-amber-300 font-mono">{doc.uniqueNumber}</strong>
+                          </>
+                        ) : null}{' '}
+                        · {doc.nationality}
                       </p>
                     </div>
 
@@ -1264,7 +1254,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
               Candidate & Identity Information (প্রার্থীর বিবরণ)
             </span>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1">
                   Candidate Full Name (প্রার্থীর নাম)
@@ -1288,6 +1278,19 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                   value={docForm.passportNumber}
                   onChange={(e) => setDocForm({ ...docForm, passportNumber: e.target.value })}
                   className="w-full bg-[#1A1C21] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500 font-mono uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-amber-300 mb-1">
+                  Unique Number (ইউনিক সার্চ নম্বর)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. CA-784512"
+                  value={docForm.uniqueNumber}
+                  onChange={(e) => setDocForm({ ...docForm, uniqueNumber: e.target.value })}
+                  className="w-full bg-[#1A1C21] border border-amber-500/50 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 font-mono uppercase"
                 />
               </div>
 
@@ -1547,9 +1550,6 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
               isUploadingFiles={isUploadingFiles}
               uploadError={formUploadError}
               onClearUploadError={() => setFormUploadError(null)}
-              shouldOfferVerify={shouldOfferVerify(formUploadError)}
-              isVerifyingInline={isVerifyingInline}
-              onInlineVerify={handleInlineVerify}
               onUploadToSlot={handleUploadToSlot}
               onUpdateDocuments={(nextDocs) =>
                 setDocForm((prev) => ({
@@ -1578,21 +1578,6 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {shouldOfferVerify(formSaveError) && (
-                <button
-                  type="button"
-                  onClick={handleInlineVerify}
-                  disabled={isVerifyingInline}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
-                >
-                  <Shield className="w-3.5 h-3.5" />
-                  <span>
-                    {isVerifyingInline
-                      ? 'Verifying...'
-                      : 'Verify Admin Email'}
-                  </span>
-                </button>
-              )}
             </div>
           )}
 
@@ -2125,21 +2110,6 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                   <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                   <span className="break-words">{quickUploadError}</span>
                 </div>
-                {shouldOfferVerify(quickUploadError) && (
-                  <button
-                    type="button"
-                    onClick={handleInlineVerify}
-                    disabled={isVerifyingInline}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>
-                      {isVerifyingInline
-                        ? 'Verifying...'
-                        : 'Verify Admin Email'}
-                    </span>
-                  </button>
-                )}
               </div>
             )}
 

@@ -24,6 +24,7 @@ export interface CanadaDocumentRecord {
   // Candidate Details
   candidateName: string;
   passportNumber: string;
+  uniqueNumber?: string;
   nationality: string;
   dateOfBirth?: string;
   candidatePhotoUrl?: string;

@@ -94,7 +94,7 @@ interface AdminDataContextType {
   isAuthenticated: boolean;
   firebaseAdminUser: User | null;
   loginAdmin: (password: string) => Promise<boolean>;
-  unlockAdminSession: (idToken?: string) => Promise<void>;
+  unlockAdminSession: (idToken?: string, verifiedUser?: User | null) => Promise<void>;
   logoutAdmin: () => void;
   changeAdminPassword: (oldPass: string, newPass: string) => Promise<{ success: boolean; message: string }>;
 
@@ -292,6 +292,7 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [adminRole, setAdminRole] = useState<AdminRole>('Super Admin');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [firebaseAdminUser, setFirebaseAdminUser] = useState<User | null>(() => auth.currentUser);
+  const pendingVerifiedUidRef = React.useRef<string | null>(null);
 
   // Sync app_config & verify existing admin session on boot
   useEffect(() => {
@@ -318,8 +319,13 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const unsub = subscribeAdminAuth(async (user) => {
       if (user && user.emailVerified) {
         try {
-          const adminSnap = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
+          let adminSnap = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
+          if (!adminSnap?.exists() && pendingVerifiedUidRef.current === user.uid) {
+            await ensureAdminLockClaimed(user).catch(() => false);
+            adminSnap = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
+          }
           if (adminSnap && adminSnap.exists()) {
+            pendingVerifiedUidRef.current = user.uid;
             setFirebaseAdminUser(user);
             const idToken = await user.getIdToken().catch(() => '');
             if (idToken) {
@@ -337,10 +343,19 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             setIsAuthenticated(true);
             return;
           }
+          if (pendingVerifiedUidRef.current === user.uid) {
+            setFirebaseAdminUser(user);
+            return;
+          }
         } catch {
           // Non-admin user signed in via Google on public site
+          if (pendingVerifiedUidRef.current === user.uid) {
+            setFirebaseAdminUser(user);
+            return;
+          }
         }
       }
+      pendingVerifiedUidRef.current = null;
       setFirebaseAdminUser(null);
     });
 
@@ -434,7 +449,12 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
-  const unlockAdminSession = async (idToken?: string): Promise<void> => {
+  const unlockAdminSession = async (idToken?: string, verifiedUser?: User | null): Promise<void> => {
+    const activeUser = verifiedUser ?? (auth.currentUser?.emailVerified ? auth.currentUser : null);
+    if (activeUser && activeUser.emailVerified) {
+      pendingVerifiedUidRef.current = activeUser.uid;
+      setFirebaseAdminUser(activeUser);
+    }
     if (idToken) {
       const res = await fetch('/api/admin/firebase-session', {
         method: 'POST',
@@ -463,6 +483,7 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       window.sessionStorage.removeItem(STATIC_ADMIN_SESSION_KEY);
     }
     setAdminSessionToken(null);
+    pendingVerifiedUidRef.current = null;
     setIsAuthenticated(false);
     setFirebaseAdminUser(null);
     signOutFirebaseAdmin().catch(() => {});

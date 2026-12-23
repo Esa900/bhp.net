@@ -109,7 +109,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   const matchedPosts = trimmed
     ? adminPosts.filter((p) => {
         const cleanRef = (p.refNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
-        const cleanPass = (p.passportNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
+        const cleanUniq = (p.uniqueNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
         const cleanCand = (p.candidateName || '').toLowerCase().replace(/[-\s_./#:]/g, '');
         const cleanId = (p.id || '').toLowerCase().replace(/[-\s_./#:]/g, '');
         const cleanVrf = (p.verificationIdNo || '').toLowerCase().replace(/[-\s_./#:]/g, '');
@@ -117,7 +117,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         if (
           cleanRef.includes(cleanTrimmed) ||
           cleanTrimmed.includes(cleanRef) ||
-          cleanPass.includes(cleanTrimmed) ||
+          (cleanUniq && (cleanUniq.includes(cleanTrimmed) || cleanTrimmed.includes(cleanUniq))) ||
           cleanCand.includes(cleanTrimmed) ||
           cleanId.includes(cleanTrimmed) ||
           cleanVrf.includes(cleanTrimmed) ||
@@ -129,12 +129,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
         if (digitsTrimmed && digitsTrimmed.length >= 3) {
           const refDigits = cleanRef.replace(/\D/g, '');
+          const uniqDigits = cleanUniq.replace(/\D/g, '');
           const vrfDigits = cleanVrf.replace(/\D/g, '');
-          const passDigits = cleanPass.replace(/\D/g, '');
           if (
             (refDigits && (refDigits === digitsTrimmed || refDigits.includes(digitsTrimmed) || digitsTrimmed.includes(refDigits))) ||
-            (vrfDigits && (vrfDigits === digitsTrimmed || vrfDigits.includes(digitsTrimmed) || digitsTrimmed.includes(vrfDigits))) ||
-            (passDigits && (passDigits === digitsTrimmed || passDigits.includes(digitsTrimmed)))
+            (uniqDigits && (uniqDigits === digitsTrimmed || uniqDigits.includes(digitsTrimmed) || digitsTrimmed.includes(uniqDigits))) ||
+            (vrfDigits && (vrfDigits === digitsTrimmed || vrfDigits.includes(digitsTrimmed) || digitsTrimmed.includes(vrfDigits)))
           ) {
             return true;
           }
@@ -162,12 +162,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           return false;
         };
         return (
+          matchField(c.uniqueNumber) ||
           matchField(c.tinOrRef) ||
           matchField(c.idNumber) ||
           matchField(c.verificationIdNo) ||
           matchField(c.transitionIdNo) ||
           matchField(c.referenceNo) ||
-          matchField(c.passportNumber) ||
           matchField(c.id) ||
           (Boolean(c.candidateName) && c.candidateName.toLowerCase().includes(trimmed)) ||
           (Boolean(c.mainTitle) && c.mainTitle.toLowerCase().includes(trimmed))

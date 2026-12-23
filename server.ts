@@ -2723,17 +2723,17 @@ async function startServer() {
       return false;
     };
 
-    // Helper to test if a post matches the query
+    // Helper to test if a post matches the query (never by passportNumber)
     const doesPostMatch = (p: any) => {
       const pCand = (p.candidateName || '').toLowerCase();
       const pTitle = (p.title || '').toLowerCase();
       return (
+        matchesClean(p.uniqueNumber) ||
         matchesClean(p.refNumber) ||
         matchesClean(p.tinOrRef) ||
         matchesClean(p.idNumber) ||
         matchesClean(p.verificationIdNo) ||
         matchesClean(p.transitionIdNo) ||
-        matchesClean(p.passportNumber) ||
         matchesClean(p.id) ||
         pCand.includes(queryLower) ||
         matchesClean(pCand) ||
@@ -2742,10 +2742,11 @@ async function startServer() {
       );
     };
 
-    // Helper to test if a Canada doc matches the query
+    // Helper to test if a Canada doc matches the query (never by passportNumber)
     const doesCaMatch = (c: any) => {
       const cCand = (c.candidateName || '').toLowerCase();
       return (
+        matchesClean(c.uniqueNumber) ||
         matchesClean(c.tinOrRef) ||
         matchesClean(c.idNumber) ||
         matchesClean(c.verificationIdNo) ||
@@ -2753,7 +2754,6 @@ async function startServer() {
         matchesClean(c.referenceNo) ||
         matchesClean(c.officialDocNumber) ||
         matchesClean(c.lmiaNumber) ||
-        matchesClean(c.passportNumber) ||
         matchesClean(c.id) ||
         cCand.includes(queryLower) ||
         matchesClean(cCand) ||
@@ -2777,6 +2777,7 @@ async function startServer() {
       const name = (rec.candidateName || '').toLowerCase().replace(/[-\s_./#:]/g, '');
       if (name.length >= 5) matchedNames.add(name);
       [
+        rec.uniqueNumber,
         rec.refNumber,
         rec.tinOrRef,
         rec.referenceNo,
@@ -2798,6 +2799,7 @@ async function startServer() {
       const recName = (rec.candidateName || '').toLowerCase().replace(/[-\s_./#:]/g, '');
       // Check ref key overlap
       const recRefs = [
+        rec.uniqueNumber,
         rec.refNumber,
         rec.tinOrRef,
         rec.referenceNo,

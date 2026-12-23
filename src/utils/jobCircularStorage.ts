@@ -27,6 +27,13 @@ export const JOB_APPLICATIONS_UPDATED_EVENT = 'bhp_job_applications_updated';
 const JOB_CATEGORIES_CONFIG_ID = 'job_categories';
 const JOB_REQUIREMENTS_CONFIG_ID = 'job_requirements';
 
+const LS_CATEGORIES_KEY = 'bhp_job_categories_v1';
+const LS_REQUIREMENTS_KEY = 'bhp_job_requirements_v1';
+const LS_DELETED_CATS_KEY = 'bhp_job_deleted_cat_ids_v1';
+const LS_DELETED_REQS_KEY = 'bhp_job_deleted_req_ids_v1';
+const LS_CATS_INIT_KEY = 'bhp_job_cats_initialized_v1';
+const LS_REQS_INIT_KEY = 'bhp_job_reqs_initialized_v1';
+
 export const DEFAULT_JOB_CATEGORIES: JobCategory[] = [
   { id: 'cat-electrician', name: 'Electrician', order: 1, createdAt: '2026-01-10' },
   { id: 'cat-cleaner', name: 'Cleaner', order: 2, createdAt: '2026-01-10' },
@@ -100,15 +107,99 @@ export const DEFAULT_JOB_REQUIREMENTS: JobRequirement[] = [
   },
 ];
 
-let jobCategoriesCache: JobCategory[] = [...DEFAULT_JOB_CATEGORIES];
-let jobRequirementsCache: JobRequirement[] = [...DEFAULT_JOB_REQUIREMENTS];
+function readJsonLs<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return fallback;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonLs(key: string, value: unknown): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function loadDeletedSet(key: string): Set<string> {
+  const list = readJsonLs<unknown>(key, []);
+  const set = new Set<string>();
+  if (Array.isArray(list)) {
+    list.forEach((id) => {
+      if (typeof id === 'string' && id) set.add(id);
+    });
+  }
+  return set;
+}
+
+function persistDeletedSet(key: string, set: Set<string>): void {
+  writeJsonLs(key, Array.from(set).slice(-500));
+}
+
+const deletedCategoryIds = loadDeletedSet(LS_DELETED_CATS_KEY);
+const deletedRequirementIds = loadDeletedSet(LS_DELETED_REQS_KEY);
+
+function loadInitialCategories(): JobCategory[] {
+  const initialized = readJsonLs<boolean>(LS_CATS_INIT_KEY, false);
+  const stored = readJsonLs<JobCategory[] | null>(LS_CATEGORIES_KEY, null);
+  if (Array.isArray(stored) && (initialized || stored.length > 0)) {
+    return stored.filter((c) => c && c.id && !deletedCategoryIds.has(c.id));
+  }
+  return DEFAULT_JOB_CATEGORIES.filter((c) => !deletedCategoryIds.has(c.id));
+}
+
+function loadInitialRequirements(): JobRequirement[] {
+  const initialized = readJsonLs<boolean>(LS_REQS_INIT_KEY, false);
+  const stored = readJsonLs<JobRequirement[] | null>(LS_REQUIREMENTS_KEY, null);
+  if (Array.isArray(stored) && (initialized || stored.length > 0)) {
+    return stored.filter((r) => r && r.id && !deletedRequirementIds.has(r.id));
+  }
+  return DEFAULT_JOB_REQUIREMENTS.filter((r) => !deletedRequirementIds.has(r.id));
+}
+
+let jobCategoriesCache: JobCategory[] = loadInitialCategories();
+let jobRequirementsCache: JobRequirement[] = loadInitialRequirements();
 let jobApplicationsCache: JobApplication[] = [];
+
+// Mutation epochs prevent 5-second background polling from overwriting in-progress or recent edits/deletes
+let categoriesEpoch = 0;
+let requirementsEpoch = 0;
 
 const broadcastEvent = (eventName: string) => {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(eventName));
   }
 };
+
+function setCategoriesCache(next: JobCategory[], persistLocal = true): void {
+  const filtered = Array.isArray(next)
+    ? next.filter((c) => c && c.id && !deletedCategoryIds.has(c.id))
+    : [];
+  jobCategoriesCache = filtered;
+  if (persistLocal) {
+    writeJsonLs(LS_CATS_INIT_KEY, true);
+    writeJsonLs(LS_CATEGORIES_KEY, filtered);
+  }
+  broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+}
+
+function setRequirementsCache(next: JobRequirement[], persistLocal = true): void {
+  const filtered = Array.isArray(next)
+    ? next.filter((r) => r && r.id && !deletedRequirementIds.has(r.id))
+    : [];
+  jobRequirementsCache = filtered;
+  if (persistLocal) {
+    writeJsonLs(LS_REQS_INIT_KEY, true);
+    writeJsonLs(LS_REQUIREMENTS_KEY, filtered);
+  }
+  broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+}
 
 async function fetchJsonIfAvailable(url: string, init?: RequestInit): Promise<any> {
   try {
@@ -122,6 +213,9 @@ async function fetchJsonIfAvailable(url: string, init?: RequestInit): Promise<an
 }
 
 export const syncJobCircularsFromServer = async (): Promise<void> => {
+  const startCatEpoch = categoriesEpoch;
+  const startReqEpoch = requirementsEpoch;
+
   try {
     const [catRes, reqRes, appRes] = await Promise.all([
       fetchJsonIfAvailable('/api/job-categories'),
@@ -132,36 +226,56 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
       }),
     ]);
 
-    if (catRes?.initialized && Array.isArray(catRes.categories)) {
-      jobCategoriesCache = catRes.categories;
-      broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
-    } else if (Array.isArray(catRes?.categories) && catRes.categories.length > 0) {
-      jobCategoriesCache = catRes.categories;
-      broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
-    } else {
-      const catSnap = await getDoc(doc(db, 'app_config', JOB_CATEGORIES_CONFIG_ID)).catch(() => null);
-      if (catSnap?.exists()) {
-        const data = catSnap.data();
-        if (Array.isArray(data?.payload?.items) && data.payload.items.length > 0) {
-          jobCategoriesCache = data.payload.items;
-          broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
+    // Sync categories ONLY if no local edit/delete happened during fetch
+    if (startCatEpoch === categoriesEpoch) {
+      let incomingCats: JobCategory[] | null = null;
+      if (catRes?.initialized && Array.isArray(catRes.categories)) {
+        incomingCats = catRes.categories;
+      } else if (Array.isArray(catRes?.categories) && catRes.categories.length > 0) {
+        incomingCats = catRes.categories;
+      } else {
+        const catSnap = await getDoc(doc(db, 'app_config', JOB_CATEGORIES_CONFIG_ID)).catch(() => null);
+        if (catSnap?.exists()) {
+          const data = catSnap.data();
+          if (Array.isArray(data?.payload?.items)) {
+            incomingCats = data.payload.items;
+          }
+        }
+      }
+
+      if (incomingCats !== null && startCatEpoch === categoriesEpoch) {
+        const filtered = incomingCats.filter((c) => c && c.id && !deletedCategoryIds.has(c.id));
+        const prevJson = JSON.stringify(jobCategoriesCache);
+        const nextJson = JSON.stringify(filtered);
+        if (prevJson !== nextJson) {
+          setCategoriesCache(filtered, true);
         }
       }
     }
 
-    if (reqRes?.initialized && Array.isArray(reqRes.requirements)) {
-      jobRequirementsCache = reqRes.requirements;
-      broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
-    } else if (Array.isArray(reqRes?.requirements) && reqRes.requirements.length > 0) {
-      jobRequirementsCache = reqRes.requirements;
-      broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
-    } else {
-      const reqSnap = await getDoc(doc(db, 'app_config', JOB_REQUIREMENTS_CONFIG_ID)).catch(() => null);
-      if (reqSnap?.exists()) {
-        const data = reqSnap.data();
-        if (Array.isArray(data?.payload?.items) && data.payload.items.length > 0) {
-          jobRequirementsCache = data.payload.items;
-          broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
+    // Sync requirements ONLY if no local edit/delete happened during fetch
+    if (startReqEpoch === requirementsEpoch) {
+      let incomingReqs: JobRequirement[] | null = null;
+      if (reqRes?.initialized && Array.isArray(reqRes.requirements)) {
+        incomingReqs = reqRes.requirements;
+      } else if (Array.isArray(reqRes?.requirements) && reqRes.requirements.length > 0) {
+        incomingReqs = reqRes.requirements;
+      } else {
+        const reqSnap = await getDoc(doc(db, 'app_config', JOB_REQUIREMENTS_CONFIG_ID)).catch(() => null);
+        if (reqSnap?.exists()) {
+          const data = reqSnap.data();
+          if (Array.isArray(data?.payload?.items)) {
+            incomingReqs = data.payload.items;
+          }
+        }
+      }
+
+      if (incomingReqs !== null && startReqEpoch === requirementsEpoch) {
+        const filtered = incomingReqs.filter((r) => r && r.id && !deletedRequirementIds.has(r.id));
+        const prevJson = JSON.stringify(jobRequirementsCache);
+        const nextJson = JSON.stringify(filtered);
+        if (prevJson !== nextJson) {
+          setRequirementsCache(filtered, true);
         }
       }
     }
@@ -209,48 +323,68 @@ export const syncJobCircularsFromServer = async (): Promise<void> => {
   }
 };
 
-async function persistAppConfigArray(configId: string, items: any[]): Promise<void> {
+async function persistAppConfigArray(configId: string, items: any[]): Promise<{ ok: boolean }> {
   const endpoint =
     configId === JOB_CATEGORIES_CONFIG_ID ? '/api/job-categories' : '/api/job-requirements';
   const body =
     configId === JOB_CATEGORIES_CONFIG_ID ? { categories: items } : { requirements: items };
 
-  await fetch(endpoint, {
-    method: 'POST',
-    credentials: 'include',
-    headers: getAdminHeaders(),
-    body: JSON.stringify(body),
-  }).catch(() => {});
-
-  if (auth.currentUser?.emailVerified) {
-    await ensureAdminLockClaimed(auth.currentUser).catch(() => false);
-    const refDoc = doc(db, 'app_config', configId);
-    const snap = await getDoc(refDoc).catch(() => null);
-    const existing = snap && snap.exists() ? snap.data() : null;
-    await setDoc(refDoc, {
-      configId,
-      payload: { items },
-      isPublicConfig: true,
-      authorUid: existing?.authorUid || auth.currentUser.uid,
-      createdAt: existing?.createdAt || serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    }).catch(() => {});
+  let expressOk = false;
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'include',
+      headers: getAdminHeaders(),
+      body: JSON.stringify(body),
+    });
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    expressOk = res.ok && ct.includes('application/json');
+  } catch {
+    expressOk = false;
   }
+
+  let firestoreOk = false;
+  if (auth.currentUser?.emailVerified) {
+    try {
+      await ensureAdminLockClaimed(auth.currentUser).catch(() => false);
+      const refDoc = doc(db, 'app_config', configId);
+      const snap = await getDoc(refDoc).catch(() => null);
+      const existing = snap && snap.exists() ? snap.data() : null;
+      await setDoc(refDoc, {
+        configId,
+        payload: { items },
+        isPublicConfig: true,
+        authorUid: existing?.authorUid || auth.currentUser.uid,
+        createdAt: existing?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      firestoreOk = true;
+    } catch (err) {
+      console.warn(`Firestore ${configId} save notice:`, err);
+      firestoreOk = false;
+    }
+  }
+
+  return { ok: expressOk || firestoreOk };
 }
 
 export const getStoredJobCategories = (): JobCategory[] => jobCategoriesCache;
 
 export const saveJobCategories = (categories: JobCategory[]): void => {
-  jobCategoriesCache = categories;
-  broadcastEvent(JOB_CATEGORIES_UPDATED_EVENT);
-  persistAppConfigArray(JOB_CATEGORIES_CONFIG_ID, categories).catch(console.error);
+  categoriesEpoch += 1;
+  setCategoriesCache(categories, true);
+  persistAppConfigArray(JOB_CATEGORIES_CONFIG_ID, jobCategoriesCache).catch(console.error);
 };
 
 export const addJobCategory = (name: string): JobCategory => {
   const trimmed = name.trim();
   const slug = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const id = `cat-${slug}-${Date.now().toString().slice(-4)}`;
+  if (deletedCategoryIds.delete(id)) {
+    persistDeletedSet(LS_DELETED_CATS_KEY, deletedCategoryIds);
+  }
   const newCat: JobCategory = {
-    id: `cat-${slug}-${Date.now().toString().slice(-4)}`,
+    id,
     name: trimmed,
     order: jobCategoriesCache.length + 1,
     createdAt: new Date().toISOString().split('T')[0],
@@ -260,25 +394,50 @@ export const addJobCategory = (name: string): JobCategory => {
 };
 
 export const removeJobCategory = (id: string): void => {
+  deletedCategoryIds.add(id);
+  persistDeletedSet(LS_DELETED_CATS_KEY, deletedCategoryIds);
   saveJobCategories(jobCategoriesCache.filter((c) => c.id !== id));
+
+  // Also remove any orphaned requirement tied to this deleted category so it never comes back
+  const orphanedReqs = jobRequirementsCache.filter((r) => r.categoryId === id);
+  if (orphanedReqs.length > 0) {
+    orphanedReqs.forEach((r) => deletedRequirementIds.add(r.id));
+    persistDeletedSet(LS_DELETED_REQS_KEY, deletedRequirementIds);
+    saveJobRequirements(jobRequirementsCache.filter((r) => r.categoryId !== id));
+  }
 };
 
 export const updateJobCategory = (id: string, newName: string): void => {
+  const trimmed = newName.trim();
   saveJobCategories(
-    jobCategoriesCache.map((c) => (c.id === id ? { ...c, name: newName.trim() } : c))
+    jobCategoriesCache.map((c) => (c.id === id ? { ...c, name: trimmed } : c))
   );
+
+  // Keep matching requirement's categoryName synchronized across the site
+  const hasMatchingReq = jobRequirementsCache.some((r) => r.categoryId === id);
+  if (hasMatchingReq) {
+    saveJobRequirements(
+      jobRequirementsCache.map((r) =>
+        r.categoryId === id
+          ? { ...r, categoryName: trimmed, updatedAt: new Date().toISOString().split('T')[0] }
+          : r
+      )
+    );
+  }
 };
 
 export const resetJobCategoriesToDefault = (): void => {
+  deletedCategoryIds.clear();
+  persistDeletedSet(LS_DELETED_CATS_KEY, deletedCategoryIds);
   saveJobCategories(DEFAULT_JOB_CATEGORIES);
 };
 
 export const getStoredJobRequirements = (): JobRequirement[] => jobRequirementsCache;
 
 export const saveJobRequirements = (requirements: JobRequirement[]): void => {
-  jobRequirementsCache = requirements;
-  broadcastEvent(JOB_REQUIREMENTS_UPDATED_EVENT);
-  persistAppConfigArray(JOB_REQUIREMENTS_CONFIG_ID, requirements).catch(console.error);
+  requirementsEpoch += 1;
+  setRequirementsCache(requirements, true);
+  persistAppConfigArray(JOB_REQUIREMENTS_CONFIG_ID, jobRequirementsCache).catch(console.error);
 };
 
 export const getJobRequirementByCategoryId = (categoryId: string): JobRequirement | null => {
@@ -295,6 +454,9 @@ export const getJobRequirementByCategoryId = (categoryId: string): JobRequiremen
 };
 
 export const upsertJobRequirement = (req: JobRequirement): void => {
+  if (req.id && deletedRequirementIds.delete(req.id)) {
+    persistDeletedSet(LS_DELETED_REQS_KEY, deletedRequirementIds);
+  }
   const idx = jobRequirementsCache.findIndex(
     (r) => r.id === req.id || r.categoryId === req.categoryId
   );
@@ -307,10 +469,14 @@ export const upsertJobRequirement = (req: JobRequirement): void => {
 };
 
 export const deleteJobRequirement = (id: string): void => {
+  deletedRequirementIds.add(id);
+  persistDeletedSet(LS_DELETED_REQS_KEY, deletedRequirementIds);
   saveJobRequirements(jobRequirementsCache.filter((r) => r.id !== id));
 };
 
 export const resetJobRequirementsToDefault = (): void => {
+  deletedRequirementIds.clear();
+  persistDeletedSet(LS_DELETED_REQS_KEY, deletedRequirementIds);
   saveJobRequirements(DEFAULT_JOB_REQUIREMENTS);
 };
 

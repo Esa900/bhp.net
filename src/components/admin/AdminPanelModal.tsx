@@ -142,7 +142,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
     try {
       const user = await signInAdminWithGoogle();
       const idToken = await user.getIdToken().catch(() => '');
-      await unlockAdminSession(idToken);
+      await unlockAdminSession(idToken, user);
       showToast(`Admin session verified (${user.email || 'Admin'}).`);
     } catch (err: any) {
       const code = err?.code || '';
@@ -167,7 +167,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
     try {
       const user = await releaseAndSwitchAdminGoogleAccount();
       const idToken = await user.getIdToken().catch(() => '');
-      await unlockAdminSession(idToken);
+      await unlockAdminSession(idToken, user);
       showToast(`Switched Admin email to ${user.email || 'selected account'}.`);
     } catch (err: any) {
       const code = err?.code || '';
@@ -635,20 +635,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
 
             {/* 3. AUSTRALIA MODULE */}
             {activeTab === 'australia' && (
-              <AdminAustraliaManager
-                showToast={showToast}
-                onVerifyAdmin={handleVerifyAdminSession}
-                needsAdminVerification={!isCloudSynced}
-              />
+              <AdminAustraliaManager showToast={showToast} />
             )}
 
             {/* 4. CANADA MODULE */}
             {activeTab === 'canada' && (
-              <AdminCanadaManager
-                showToast={showToast}
-                onVerifyAdmin={handleVerifyAdminSession}
-                needsAdminVerification={!isCloudSynced}
-              />
+              <AdminCanadaManager showToast={showToast} />
             )}
 
             {/* 5. SETTINGS & SEO MODULE */}

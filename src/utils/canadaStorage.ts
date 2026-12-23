@@ -408,7 +408,7 @@ export async function upsertCanadaDocumentAsync(
       throw firestoreResult.error;
     }
     throw new UploadAuthRequiredError(
-      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় সেভ করুন।'
+      'সার্ভার বা ডেটাবেস সেশন ভেরিফাই করা নেই। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় সেভ করুন।'
     );
   }
 
@@ -522,7 +522,7 @@ export async function addAttachedDocToCanadaAsync(params: {
   }
   throw new UploadAuthRequiredError(
     expressResult.payload?.error ||
-      'PDF সংযুক্ত করা যায়নি। নিচের Verify Admin বাটনে ক্লিক করে যাচাই করে পুনরায় চেষ্টা করুন।'
+      'PDF সংযুক্ত করা যায়নি। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
   );
 }
 
@@ -568,7 +568,7 @@ export async function deleteAllCanadaDocumentsAsync(): Promise<void> {
   }
   if (!expressRes.ok && !fsDeleted) {
     throw new Error(
-      'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+      'ডিলিট করা যায়নি। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
     );
   }
   if (Array.isArray(expressRes.payload?.deletedIds)) {
@@ -618,7 +618,7 @@ export async function deleteCanadaDocumentAsync(id: string): Promise<CanadaDocum
   if (!expressRes.ok && !fsDeleted) {
     knownDeletedCanadaIds.delete(id);
     throw new Error(
-      'ডিলিট করা যায়নি। অনুগ্রহ করে উপরের Verify Admin বাটনে ক্লিক করে পুনরায় চেষ্টা করুন।'
+      'ডিলিট করা যায়নি। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
     );
   }
 
@@ -678,6 +678,7 @@ function matchesCanadaRecord(d: CanadaDocumentRecord, clean: string, rawQuery: s
   };
 
   return (
+    matchesField(d.uniqueNumber) ||
     matchesField(d.tinOrRef) ||
     matchesField(d.idNumber) ||
     matchesField(d.verificationIdNo) ||
@@ -685,7 +686,6 @@ function matchesCanadaRecord(d: CanadaDocumentRecord, clean: string, rawQuery: s
     matchesField(d.referenceNo) ||
     matchesField(d.officialDocNumber) ||
     matchesField(d.lmiaNumber) ||
-    matchesField(d.passportNumber) ||
     matchesField(d.id) ||
     Boolean(d.candidateName && d.candidateName.toLowerCase().includes(rawQuery.toLowerCase()))
   );
