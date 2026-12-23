@@ -124,12 +124,38 @@ if (typeof window !== 'undefined') {
   testConnection().catch(() => {});
 }
 
+export async function checkIsAdminInFirestore(
+  user: User | null = auth.currentUser,
+  forceServer = true
+): Promise<boolean> {
+  if (!user || !user.emailVerified) return false;
+  const adminRef = doc(db, 'admins', user.uid);
+  try {
+    const snap = forceServer ? await getDocFromServer(adminRef) : await getDoc(adminRef);
+    return snap.exists();
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code === 'unavailable' || code === 'failed-precondition') {
+      const cached = await getDoc(adminRef).catch(() => null);
+      return Boolean(cached && cached.exists());
+    }
+    return false;
+  }
+}
+
 export async function ensureAdminLockClaimed(user: User | null = auth.currentUser): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
   try {
     const adminRef = doc(db, 'admins', user.uid);
-    const adminSnap = await getDoc(adminRef).catch(() => null);
-    if (adminSnap && adminSnap.exists()) {
+    let alreadyAdmin = await checkIsAdminInFirestore(user, true);
+    if (alreadyAdmin) {
+      return true;
+    }
+
+    // Refresh ID token once in case email_verified claim or auth state is stale
+    await user.getIdToken(true).catch(() => '');
+    alreadyAdmin = await checkIsAdminInFirestore(user, true);
+    if (alreadyAdmin) {
       return true;
     }
 
@@ -162,9 +188,10 @@ export async function signInAdminWithGoogle(): Promise<User> {
   }
   const claimed = await ensureAdminLockClaimed(result.user);
   if (!claimed) {
+    const email = result.user.email || 'selected account';
     await signOut(auth).catch(() => {});
     throw new Error(
-      'Another Google account currently holds the Admin cloud lock. Sign in once with that previous account and click "Switch Email", or share your new admin email.'
+      `"${email}" অ্যাকাউন্টটি ক্লাউড অ্যাডমিন লকের মালিক নয় (অন্য একটি Gmail অ্যাকাউন্টে লক চালু আছে)। আগের সেই Gmail দিয়ে সাইন-ইন করে উপরের "Switch Email" বাটন থেকে ইমেইল পরিবর্তন করুন।`
     );
   }
   return result.user;
@@ -173,13 +200,16 @@ export async function signInAdminWithGoogle(): Promise<User> {
 export async function releaseAndSwitchAdminGoogleAccount(): Promise<User> {
   const current = auth.currentUser;
   if (current) {
-    try {
-      const batch = writeBatch(db);
-      batch.delete(doc(db, 'admins', current.uid));
-      batch.delete(doc(db, 'system_locks', 'primary_admin'));
-      await batch.commit();
-    } catch (err) {
-      console.warn('Admin lock release notice:', err);
+    const holdsLock = await checkIsAdminInFirestore(current, true);
+    if (holdsLock) {
+      try {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'admins', current.uid));
+        batch.delete(doc(db, 'system_locks', 'primary_admin'));
+        await batch.commit();
+      } catch (err) {
+        console.warn('Admin lock release notice:', err);
+      }
     }
     await signOut(auth).catch(() => {});
   }

@@ -317,7 +317,7 @@ async function uploadToFirestoreBlob(
   const claimed = await ensureAdminLockClaimed(user).catch(() => false);
   if (!claimed) {
     throw new UploadAuthRequiredError(
-      'বর্তমান গুগল অ্যাকাউন্টটি অ্যাডমিন হিসেবে যাচাইকৃত নয়। অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করে পুনরায় চেষ্টা করুন।'
+      `"${user.email || 'unknown'}" অ্যাকাউন্টটি এই মুহূর্তে ক্লাউড অ্যাডমিন লকের মালিক নয় (অন্য একটি Gmail অ্যাকাউন্টে লক আছে)। আগের সেই Gmail দিয়ে সাইন-ইন করে উপরের "Switch Email" বাটন থেকে ইমেইল পরিবর্তন করুন।`
     );
   }
 
@@ -338,7 +338,7 @@ async function uploadToFirestoreBlob(
 
   const blobId = `blob_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const metaRef = doc(db, DOCUMENT_BLOBS_COLLECTION, blobId);
-  await setDoc(metaRef, {
+  const metaPayload = {
     id: blobId,
     fileName: (fileName || 'document.pdf').slice(0, 300),
     contentType: (contentType || 'application/pdf').slice(0, 120),
@@ -348,7 +348,19 @@ async function uploadToFirestoreBlob(
     isPublicBlob: true,
     authorUid: user.uid,
     createdAt: serverTimestamp(),
-  });
+  };
+
+  try {
+    await setDoc(metaRef, metaPayload);
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (code === 'permission-denied' || code === 'unauthenticated') {
+      await user.getIdToken(true).catch(() => '');
+      await setDoc(metaRef, metaPayload);
+    } else {
+      throw err;
+    }
+  }
 
   // Upload chunks in small parallel groups after parent Master Gate exists
   const CONCURRENCY = 4;

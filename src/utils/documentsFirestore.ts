@@ -5,6 +5,7 @@ import {
   getDocFromServer,
   getDocs,
   setDoc,
+  updateDoc,
   deleteDoc,
   query,
   where,
@@ -16,6 +17,7 @@ import {
 import {
   auth,
   db,
+  checkIsAdminInFirestore,
   ensureAdminLockClaimed,
 } from '../firebase';
 import { AdminPost, AttachedDoc } from '../types';
@@ -23,6 +25,68 @@ import { CanadaDocumentRecord } from '../types/canada';
 import { normalizeSlotNumber, sortAttachedDocsBySlot } from './attachedDocSorting';
 
 export const DOCUMENTS_COLLECTION = 'documents';
+export const ADMIN_LOCK_LOST_EVENT = 'bhp_admin_lock_lost';
+
+const ALLOWED_UPDATE_FIELDS = new Set<string>([
+  'country', 'reference_no', 'client_name', 'file_name', 'file_url',
+  'is_published', 'status', 'title', 'category', 'category_type',
+  'sub_menu', 'tin_or_ref', 'id_number', 'verification_id_no',
+  'transition_id_no', 'reference_no_alt', 'passport_number',
+  'official_doc_number', 'lmia_number', 'nationality', 'date_of_birth',
+  'job_title', 'employer_name', 'work_location', 'salary_package',
+  'working_hours', 'visa_subclass', 'issue_date', 'expiry_date',
+  'notes', 'candidate_photo_url', 'image_url', 'gallery_images',
+  'attached_documents', 'badges', 'read_time', 'author',
+  'record_date', 'search_keys', 'updated_at',
+]);
+
+function validateDocumentPayload(payload: FirestoreDocumentPayload): string | null {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(payload.id)) {
+    return `Invalid document ID (${payload.id}).`;
+  }
+  if (!['australia', 'canada', 'general'].includes(payload.country)) {
+    return `Invalid country value (${payload.country}).`;
+  }
+  if (!payload.reference_no || payload.reference_no.length > 128) {
+    return 'Reference number must be 1–128 characters.';
+  }
+  if (!payload.status || payload.status.length > 64) {
+    return 'Status must be 1–64 characters.';
+  }
+  if (payload.file_url.length > 200000) {
+    return 'Primary file URL exceeds 200,000 characters.';
+  }
+  if (payload.image_url && payload.image_url.length > 200000) {
+    return 'Image URL exceeds 200,000 characters.';
+  }
+  if (payload.candidate_photo_url && payload.candidate_photo_url.length > 200000) {
+    return 'Candidate photo exceeds 200,000 characters.';
+  }
+  if (!Array.isArray(payload.attached_documents) || payload.attached_documents.length > 50) {
+    return 'Attached documents list exceeds limit (50).';
+  }
+  if (!Array.isArray(payload.search_keys) || payload.search_keys.length > 30) {
+    return 'Search keys list exceeds limit (30).';
+  }
+  return null;
+}
+
+function buildUpdatePayload(payload: FirestoreDocumentPayload): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(payload)) {
+    if (ALLOWED_UPDATE_FIELDS.has(key) && val !== undefined) {
+      clean[key] = val;
+    }
+  }
+  clean.updated_at = serverTimestamp();
+  return clean;
+}
+
+function notifyAdminLockLost() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ADMIN_LOCK_LOST_EVENT));
+  }
+}
 
 export interface FirestoreDocumentPayload {
   id: string;
@@ -410,8 +474,66 @@ async function getAuthenticatedAdminUidIfReady(): Promise<string | null> {
   if (!auth.currentUser || !auth.currentUser.emailVerified) {
     return null;
   }
-  await ensureAdminLockClaimed(auth.currentUser).catch(() => false);
+  const claimed = await ensureAdminLockClaimed(auth.currentUser).catch(() => false);
+  if (!claimed) {
+    notifyAdminLockLost();
+    throw new Error(
+      `অ্যাডমিন লক মিলেনি (${auth.currentUser.email || 'unknown'})। এই Gmail অ্যাকাউন্টটি বর্তমান ক্লাউড অ্যাডমিন লকের মালিক নয়—অন্য একটি Gmail অ্যাকাউন্টে লক আছে। আগের সেই Gmail দিয়ে সাইন-ইন করে উপরের "Switch Email" বাটন থেকে ইমেইল পরিবর্তন করুন।`
+    );
+  }
   return auth.currentUser.uid;
+}
+
+async function performDocumentWrite(
+  docRef: ReturnType<typeof doc>,
+  payload: FirestoreDocumentPayload,
+  uid: string
+): Promise<void> {
+  let existingSnap = null;
+  let readFailedPermission = false;
+  try {
+    existingSnap = await getDocFromServer(docRef);
+  } catch (readErr: any) {
+    const readCode = String(readErr?.code || '');
+    if (readCode === 'unavailable' || readCode === 'failed-precondition') {
+      existingSnap = await getDoc(docRef).catch(() => null);
+    } else if (readCode === 'permission-denied' || readCode === 'unauthenticated') {
+      readFailedPermission = true;
+      throw readErr;
+    } else {
+      throw readErr;
+    }
+  }
+
+  if (existingSnap && existingSnap.exists()) {
+    // Use updateDoc so immutable fields (id, author_uid, created_at) and any untouched legacy keys stay intact
+    const updateData = buildUpdatePayload(payload);
+    await updateDoc(docRef, updateData);
+    return;
+  }
+
+  if (!readFailedPermission) {
+    const createData: Record<string, unknown> = {
+      ...payload,
+      author_uid: uid,
+      created_at: serverTimestamp(),
+      updated_at: serverTimestamp(),
+    };
+    try {
+      await setDoc(docRef, createData);
+    } catch (createErr: any) {
+      const code = String(createErr?.code || '');
+      // If doc actually existed remotely (e.g. stale cache miss on unavailable), fall back to updateDoc
+      if (code === 'permission-denied') {
+        const verifySnap = await getDocFromServer(docRef).catch(() => null);
+        if (verifySnap && verifySnap.exists()) {
+          await updateDoc(docRef, buildUpdatePayload(payload));
+          return;
+        }
+      }
+      throw createErr;
+    }
+  }
 }
 
 export async function saveDocumentRecordToFirestore(
@@ -422,37 +544,45 @@ export async function saveDocumentRecordToFirestore(
     return null;
   }
   const payload = stripUndefinedValues(payloadBuilder(uid)) as FirestoreDocumentPayload;
+  const validationErr = validateDocumentPayload(payload);
+  if (validationErr) {
+    throw new Error(`Invalid post data: ${validationErr}`);
+  }
   const docRef = doc(db, DOCUMENTS_COLLECTION, payload.id);
 
   try {
-    let existingSnap = null;
     try {
-      existingSnap = await getDocFromServer(docRef);
-    } catch (readErr: any) {
-      const readCode = String(readErr?.code || '');
-      if (readCode === 'unavailable' || readCode === 'failed-precondition') {
-        existingSnap = await getDoc(docRef).catch(() => null);
+      await performDocumentWrite(docRef, payload, uid);
+    } catch (firstErr: any) {
+      const firstCode = String(firstErr?.code || '');
+      const firstMsg = String(firstErr?.message || '').toLowerCase();
+      if (
+        (firstCode === 'permission-denied' || firstCode === 'unauthenticated' || firstMsg.includes('permission')) &&
+        auth.currentUser
+      ) {
+        // Force-refresh ID token once and retry to overcome stale email_verified / session tokens
+        await auth.currentUser.getIdToken(true).catch(() => '');
+        await performDocumentWrite(docRef, payload, uid);
       } else {
-        throw readErr;
+        throw firstErr;
       }
     }
-    const existingData = existingSnap && existingSnap.exists() ? existingSnap.data() : null;
-
-    const writeData: Record<string, unknown> = {
-      ...payload,
-      author_uid: existingData?.author_uid || uid,
-      created_at: existingData?.created_at || serverTimestamp(),
-      updated_at: serverTimestamp(),
-    };
-
-    await setDoc(docRef, writeData);
     return payload;
   } catch (err: any) {
     const msg = err?.message || String(err);
-    console.warn('Firestore save notice:', msg);
-    if (msg.toLowerCase().includes('permission') || err?.code === 'permission-denied') {
+    const code = String(err?.code || '');
+    console.warn('Firestore save notice:', code, msg);
+    if (msg.toLowerCase().includes('permission') || code === 'permission-denied' || code === 'unauthenticated') {
+      const currentEmail = auth.currentUser?.email || 'unverified session';
+      const stillAdmin = auth.currentUser ? await checkIsAdminInFirestore(auth.currentUser, true) : false;
+      if (!stillAdmin) {
+        notifyAdminLockLost();
+        throw new Error(
+          `অ্যাডমিন লক নেই (${currentEmail})। অন্য একটি Gmail অ্যাকাউন্টে ক্লাউড অ্যাডমিন লক চালু আছে—আগের সেই Gmail দিয়ে সাইন-ইন করে উপরের "Switch Email" বাটনে ক্লিক করুন।`
+        );
+      }
       throw new Error(
-        `Permission denied (${auth.currentUser?.email || 'unverified session'}). অ্যাডমিন প্যানেলের উপরের Verify Admin বাটন থেকে একবার যাচাই করুন।`
+        `Permission denied (${currentEmail}, code: ${code || 'permission-denied'}). ডকুমেন্টটি সেভ করতে Firestore রুল অনুমতি দেয়নি—পোস্টের ছবি/ফাইল বা ডেটা যাচাই করে আবার চেষ্টা করুন (${msg}).`
       );
     }
     throw new Error(`Database save failed: ${msg}`);

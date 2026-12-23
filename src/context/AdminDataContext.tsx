@@ -4,10 +4,12 @@ import { User } from 'firebase/auth';
 import {
   auth,
   db,
+  checkIsAdminInFirestore,
   signOutFirebaseAdmin,
   subscribeAdminAuth,
   ensureAdminLockClaimed,
 } from '../firebase';
+import { ADMIN_LOCK_LOST_EVENT } from '../utils/documentsFirestore';
 import { getAdminHeaders, setAdminSessionToken } from '../utils/authStorage';
 import { hashPasswordClient, verifyPasswordClient } from '../utils/clientCrypto';
 import { CommodityItem, NewsItem, ReportItem, EventItem, StockMarketData } from '../types';
@@ -291,7 +293,7 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const [adminRole, setAdminRole] = useState<AdminRole>('Super Admin');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [firebaseAdminUser, setFirebaseAdminUser] = useState<User | null>(() => auth.currentUser);
+  const [firebaseAdminUser, setFirebaseAdminUser] = useState<User | null>(null);
   const pendingVerifiedUidRef = React.useRef<string | null>(null);
 
   // Sync app_config & verify existing admin session on boot
@@ -316,15 +318,20 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       });
 
+    const handleLockLost = () => {
+      pendingVerifiedUidRef.current = null;
+      setFirebaseAdminUser(null);
+    };
+    window.addEventListener(ADMIN_LOCK_LOST_EVENT, handleLockLost);
+
     const unsub = subscribeAdminAuth(async (user) => {
       if (user && user.emailVerified) {
         try {
-          let adminSnap = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
-          if (!adminSnap?.exists() && pendingVerifiedUidRef.current === user.uid) {
-            await ensureAdminLockClaimed(user).catch(() => false);
-            adminSnap = await getDoc(doc(db, 'admins', user.uid)).catch(() => null);
+          let isActualAdmin = await checkIsAdminInFirestore(user, true);
+          if (!isActualAdmin && pendingVerifiedUidRef.current === user.uid) {
+            isActualAdmin = await ensureAdminLockClaimed(user).catch(() => false);
           }
-          if (adminSnap && adminSnap.exists()) {
+          if (isActualAdmin) {
             pendingVerifiedUidRef.current = user.uid;
             setFirebaseAdminUser(user);
             const idToken = await user.getIdToken().catch(() => '');
@@ -343,16 +350,8 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             setIsAuthenticated(true);
             return;
           }
-          if (pendingVerifiedUidRef.current === user.uid) {
-            setFirebaseAdminUser(user);
-            return;
-          }
         } catch {
-          // Non-admin user signed in via Google on public site
-          if (pendingVerifiedUidRef.current === user.uid) {
-            setFirebaseAdminUser(user);
-            return;
-          }
+          // Non-admin or lock not owned by this account
         }
       }
       pendingVerifiedUidRef.current = null;
@@ -404,7 +403,10 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     })();
 
-    return () => unsub();
+    return () => {
+      unsub();
+      window.removeEventListener(ADMIN_LOCK_LOST_EVENT, handleLockLost);
+    };
   }, []);
 
   const loginAdmin = async (password: string): Promise<boolean> => {
@@ -452,8 +454,14 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const unlockAdminSession = async (idToken?: string, verifiedUser?: User | null): Promise<void> => {
     const activeUser = verifiedUser ?? (auth.currentUser?.emailVerified ? auth.currentUser : null);
     if (activeUser && activeUser.emailVerified) {
-      pendingVerifiedUidRef.current = activeUser.uid;
-      setFirebaseAdminUser(activeUser);
+      const holdsLock = await checkIsAdminInFirestore(activeUser, true);
+      if (holdsLock) {
+        pendingVerifiedUidRef.current = activeUser.uid;
+        setFirebaseAdminUser(activeUser);
+      } else {
+        pendingVerifiedUidRef.current = null;
+        setFirebaseAdminUser(null);
+      }
     }
     if (idToken) {
       const res = await fetch('/api/admin/firebase-session', {
