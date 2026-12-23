@@ -605,23 +605,50 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
             editingDocId;
           let latestDocs: CanadaDocumentRecord[] | null = null;
           let runningAttached = [...docForm.attachedDocuments];
+          let currentDocId = editingDocId;
+          let currentRecord = editingRecord;
+          const matchCandidateName = (docForm.candidateName || editingRecord.candidateName || '').trim();
+          const matchPassport = (docForm.passportNumber || editingRecord.passportNumber || '').trim();
           for (const nd of newDocs) {
             try {
               const snapshotAttached = [...runningAttached];
               latestDocs = await addAttachedDocToCanadaAsync({
-                docId: editingDocId,
+                docId: currentDocId,
                 referenceNo: persistRef,
-                candidateName: docForm.candidateName || editingRecord.candidateName,
-                passportNumber: docForm.passportNumber || editingRecord.passportNumber,
+                candidateName: matchCandidateName,
+                passportNumber: matchPassport,
                 fullDocument: {
-                  ...editingRecord,
+                  ...currentRecord,
                   ...docForm,
                   attachedDocuments: snapshotAttached,
-                  id: editingDocId,
+                  id: currentDocId,
                 },
                 doc: nd,
               });
               runningAttached = upsertAttachedDocInSlot(runningAttached, nd);
+              if (latestDocs && !latestDocs.some((d) => d.id === currentDocId)) {
+                const migrated =
+                  latestDocs.find(
+                    (d) =>
+                      (d.tinOrRef === persistRef || d.referenceNo === persistRef || d.idNumber === persistRef) &&
+                      (d.candidateName || '').trim() === matchCandidateName
+                  ) ||
+                  latestDocs.find(
+                    (d) =>
+                      Boolean(matchPassport) &&
+                      (d.passportNumber || '').trim() === matchPassport &&
+                      (d.candidateName || '').trim() === matchCandidateName
+                  ) ||
+                  latestDocs.find(
+                    (d) =>
+                      d.tinOrRef === persistRef || d.referenceNo === persistRef || d.idNumber === persistRef
+                  );
+                if (migrated) {
+                  currentDocId = migrated.id;
+                  currentRecord = migrated;
+                  setEditingDocId(migrated.id);
+                }
+              }
             } catch (err: any) {
               console.warn('Auto-persist edit upload error:', err);
               lastError = err?.message || lastError;
@@ -774,6 +801,8 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
     try {
       let latestServerDocs: CanadaDocumentRecord[] | null = null;
       const total = quickSelectedFiles.length;
+      let currentQuickDocId = quickPdfDoc.id;
+      let currentQuickDoc = quickPdfDoc;
 
       for (let i = 0; i < total; i++) {
         const f = quickSelectedFiles[i];
@@ -814,15 +843,36 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
         };
 
         latestServerDocs = await addAttachedDocToCanadaAsync({
-          docId: quickPdfDoc.id,
+          docId: currentQuickDocId,
           referenceNo: targetRef,
-          candidateName: quickPdfDoc.candidateName,
-          passportNumber: quickPdfDoc.passportNumber,
-          fullDocument: quickPdfDoc,
+          candidateName: currentQuickDoc.candidateName,
+          passportNumber: currentQuickDoc.passportNumber,
+          fullDocument: currentQuickDoc,
           doc: newDoc,
         });
         if (latestServerDocs) {
           setDocuments(latestServerDocs);
+          const matched =
+            latestServerDocs.find((d) => d.id === currentQuickDocId) ||
+            latestServerDocs.find(
+              (d) =>
+                (d.tinOrRef === targetRef || d.referenceNo === targetRef || d.idNumber === targetRef) &&
+                d.candidateName === currentQuickDoc.candidateName
+            ) ||
+            latestServerDocs.find(
+              (d) =>
+                Boolean(currentQuickDoc.passportNumber) &&
+                d.passportNumber === currentQuickDoc.passportNumber &&
+                d.candidateName === currentQuickDoc.candidateName
+            ) ||
+            latestServerDocs.find(
+              (d) => d.tinOrRef === targetRef || d.referenceNo === targetRef || d.idNumber === targetRef
+            );
+          if (matched) {
+            currentQuickDocId = matched.id;
+            currentQuickDoc = matched;
+            setQuickPdfDoc(matched);
+          }
         }
       }
 

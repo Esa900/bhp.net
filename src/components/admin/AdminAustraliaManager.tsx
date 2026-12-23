@@ -357,6 +357,9 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
         return Math.min(10, quickSlotNumber + fileIdx);
       };
 
+      let currentQuickPostId = quickPdfPost.id;
+      let currentQuickPost = quickPdfPost;
+
       for (let i = 0; i < total; i++) {
         const f = quickSelectedFiles[i];
         setQuickUploadStatus(`Uploading ${i + 1} of ${total}: ${f.name}...`);
@@ -397,15 +400,37 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
         };
 
         latestServerPosts = await addAttachedDocToPostAsync({
-          postId: quickPdfPost.id,
+          postId: currentQuickPostId,
           refNumber: targetRef,
-          candidateName: quickPdfPost.candidateName,
-          passportNumber: quickPdfPost.passportNumber,
-          fullPost: quickPdfPost,
+          candidateName: currentQuickPost.candidateName,
+          passportNumber: currentQuickPost.passportNumber,
+          fullPost: currentQuickPost,
           doc: newDoc,
         });
         if (latestServerPosts) {
           setPosts(latestServerPosts);
+          const matched =
+            latestServerPosts.find((p) => p.id === currentQuickPostId) ||
+            latestServerPosts.find(
+              (p) =>
+                (p.refNumber === targetRef || p.tinOrRef === targetRef || p.idNumber === targetRef) &&
+                p.candidateName === currentQuickPost.candidateName
+            ) ||
+            latestServerPosts.find(
+              (p) =>
+                Boolean(currentQuickPost.passportNumber) &&
+                p.passportNumber === currentQuickPost.passportNumber &&
+                p.candidateName === currentQuickPost.candidateName
+            ) ||
+            latestServerPosts.find(
+              (p) =>
+                p.refNumber === targetRef || p.tinOrRef === targetRef || p.idNumber === targetRef
+            );
+          if (matched) {
+            currentQuickPostId = matched.id;
+            currentQuickPost = matched;
+            setQuickPdfPost(matched);
+          }
         }
       }
 
@@ -794,24 +819,51 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
             editingPostId;
           let latestPosts: AdminPost[] | null = null;
           let runningAttached = [...postForm.attachedDocuments];
+          let currentPostId = editingPostId;
+          let currentRecord = editingRecord;
+          const matchCandidateName = (postForm.candidateName || editingRecord.candidateName || '').trim();
+          const matchPassport = (postForm.passportNumber || editingRecord.passportNumber || '').trim();
           for (const nd of newDocs) {
             try {
               const snapshotAttached = [...runningAttached];
               latestPosts = await addAttachedDocToPostAsync({
-                postId: editingPostId,
+                postId: currentPostId,
                 refNumber: persistRef,
-                candidateName: postForm.candidateName || editingRecord.candidateName,
-                passportNumber: postForm.passportNumber || editingRecord.passportNumber,
+                candidateName: matchCandidateName,
+                passportNumber: matchPassport,
                 fullPost: {
-                  ...editingRecord,
+                  ...currentRecord,
                   ...postForm,
                   attachedDocuments: snapshotAttached,
                   refNumber: persistRef,
-                  id: editingPostId,
+                  id: currentPostId,
                 },
                 doc: nd,
               });
               runningAttached = upsertAttachedDocInSlot(runningAttached, nd);
+              if (latestPosts && !latestPosts.some((p) => p.id === currentPostId)) {
+                const migrated =
+                  latestPosts.find(
+                    (p) =>
+                      (p.refNumber === persistRef || p.tinOrRef === persistRef || p.idNumber === persistRef) &&
+                      (p.candidateName || '').trim() === matchCandidateName
+                  ) ||
+                  latestPosts.find(
+                    (p) =>
+                      Boolean(matchPassport) &&
+                      (p.passportNumber || '').trim() === matchPassport &&
+                      (p.candidateName || '').trim() === matchCandidateName
+                  ) ||
+                  latestPosts.find(
+                    (p) =>
+                      p.refNumber === persistRef || p.tinOrRef === persistRef || p.idNumber === persistRef
+                  );
+                if (migrated) {
+                  currentPostId = migrated.id;
+                  currentRecord = migrated;
+                  setEditingPostId(migrated.id);
+                }
+              }
             } catch (err: any) {
               console.warn('Auto-persist Australia edit upload error:', err);
               lastError = err?.message || lastError;

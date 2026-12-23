@@ -516,6 +516,15 @@ export async function uploadDataUrlDocument(
   // For images: keep compact compressed data:image/jpeg;base64,... if Storage isn't available
   // so photos NEVER fail across devices with ephemeral /uploads/... URLs
   if (docType === 'image') {
+    // Already compact JPEG data URL: avoid pointless canvas re-encode that mutates unchanged photo fields on every save
+    if (
+      !forceCloudBlob &&
+      dataUrl.startsWith('data:image/jpeg;base64,') &&
+      dataUrl.length <= FIRESTORE_INLINE_IMAGE_MAX_CHARS
+    ) {
+      return dataUrl;
+    }
+
     const compactImage = await compressDataUrlImage(dataUrl);
     const { bytes, mimeType } = dataUrlToUint8Array(compactImage);
 

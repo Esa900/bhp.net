@@ -606,54 +606,76 @@ async function performDocumentWrite(
           });
         }
 
-        // 3. Cross-owner fallback if deployed rules require incoming/existing author_uid == request.auth.uid
-        if (existingData.author_uid && existingData.author_uid !== uid) {
-          try {
-            await updateDoc(docRef, { ...diffData, author_uid: uid });
-            return { savedPayload: payload };
-          } catch {
-            // Try safe create-under-new-ID then delete old doc (rollback new doc if delete fails)
-            const prefix = payload.country === 'canada' ? 'ca-doc' : 'post-au';
-            const newId = sanitizeFirestoreDocId(
-              `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-            );
-            const migratedPayload: FirestoreDocumentPayload = {
-              ...payload,
-              id: newId,
-              author_uid: uid,
-              search_keys: Array.from(
-                new Set([
-                  ...payload.search_keys.filter((k) => k !== payload.id),
-                  newId,
-                  newId.toLowerCase(),
-                ])
-              ).slice(0, 30),
-            };
-            const newDocRef = doc(db, DOCUMENTS_COLLECTION, newId);
-            try {
-              await setDoc(newDocRef, {
-                ...migratedPayload,
-                created_at: serverTimestamp(),
-                updated_at: serverTimestamp(),
-              });
-              try {
-                await deleteDoc(docRef);
-                return { savedPayload: migratedPayload, migratedFromId: payload.id };
-              } catch {
-                // Roll back newly created doc so no duplicate is ever left behind
-                await deleteDoc(newDocRef).catch(() => {});
-              }
-            } catch {
-              // Fall through to detailed error below
-            }
-          }
+      // 3. Cross-owner author_uid update attempt if owner differs
+      if (existingData.author_uid && existingData.author_uid !== uid) {
+        try {
+          await updateDoc(docRef, { ...diffData, author_uid: uid });
+          return { savedPayload: payload };
+        } catch {
+          // Continue to safe create-then-delete fallback below
         }
+      }
 
+      // 4. Safe atomic-style replacement: create new doc (allow create is verified working) then delete old doc.
+      // Only runs when the user is confirmed admin and updateDoc itself is blocked by live rules.
+      const stillAdminBeforeReplace = auth.currentUser
+        ? await checkIsAdminInFirestore(auth.currentUser, true)
+        : false;
+      if (stillAdminBeforeReplace) {
+        const prefix = payload.country === 'canada' ? 'ca-doc' : 'post-au';
+        const newId = sanitizeFirestoreDocId(
+          `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+        );
+        const migratedPayload: FirestoreDocumentPayload = {
+          ...payload,
+          id: newId,
+          author_uid: uid,
+          search_keys: Array.from(
+            new Set([
+              ...payload.search_keys.filter((k) => k !== payload.id),
+              newId,
+              newId.toLowerCase(),
+            ])
+          ).slice(0, 30),
+        };
+        const newDocRef = doc(db, DOCUMENTS_COLLECTION, newId);
+        let createdNew = false;
+        let createFallbackErr = '';
+        let deleteFallbackErr = '';
+        try {
+          await setDoc(newDocRef, {
+            ...migratedPayload,
+            created_at: serverTimestamp(),
+            updated_at: serverTimestamp(),
+          });
+          createdNew = true;
+          try {
+            await deleteDoc(docRef);
+            return { savedPayload: migratedPayload, migratedFromId: payload.id };
+          } catch (delErr: any) {
+            deleteFallbackErr = String(delErr?.code || delErr?.message || 'delete-failed');
+            // Roll back newly created doc immediately so zero duplicates remain
+            await deleteDoc(newDocRef).catch(() => {});
+          }
+        } catch (newErr: any) {
+          createFallbackErr = String(newErr?.code || newErr?.message || 'create-failed');
+        }
         throw Object.assign(fullErr, {
           __diagOp: lastOp,
           __diagExisting: existingData,
-          __diagChanged: lastChangedKeys,
+          __diagChanged: [
+            ...lastChangedKeys,
+            ...(createFallbackErr ? [`replaceCreate:${createFallbackErr}`] : []),
+            ...(createdNew && deleteFallbackErr ? [`replaceDelete:${deleteFallbackErr}`] : []),
+          ],
         });
+      }
+
+      throw Object.assign(fullErr, {
+        __diagOp: lastOp,
+        __diagExisting: existingData,
+        __diagChanged: lastChangedKeys,
+      });
       }
     }
   }
