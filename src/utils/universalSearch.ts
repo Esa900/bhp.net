@@ -39,8 +39,12 @@ export function searchUniversalDocument(rawQuery: string): UniversalSearchResult
   const deletedPostIds = getKnownDeletedPostIds();
   const deletedCanadaIds = getKnownDeletedCanadaIds();
 
-  const adminPosts = getStoredAdminPosts().filter((p) => p && (!p.id || !deletedPostIds.has(p.id)));
-  const canadaDocs = getStoredCanadaDocuments().filter((c) => c && (!c.id || !deletedCanadaIds.has(c.id)));
+  const adminPosts = getStoredAdminPosts().filter(
+    (p) => p && (!p.id || !deletedPostIds.has(p.id)) && p.status !== 'Archived' && p.status !== 'Draft'
+  );
+  const canadaDocs = getStoredCanadaDocuments().filter(
+    (c) => c && (!c.id || !deletedCanadaIds.has(c.id)) && c.status !== 'Archived'
+  );
 
   const matchedPosts = adminPosts.filter(
     (p) =>

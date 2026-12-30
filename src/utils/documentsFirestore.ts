@@ -234,7 +234,7 @@ export function adminPostToFirestoreDoc(
     client_name: cleanClientName.slice(0, 300),
     file_name: fileName.slice(0, 300),
     file_url: fileUrl.slice(0, 200000),
-    is_published: post.status !== 'Draft',
+    is_published: post.status !== 'Draft' && post.status !== 'Archived',
     status: (post.status || 'Published').slice(0, 64),
     title: (post.title || '').slice(0, 400),
     category: (post.category || '').slice(0, 300),
@@ -309,7 +309,7 @@ export function canadaRecordToFirestoreDoc(
     client_name: cleanClientName.slice(0, 300),
     file_name: fileName.slice(0, 300),
     file_url: fileUrl.slice(0, 200000),
-    is_published: true,
+    is_published: rec.status !== 'Archived',
     status: (rec.status || 'Verified').slice(0, 64),
     title: (rec.mainTitle || 'Canada Work Permit Documents').slice(0, 400),
     category: (rec.mainTitle || 'Canada Work Permit Documents').slice(0, 300),
@@ -387,7 +387,14 @@ export function firestoreDocToAdminPost(raw: Record<string, any>): AdminPost {
     category: raw.category || 'Australia Work Permit Documents',
     author: raw.author || 'BHP Operations',
     date: raw.record_date || raw.issue_date || new Date().toISOString().split('T')[0],
-    status: raw.status === 'Draft' ? 'Draft' : 'Published',
+    status:
+      raw.status === 'Archived'
+        ? 'Archived'
+        : raw.status === 'Draft'
+        ? 'Draft'
+        : raw.is_published === false
+        ? 'Archived'
+        : 'Published',
     imageUrl: raw.image_url || raw.candidate_photo_url || '',
     candidatePhotoUrl: raw.candidate_photo_url || '',
     galleryImages: Array.isArray(raw.gallery_images) ? raw.gallery_images : [],
@@ -431,9 +438,12 @@ export function firestoreDocToCanadaRecord(raw: Record<string, any>): CanadaDocu
     });
   }
 
-  const allowedStatus = ['Approved', 'Pending', 'Verified', 'Under Review'].includes(raw.status)
-    ? raw.status
-    : 'Verified';
+  const allowedStatus =
+    raw.status === 'Archived' || raw.is_published === false
+      ? 'Archived'
+      : ['Approved', 'Pending', 'Verified', 'Under Review'].includes(raw.status)
+      ? raw.status
+      : 'Verified';
 
   return {
     id: raw.id,

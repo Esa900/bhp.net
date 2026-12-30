@@ -35,7 +35,8 @@ export interface CanadaDocumentRecord {
   workLocation: string;
   hourlyWageOrSalary?: string;
   workingHours?: string;
-  status: 'Approved' | 'Pending' | 'Verified' | 'Under Review';
+  status: 'Approved' | 'Pending' | 'Verified' | 'Under Review' | 'Archived';
+  archivedFromStatus?: 'Approved' | 'Pending' | 'Verified' | 'Under Review';
 
   // Dates & Official IDs
   issueDate: string;

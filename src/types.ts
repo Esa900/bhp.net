@@ -76,7 +76,7 @@ export interface AdminPost {
   category: string;
   author: string;
   date: string;
-  status: 'Published' | 'Draft';
+  status: 'Published' | 'Draft' | 'Archived';
   imageUrl: string; // Primary featured image
   galleryImages: string[]; // All uploaded pictures
   attachedDocuments: AttachedDoc[]; // PDF & Document upload option

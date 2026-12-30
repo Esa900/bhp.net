@@ -46,8 +46,10 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({ article, onClose }) 
       const allPosts = getStoredAdminPosts();
       const found = allPosts.find(
         (p) =>
-          p.id === article.id ||
-          (p.title && article.title && p.title.trim().toLowerCase() === article.title.trim().toLowerCase())
+          p.status !== 'Archived' &&
+          p.status !== 'Draft' &&
+          (p.id === article.id ||
+            (p.title && article.title && p.title.trim().toLowerCase() === article.title.trim().toLowerCase()))
       );
       setMatchingPost(found || null);
     } catch {

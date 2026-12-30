@@ -677,7 +677,7 @@ export function searchCanadaDocument(
   const clean = queryStr.trim().toLowerCase().replace(/[-\s_./#:]/g, '');
   if (!clean) return null;
 
-  const docs = canadaMemoryCache;
+  const docs = canadaMemoryCache.filter((d) => d && d.status !== 'Archived');
   if (categoryType) {
     const catDocs = docs.filter((d) => d.categoryType === categoryType);
     for (const d of catDocs) {

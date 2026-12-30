@@ -29,6 +29,9 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowDown,
+  Archive,
+  ArchiveRestore,
+  Loader2,
 } from 'lucide-react';
 import { AttachedDoc } from '../../types';
 import { CanadaDocumentRecord, CanadaMenuItemConfig, CanadaCategoryType } from '../../types/canada';
@@ -73,7 +76,7 @@ interface AdminCanadaManagerProps {
   showToast: (msg: string) => void;
 }
 
-type CanadaTab = 'add-post' | 'all-posts' | 'categories';
+type CanadaTab = 'add-post' | 'all-posts' | 'archived' | 'categories';
 
 export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
   showToast,
@@ -112,6 +115,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
   const [docSearchQuery, setDocSearchQuery] = useState('');
   const [selectedCatFilter, setSelectedCatFilter] = useState<string>('ALL');
   const [selectedDocForView, setSelectedDocForView] = useState<CanadaDocumentRecord | null>(null);
+  const [archivingDocId, setArchivingDocId] = useState<string | null>(null);
 
   // Form State for Add / Edit Canada Post
   const [editingDocId, setEditingDocId] = useState<string | null>(null);
@@ -134,7 +138,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
     workLocation: string;
     hourlyWageOrSalary: string;
     workingHours: string;
-    status: 'Approved' | 'Pending' | 'Verified' | 'Under Review';
+    status: 'Approved' | 'Pending' | 'Verified' | 'Under Review' | 'Archived';
     issueDate: string;
     expiryDate: string;
     officialDocNumber: string;
@@ -508,6 +512,39 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       showToast(`Canada post for "${name}" deleted.`);
     } catch (err: any) {
       showToast(`Failed to delete post: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
+  const handleToggleArchiveDoc = async (doc: CanadaDocumentRecord) => {
+    const isCurrentlyArchived = doc.status === 'Archived';
+    const nextRecord: CanadaDocumentRecord = isCurrentlyArchived
+      ? {
+          ...doc,
+          status: doc.archivedFromStatus || 'Verified',
+          archivedFromStatus: undefined,
+        }
+      : {
+          ...doc,
+          status: 'Archived',
+          archivedFromStatus:
+            doc.status === 'Archived' ? doc.archivedFromStatus || 'Verified' : doc.status,
+        };
+    const label = doc.candidateName || doc.tinOrRef || doc.referenceNo || doc.id;
+    setArchivingDocId(doc.id);
+    try {
+      const synced = await upsertCanadaDocumentAsync(nextRecord);
+      setDocuments(synced);
+      showToast(
+        isCurrentlyArchived
+          ? `Canada post for "${label}" restored & published!`
+          : `Canada post for "${label}" archived (হাইড করা হয়েছে)।`
+      );
+    } catch (err: any) {
+      showToast(
+        `Failed to ${isCurrentlyArchived ? 'restore' : 'archive'} post: ${err?.message || 'Unknown error'}`
+      );
+    } finally {
+      setArchivingDocId(null);
     }
   };
 
@@ -962,8 +999,13 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
     showToast('Canada menu categories reset to default.');
   };
 
+  // Active vs Archived split
+  const activeDocuments = documents.filter((d) => d.status !== 'Archived');
+  const archivedDocuments = documents.filter((d) => d.status === 'Archived');
+  const currentDocPool = activeTab === 'archived' ? archivedDocuments : activeDocuments;
+
   // Filtered lists
-  const filteredDocuments = documents.filter((doc) => {
+  const filteredDocuments = currentDocPool.filter((doc) => {
     const matchesSearch =
       doc.candidateName.toLowerCase().includes(docSearchQuery.toLowerCase()) ||
       doc.passportNumber.toLowerCase().includes(docSearchQuery.toLowerCase()) ||
@@ -1008,8 +1050,8 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
           </div>
         </div>
 
-        {/* 3 Main Tabs Buttons */}
-        <div className="flex items-center gap-2 bg-[#131417] p-1.5 rounded-xl border border-[#2B2E37] shrink-0">
+        {/* Main Tabs Buttons */}
+        <div className="flex items-center gap-2 bg-[#131417] p-1.5 rounded-xl border border-[#2B2E37] shrink-0 flex-wrap">
           <button
             type="button"
             onClick={() => setActiveTab('all-posts')}
@@ -1020,7 +1062,20 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>All Post ({documents.length})</span>
+            <span>All Post ({activeDocuments.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('archived')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeTab === 'archived'
+                ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
+                : 'text-gray-400 hover:text-amber-300 hover:bg-[#1E2026]'
+            }`}
+          >
+            <Archive className="w-3.5 h-3.5" />
+            <span>Archived ({archivedDocuments.length})</span>
           </button>
 
           <button
@@ -1052,10 +1107,19 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
       </div>
 
       {/* ------------------------------------------------------- */}
-      {/* 1. ALL POSTS TAB */}
+      {/* 1. ALL POSTS / ARCHIVED TAB */}
       {/* ------------------------------------------------------- */}
-      {activeTab === 'all-posts' && (
+      {(activeTab === 'all-posts' || activeTab === 'archived') && (
         <div className="space-y-4">
+          {activeTab === 'archived' && (
+            <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 text-xs text-amber-200">
+              <Archive className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                আর্কাইভ করা পোস্টগুলো ওয়েবসাইটে ক্লায়েন্টরা দেখতে বা সার্চ করতে পারবে না। প্রয়োজন হলে যেকোনো সময়{' '}
+                <strong className="text-emerald-300">Restore &amp; Post</strong> বাটনে ক্লিক করে আবার লাইভ করতে পারবেন।
+              </p>
+            </div>
+          )}
           {/* Controls Bar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#1C1E23] p-4 rounded-xl border border-[#2B2F38]">
             <div className="relative flex-1">
@@ -1076,7 +1140,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                 onChange={(e) => setSelectedCatFilter(e.target.value)}
                 className="bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500 max-w-[200px] truncate"
               >
-                <option value="ALL">All Categories ({documents.length})</option>
+                <option value="ALL">All Categories ({currentDocPool.length})</option>
                 {menuConfigs.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.mainTitle}
@@ -1084,16 +1148,18 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                 ))}
               </select>
 
-              <button
-                type="button"
-                onClick={handleOpenAddPost}
-                className="px-3.5 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Post</span>
-              </button>
+              {activeTab === 'all-posts' && (
+                <button
+                  type="button"
+                  onClick={handleOpenAddPost}
+                  className="px-3.5 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Post</span>
+                </button>
+              )}
 
-              {documents.length > 0 && (
+              {activeTab === 'all-posts' && activeDocuments.length > 0 && (
                 <button
                   type="button"
                   onClick={handleDeleteAllCanadaPosts}
@@ -1110,23 +1176,42 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
           {/* Posts List */}
           {filteredDocuments.length === 0 ? (
             <div className="p-12 text-center bg-[#17191E] rounded-xl border border-[#26282E] text-gray-400 space-y-3">
-              <FileText className="w-10 h-10 mx-auto text-gray-500" />
-              <p className="text-sm font-semibold text-gray-300">No Canada posts found.</p>
-              <button
-                type="button"
-                onClick={handleOpenAddPost}
-                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Create First Canada Post</span>
-              </button>
+              {activeTab === 'archived' ? (
+                <>
+                  <Archive className="w-10 h-10 mx-auto text-amber-500/60" />
+                  <p className="text-sm font-semibold text-gray-300">No archived Canada posts.</p>
+                  <p className="text-xs text-gray-500">
+                    কোনো পোস্ট আর্কাইভ করা নেই। All Post থেকে যেকোনো পোস্টের Archive বাটনে ক্লিক করে এখানে রাখতে পারবেন।
+                  </p>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-10 h-10 mx-auto text-gray-500" />
+                  <p className="text-sm font-semibold text-gray-300">No Canada posts found.</p>
+                  <button
+                    type="button"
+                    onClick={handleOpenAddPost}
+                    className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Create First Canada Post</span>
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredDocuments.map((doc) => (
+              {filteredDocuments.map((doc) => {
+                const isArchived = doc.status === 'Archived';
+                const isBusy = archivingDocId === doc.id;
+                return (
                 <div
                   key={doc.id}
-                  className="bg-[#1C1E23] border border-[#2B2F38] hover:border-red-500/50 rounded-xl p-5 space-y-3.5 transition-all shadow-sm flex flex-col justify-between"
+                  className={`border rounded-xl p-5 space-y-3.5 transition-all shadow-sm flex flex-col justify-between ${
+                    isArchived
+                      ? 'bg-[#18191E] border-amber-500/30 hover:border-amber-400/60'
+                      : 'bg-[#1C1E23] border-[#2B2F38] hover:border-red-500/50'
+                  }`}
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -1135,12 +1220,15 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                         {doc.tinOrRef || doc.idNumber || doc.referenceNo || doc.officialDocNumber || 'DOC-CA'}
                       </span>
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
                           doc.status === 'Verified' || doc.status === 'Approved'
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                            : doc.status === 'Archived'
+                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                            : 'bg-slate-500/20 text-slate-300 border border-slate-500/30'
                         }`}
                       >
+                        {doc.status === 'Archived' && <Archive className="w-2.5 h-2.5" />}
                         {doc.status}
                       </span>
                     </div>
@@ -1219,6 +1307,32 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={isBusy}
+                        onClick={() => handleToggleArchiveDoc(doc)}
+                        className={
+                          isArchived
+                            ? 'px-2 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 hover:text-emerald-200 border border-emerald-500/35 rounded-lg text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1 disabled:opacity-50'
+                            : 'p-1.5 text-amber-400 hover:text-amber-300 hover:bg-amber-950/60 rounded-lg transition-colors cursor-pointer disabled:opacity-50'
+                        }
+                        title={
+                          isArchived
+                            ? 'Restore & Publish Post (আবার পাবলিশ করুন)'
+                            : 'Archive / Hide Post (আর্কাইভ করুন)'
+                        }
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : isArchived ? (
+                          <>
+                            <ArchiveRestore className="w-3.5 h-3.5" />
+                            <span>Restore &amp; Post</span>
+                          </>
+                        ) : (
+                          <Archive className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleDeletePost(doc.id, doc.candidateName)}
                         className="p-1.5 text-red-400 hover:text-red-300 hover:bg-red-950/60 rounded-lg transition-colors cursor-pointer"
                         title="Delete Post"
@@ -1228,7 +1342,8 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1293,6 +1408,7 @@ export const AdminCanadaManager: React.FC<AdminCanadaManagerProps> = ({
                 <option value="Approved">Approved (অনুমোদিত)</option>
                 <option value="Pending">Pending (অপেক্ষমান)</option>
                 <option value="Under Review">Under Review (পর্যালোচনাধীন)</option>
+                <option value="Archived">Archived (হাইড / আর্কাইভ)</option>
               </select>
             </div>
           </div>

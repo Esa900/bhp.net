@@ -2700,8 +2700,12 @@ async function startServer() {
     const cleanQuery = rawQuery.toLowerCase().replace(/[-\s_./#:]/g, '');
     const queryLower = rawQuery.toLowerCase();
 
-    const posts = filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, []), deleted.posts);
-    const canadaDocs = filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, []), deleted.canada);
+    const posts = filterOutDeleted(readJsonFile<any[]>(POSTS_FILE, []), deleted.posts).filter(
+      (p) => p && p.status !== 'Archived' && p.status !== 'Draft'
+    );
+    const canadaDocs = filterOutDeleted(readJsonFile<any[]>(CANADA_DOCS_FILE, []), deleted.canada).filter(
+      (c) => c && c.status !== 'Archived'
+    );
 
     const digitsQuery = cleanQuery.replace(/\D/g, '');
 

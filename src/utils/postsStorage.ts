@@ -569,7 +569,9 @@ export const findAdminPostByQuery = (
   postsPool?: AdminPost[]
 ): AdminPost | null => {
   if (!rawQuery || !rawQuery.trim()) return null;
-  const allPosts = postsPool || postsMemoryCache;
+  const allPosts = (postsPool || postsMemoryCache).filter(
+    (p) => p && p.status !== 'Archived' && p.status !== 'Draft'
+  );
   const queryTrimmed = rawQuery.trim().toLowerCase();
   const cleanQuery = queryTrimmed.replace(/[-\s_./#:]/g, '');
   if (!cleanQuery) return null;

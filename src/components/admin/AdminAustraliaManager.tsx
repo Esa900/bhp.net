@@ -25,6 +25,9 @@ import {
   Hash,
   ArrowLeft,
   Briefcase,
+  Archive,
+  ArchiveRestore,
+  Loader2,
 } from 'lucide-react';
 import { DocumentMenuItem } from '../../data/menuNavigationItems';
 import { DocumentType } from '../../types/portal';
@@ -71,7 +74,7 @@ interface AdminAustraliaManagerProps {
   showToast: (msg: string) => void;
 }
 
-type AustraliaTab = 'add-post' | 'all-posts' | 'categories';
+type AustraliaTab = 'add-post' | 'all-posts' | 'archived' | 'categories';
 
 export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
   showToast,
@@ -116,6 +119,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
   const [postSearchQuery, setPostSearchQuery] = useState('');
   const [selectedCatFilter, setSelectedCatFilter] = useState('ALL');
   const [selectedPostForView, setSelectedPostForView] = useState<AdminPost | null>(null);
+  const [archivingPostId, setArchivingPostId] = useState<string | null>(null);
 
   // Form State for Add / Edit Post
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
@@ -124,7 +128,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     refNumber: string;
     category: string;
     author: string;
-    status: 'Published' | 'Draft';
+    status: 'Published' | 'Draft' | 'Archived';
     content: string;
     imageUrl: string;
     galleryImages: string[];
@@ -725,6 +729,31 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     }
   };
 
+  const handleToggleArchivePost = async (post: AdminPost) => {
+    const isCurrentlyArchived = post.status === 'Archived';
+    const nextStatus: AdminPost['status'] = isCurrentlyArchived ? 'Published' : 'Archived';
+    const label = post.candidateName || post.title || post.refNumber;
+    setArchivingPostId(post.id);
+    try {
+      const synced = await upsertStoredAdminPostAsync({
+        ...post,
+        status: nextStatus,
+      });
+      setPosts(synced);
+      showToast(
+        isCurrentlyArchived
+          ? `Australia post for "${label}" restored & published!`
+          : `Australia post for "${label}" archived (হাইড করা হয়েছে)।`
+      );
+    } catch (err: any) {
+      showToast(
+        `Failed to ${isCurrentlyArchived ? 'restore' : 'archive'} post: ${err?.message || 'Unknown error'}`
+      );
+    } finally {
+      setArchivingPostId(null);
+    }
+  };
+
   const handleDeleteAllAustraliaPosts = async () => {
     if (
       window.confirm(
@@ -1051,8 +1080,13 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
     showToast('Australia menu categories reset to default.');
   };
 
+  // Active vs Archived split
+  const activePosts = posts.filter((p) => p.status !== 'Archived');
+  const archivedPosts = posts.filter((p) => p.status === 'Archived');
+  const currentListPool = activeTab === 'archived' ? archivedPosts : activePosts;
+
   // Filtered lists
-  const filteredPosts = posts.filter((p) => {
+  const filteredPosts = currentListPool.filter((p) => {
     const q = postSearchQuery.toLowerCase();
     const matchesSearch =
       !q ||
@@ -1103,8 +1137,8 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
           </div>
         </div>
 
-        {/* 3 Main Tabs Buttons */}
-        <div className="flex items-center gap-2 bg-[#131417] p-1.5 rounded-xl border border-[#2B2E37] shrink-0">
+        {/* Main Tabs Buttons */}
+        <div className="flex items-center gap-2 bg-[#131417] p-1.5 rounded-xl border border-[#2B2E37] shrink-0 flex-wrap">
           <button
             type="button"
             onClick={() => setActiveTab('all-posts')}
@@ -1115,7 +1149,20 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>All Post ({posts.length})</span>
+            <span>All Post ({activePosts.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('archived')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeTab === 'archived'
+                ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
+                : 'text-gray-400 hover:text-amber-300 hover:bg-[#1E2026]'
+            }`}
+          >
+            <Archive className="w-3.5 h-3.5" />
+            <span>Archived ({archivedPosts.length})</span>
           </button>
 
           <button
@@ -1147,10 +1194,19 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
       </div>
 
       {/* ------------------------------------------------------- */}
-      {/* 1. ALL POSTS TAB */}
+      {/* 1. ALL POSTS / ARCHIVED TAB */}
       {/* ------------------------------------------------------- */}
-      {activeTab === 'all-posts' && (
+      {(activeTab === 'all-posts' || activeTab === 'archived') && (
         <div className="space-y-4">
+          {activeTab === 'archived' && (
+            <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 text-xs text-amber-200">
+              <Archive className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                আর্কাইভ করা পোস্টগুলো ওয়েবসাইটে ক্লায়েন্টরা দেখতে বা সার্চ করতে পারবে না। প্রয়োজন হলে যেকোনো সময়{' '}
+                <strong className="text-emerald-300">Restore &amp; Post</strong> বাটনে ক্লিক করে আবার লাইভ করতে পারবেন।
+              </p>
+            </div>
+          )}
           {/* Controls Bar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#1C1E23] p-4 rounded-xl border border-[#2B2F38]">
             <div className="relative flex-1">
@@ -1171,7 +1227,7 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                 onChange={(e) => setSelectedCatFilter(e.target.value)}
                 className="bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 max-w-[200px] truncate"
               >
-                <option value="ALL">All Categories ({posts.length})</option>
+                <option value="ALL">All Categories ({currentListPool.length})</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.mainTitle}>
                     {c.mainTitle}
@@ -1179,16 +1235,18 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                 ))}
               </select>
 
-              <button
-                type="button"
-                onClick={handleOpenAddPost}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Post</span>
-              </button>
+              {activeTab === 'all-posts' && (
+                <button
+                  type="button"
+                  onClick={handleOpenAddPost}
+                  className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Post</span>
+                </button>
+              )}
 
-              {posts.length > 0 && (
+              {activeTab === 'all-posts' && activePosts.length > 0 && (
                 <button
                   type="button"
                   onClick={handleDeleteAllAustraliaPosts}
@@ -1205,23 +1263,42 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
           {/* Posts List */}
           {filteredPosts.length === 0 ? (
             <div className="p-12 text-center bg-[#17191E] rounded-xl border border-[#26282E] text-gray-400 space-y-3">
-              <FileText className="w-10 h-10 mx-auto text-gray-500" />
-              <p className="text-sm font-semibold text-gray-300">No Australia posts found.</p>
-              <button
-                type="button"
-                onClick={handleOpenAddPost}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Create First Australia Post</span>
-              </button>
+              {activeTab === 'archived' ? (
+                <>
+                  <Archive className="w-10 h-10 mx-auto text-amber-500/60" />
+                  <p className="text-sm font-semibold text-gray-300">No archived Australia posts.</p>
+                  <p className="text-xs text-gray-500">
+                    কোনো পোস্ট আর্কাইভ করা নেই। All Post থেকে যেকোনো পোস্টের Archive বাটনে ক্লিক করে এখানে রাখতে পারবেন।
+                  </p>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-10 h-10 mx-auto text-gray-500" />
+                  <p className="text-sm font-semibold text-gray-300">No Australia posts found.</p>
+                  <button
+                    type="button"
+                    onClick={handleOpenAddPost}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Create First Australia Post</span>
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredPosts.map((post) => (
+              {filteredPosts.map((post) => {
+                const isArchived = post.status === 'Archived';
+                const isBusy = archivingPostId === post.id;
+                return (
                 <div
                   key={post.id}
-                  className="bg-[#1C1E23] border border-[#2B2F38] hover:border-blue-500/50 rounded-xl p-5 space-y-3.5 transition-all shadow-sm flex flex-col justify-between"
+                  className={`border rounded-xl p-5 space-y-3.5 transition-all shadow-sm flex flex-col justify-between ${
+                    isArchived
+                      ? 'bg-[#18191E] border-amber-500/30 hover:border-amber-400/60'
+                      : 'bg-[#1C1E23] border-[#2B2F38] hover:border-blue-500/50'
+                  }`}
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -1230,13 +1307,16 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                         {post.tinOrRef || post.refNumber || post.idNumber || 'DOC-AU'}
                       </span>
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
                           post.status === 'Published'
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                            : post.status === 'Archived'
+                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                            : 'bg-slate-500/20 text-slate-300 border border-slate-500/30'
                         }`}
                       >
-                        {post.status}
+                        {post.status === 'Archived' && <Archive className="w-2.5 h-2.5" />}
+                        {post.status === 'Archived' ? 'Archived' : post.status}
                       </span>
                     </div>
 
@@ -1334,6 +1414,32 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={isBusy}
+                        onClick={() => handleToggleArchivePost(post)}
+                        className={
+                          isArchived
+                            ? 'px-2 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 hover:text-emerald-200 border border-emerald-500/35 rounded-lg text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1 disabled:opacity-50'
+                            : 'p-1.5 text-amber-400 hover:text-amber-300 hover:bg-amber-950/60 rounded-lg transition-colors cursor-pointer disabled:opacity-50'
+                        }
+                        title={
+                          isArchived
+                            ? 'Restore & Publish Post (আবার পাবলিশ করুন)'
+                            : 'Archive / Hide Post (আর্কাইভ করুন)'
+                        }
+                      >
+                        {isBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : isArchived ? (
+                          <>
+                            <ArchiveRestore className="w-3.5 h-3.5" />
+                            <span>Restore &amp; Post</span>
+                          </>
+                        ) : (
+                          <Archive className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleDeletePost(post.id, post.candidateName || post.title)}
                         className="p-1.5 text-red-400 hover:text-red-300 hover:bg-red-950/60 rounded-lg transition-colors cursor-pointer"
                         title="Delete Post"
@@ -1343,7 +1449,8 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1404,12 +1511,16 @@ export const AdminAustraliaManager: React.FC<AdminAustraliaManagerProps> = ({
               <select
                 value={postForm.status}
                 onChange={(e) =>
-                  setPostForm({ ...postForm, status: e.target.value as 'Published' | 'Draft' })
+                  setPostForm({
+                    ...postForm,
+                    status: e.target.value as 'Published' | 'Draft' | 'Archived',
+                  })
                 }
                 className="w-full bg-[#141517] border border-[#2D313A] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 cursor-pointer"
               >
                 <option value="Published">Published (লাইভ ও ভেরিফাইড)</option>
                 <option value="Draft">Draft (খসড়া)</option>
+                <option value="Archived">Archived (হাইড / আর্কাইভ)</option>
               </select>
             </div>
           </div>

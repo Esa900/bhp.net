@@ -108,6 +108,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
   const matchedPosts = trimmed
     ? adminPosts.filter((p) => {
+        if (p.status === 'Archived' || p.status === 'Draft') return false;
         const cleanRef = (p.refNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
         const cleanUniq = (p.uniqueNumber || '').toLowerCase().replace(/[-\s_./#:]/g, '');
         const cleanCand = (p.candidateName || '').toLowerCase().replace(/[-\s_./#:]/g, '');
@@ -147,6 +148,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   // Filter matched Canada documents
   const matchedCanada = trimmed
     ? canadaDocs.filter((c) => {
+        if (c.status === 'Archived') return false;
         const matchField = (val?: string) => {
           if (!val) return false;
           const cleanVal = val.toLowerCase().replace(/[-\s_./#:]/g, '');
